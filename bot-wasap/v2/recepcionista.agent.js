@@ -21,16 +21,17 @@
  * "Prompt" = las instrucciones que se le dan. "JSON" = la respuesta en formato de formulario ({accion, respuesta…})
  * para que el programa sepa qué hizo. "Grounding" = anclar lo que dice la IA a datos verdaderos (la ficha).
  *
+ * Vive en bot-wasap/v2/ (la versión 2: agentes que leen una ficha). Ver docs/adr/ADR-001.
  * Se enciende por negocio con RECEPCIONISTA_AI_AGENT=1 en su .env (handlers/agent/agentRegistry.js) y su ficha en
  * config/fichas/<BUSINESS_KEY>.json. Pruebas: test_recepcionista_v2.js (IA simulada).
  */
 
-const PHASE = require('../../utils/phases');
-const { logger } = require('../../utils/logger');
-const businessCard = require('../../services/businessCard');
-const escalationPolicy = require('../../services/escalationPolicy');
-const conversationStyle = require('../../services/conversationStyle');
-const G = require('../agent/grounding');
+const PHASE = require('../utils/phases');
+const { logger } = require('../utils/logger');
+const businessCard = require('./businessCard');
+const escalationPolicy = require('../services/escalationPolicy');
+const conversationStyle = require('../services/conversationStyle');
+const G = require('../handlers/agent/grounding');
 
 const MODEL = process.env.RECEPCIONISTA_MODEL || process.env.CART_AGENT_MODEL || 'models/gemini-3.1-flash-lite';
 const TIMEOUT_MS = Number(process.env.RECEPCIONISTA_TIMEOUT_MS || 12000);
@@ -41,17 +42,17 @@ const ACTIONS = new Set(['responder', 'encargo', 'no_sabe', 'no_entendi', 'pasar
 
 function realDeps() {
     return {
-        say: (...a) => require('../../services/bot_core').say(...a),
-        history: (jid) => require('../../lion-chat-readonly').getRecentMessages(jid),
+        say: (...a) => require('../services/bot_core').say(...a),
+        history: (jid) => require('../lion-chat-readonly').getRecentMessages(jid),
         notifyOwner: async (sock, ctx, text) => {
-            const ns = require('../../services/notificationService');
+            const ns = require('../services/notificationService');
             const admins = [...new Set([...ns.getOrdersAdminJids(), ...ns.getBusinessAdminJids()])];
-            for (const a of admins) await require('../../services/bot_core').say(sock, a, text, ctx);
+            for (const a of admins) await require('../services/bot_core').say(sock, a, text, ctx);
             return admins.length;
         },
-        markWaiting: (jid, reason) => require('../../services/waitingHumanStore').markWaiting(process.env.BUSINESS_KEY, jid, reason),
-        recordUnanswered: (jid, text, reason) => require('../../services/unansweredQuestionsStore').recordUnanswered(process.env.BUSINESS_KEY, jid, text, reason),
-        memory: require('../../services/customerMemory'),
+        markWaiting: (jid, reason) => require('../services/waitingHumanStore').markWaiting(process.env.BUSINESS_KEY, jid, reason),
+        recordUnanswered: (jid, text, reason) => require('../services/unansweredQuestionsStore').recordUnanswered(process.env.BUSINESS_KEY, jid, text, reason),
+        memory: require('../services/customerMemory'),
         model: callModel,
         card: () => businessCard.load()
     };
@@ -67,7 +68,7 @@ function _setDeps(over) { deps = over ? { ...realDeps(), ...over } : null; }
 async function callModel(systemInstruction, userContent) {
     const key = process.env.GEMINI_API_KEY;
     if (!key || key.length < 20) throw new Error('sin GEMINI_API_KEY');
-    const geminiGuard = require('../../services/geminiGuard');
+    const geminiGuard = require('../services/geminiGuard');
     if (geminiGuard.isBlocked()) throw new Error('IA bloqueada por el guardián de cuota');
     const { GoogleGenerativeAI } = require('@google/generative-ai');
     const model = new GoogleGenerativeAI(key).getGenerativeModel({

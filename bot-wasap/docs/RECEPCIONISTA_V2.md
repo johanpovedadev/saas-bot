@@ -45,8 +45,8 @@ Si la ficha se edita, se relee sola (no hay que reiniciar).
 
 ## Archivos
 
-- `handlers/flows/recepcionista.agent.js` — la recepcionista.
+- `v2/recepcionista.agent.js` — la recepcionista.
 - `handlers/flows/recepcionista.flow.js` — la puerta (audios y fotos transcritos entran por aquí).
-- `services/businessCard.js` — lee, valida y describe la ficha.
+- `v2/businessCard.js` — lee, valida y describe la ficha.
 - `handlers/agent/agentRegistry.js` — `RECEPCIONISTA_AI_AGENT=1` la enciende en cualquier negocio.
 - `test_recepcionista_v2.js` — 35 pruebas con IA simulada.
