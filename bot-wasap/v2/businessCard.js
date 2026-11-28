@@ -16,7 +16,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const DIR = path.join(__dirname, '..', 'config', 'fichas');
+const DIR = path.join(__dirname, '..', 'config', 'fichas');  // las fichas siguen en config/ (son datos, no código)
 
 function cop(n) {
     const v = Math.round(Number(n));

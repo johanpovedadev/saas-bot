@@ -18,7 +18,7 @@ const AGENTS = {
 };
 
 /** @returns {Object|null} el módulo del agente si el negocio de este proceso lo tiene encendido; si no, null. */
-const RECEPCIONISTA = { flagEnv: 'RECEPCIONISTA_AI_AGENT', module: '../flows/recepcionista.agent' };
+const RECEPCIONISTA = { flagEnv: 'RECEPCIONISTA_AI_AGENT', module: '../../v2/recepcionista.agent' };
 
 function active() {
     const entry = AGENTS[process.env.BUSINESS_KEY];

@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Recepcionista v2 (handlers/flows/recepcionista.agent.js + services/businessCard.js), con IA SIMULADA.
+ * Recepcionista v2 (v2/recepcionista.agent.js + v2/businessCard.js), con IA SIMULADA.
  * Revisa los candados: precios solo de la ficha, paso al dueño (pedido, molesto, 2 veces sin entender), encargos con
  * aviso al dueño, respuesta segura si la IA falla, y que no se meta cuando la conversación la tiene el dueño.
  * Uso: node test_recepcionista_v2.js
@@ -10,8 +10,8 @@ process.env.BUSINESS_KEY = 'demo-recepcionista';
 process.env.FICHA_PATH = path.join(__dirname, 'config', 'fichas', 'ejemplo-panaderia.json');
 
 const PHASE = require('./utils/phases');
-const card = require('./services/businessCard');
-const rec = require('./handlers/flows/recepcionista.agent');
+const card = require('./v2/businessCard');
+const rec = require('./v2/recepcionista.agent');
 
 let failures = 0;
 function check(ok, label) { console.log(`${ok ? '✅' : '❌'} ${label}`); if (!ok) failures++; }
@@ -128,7 +128,7 @@ function world({ replies = [], history = [] } = {}) {
         // 13. Registro de agentes: cualquier negocio con RECEPCIONISTA_AI_AGENT=1; los de agente propio mandan.
         const reg = require('./handlers/agent/agentRegistry');
         process.env.RECEPCIONISTA_AI_AGENT = '1';
-        check(reg.active() === require('./handlers/flows/recepcionista.agent'), '13) un negocio nuevo usa la recepcionista con solo encenderla');
+        check(reg.active() === require('./v2/recepcionista.agent'), '13) un negocio nuevo usa la recepcionista con solo encenderla');
         process.env.BUSINESS_KEY = 'heladeria'; process.env.HELADERIA_AI_AGENT = '1';
         check(reg.active() === require('./handlers/flows/heladeria.agent'), '13) la heladería sigue con su agente propio');
         delete process.env.RECEPCIONISTA_AI_AGENT; delete process.env.HELADERIA_AI_AGENT; process.env.BUSINESS_KEY = 'demo-recepcionista';

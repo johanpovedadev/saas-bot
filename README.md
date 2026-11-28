@@ -13,6 +13,19 @@
 
 > **Contribuir:** ramas, commits, PRs y pruebas siguen [CONTRIBUTING.md](CONTRIBUTING.md) (Gitflow, CI obligatoria, pruebas con IA simulada).
 
+## 🧭 Evolución del proyecto
+
+| Etapa | Qué era | Qué aprendimos |
+|---|---|---|
+| **v1 — Formulario (2025)** | Máquina de estados de 18+ fases: menú → producto → sabores → datos → pago | Funciona con clientes que siguen los pasos; se traba con los que escriben como hablan |
+| **v1.5 — Agente sobre el formulario (sep–nov 2026)** | IA que arma el carrito (`handlers/agent/`) + un plugin por negocio; los datos de entrega siguen en el formulario | Entiende mucho mejor, pero son "dos cerebros": se pierde con varios productos y vuelve a pedir datos |
+| **v2 — Agentes con ficha (nov 2026 →)** | Un solo agente que lee la ficha del negocio y la del pedido (`bot-wasap/v2/`) | Negocio nuevo = ficha nueva, sin código; sin pasos fijos donde trabarse |
+
+La migración se hace sin apagar lo que funciona (patrón estrangulador). Decisión y razones:
+[ADR-001 — De formulario a agente](docs/adr/ADR-001-de-formulario-a-agente.md) ·
+requisitos de la toma de pedidos: [V2_PEDIDOS_REQUISITOS](bot-wasap/docs/V2_PEDIDOS_REQUISITOS.md) ·
+Recepcionista: [RECEPCIONISTA_V2](bot-wasap/docs/RECEPCIONISTA_V2.md).
+
 ## 📋 Tabla de Contenidos
 
 - [Arquitectura](#-arquitectura)
