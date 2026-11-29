@@ -807,14 +807,27 @@ async function productosConSabor(args, T) {
     const conNombre = orderableProducts(ctx).filter(p => I.getCounts(p).sabores === 0 && rawN.length >= 3 &&
         (norm(nameOf(p)).includes(rawN) || norm(p.Descripcion || p.descripcion || '').includes(rawN)));
     const conSabores = flavor ? orderableProducts(ctx).filter(p => I.getCounts(p).sabores > 0) : [];
+    // No es un sabor de helado ("gomitas", "oreo", "brownie"): copas que lo TRAEN (nombre o descripción) y la adición con
+    // ese nombre. Prueba real de Johan (29 nov 2026): "¿qué hay con gomitas?" -> "hoy no tenemos gomitas", y sí hay.
+    const stem = rawN.length > 4 ? rawN.replace(/e?s$/, '') : rawN;
+    const conIngrediente = !flavor && stem.length >= 3
+        ? orderableProducts(ctx).filter(p => I.getCounts(p).sabores > 0 && (norm(nameOf(p)).includes(stem) || norm(p.Descripcion || p.descripcion || '').includes(stem)))
+        : [];
+    const adiciones = !flavor && stem.length >= 3 ? optionLists(ctx).toppings.filter(t => norm(nameOf(t)).includes(stem)) : [];
     // Uno de cada categoría primero (conos, copas, litros, cajas, bebidas...) y luego el resto, hasta 10: que no se
     // queden por fuera los litros o el jugo solo porque hay muchas copas.
-    const todos = [...conNombre, ...conSabores].sort((a, b) => priceOf(a) - priceOf(b));
+    const todos = [...conNombre, ...conIngrediente, ...conSabores].sort((a, b) => priceOf(a) - priceOf(b));
     const porCategoria = [];
     const vistas = new Set();
     for (const p of todos) { const cat = String(p.Categoria || ''); if (!vistas.has(cat)) { vistas.add(cat); porCategoria.push(p); } }
     const lista = [...porCategoria, ...todos.filter(p => !porCategoria.includes(p))].slice(0, 10).sort((a, b) => priceOf(a) - priceOf(b));
-    if (!flavor && !conNombre.length) {
+    if (!flavor && !conNombre.length && !conIngrediente.length && adiciones.length) {
+        const ads = adiciones.map(t => `• *${nameOf(t)}* — ${money(priceOf(t))}`).join('\n');
+        await say(sock, jid, `🍬 *${raw}* lo tenemos como adición, para ponérselo a tu helado o copa:\n\n${ads}\n\n¿Qué helado te provoca? 😊`, ctx);
+        markPrompted(T);
+        return;
+    }
+    if (!flavor && !conNombre.length && !conIngrediente.length) {
         await say(sock, jid, `😕 Hoy no tenemos *${raw}*.
 Los sabores de hoy son: ${flavorNames(ctx).join(', ')}.
 ¿Te provoca alguno?`, ctx);
@@ -827,7 +840,10 @@ Los sabores de hoy son: ${flavorNames(ctx).join(', ')}.
         return `• *${nameOf(p)}* — ${money(priceOf(p))}${cuenta ? ` (${cuenta})` : ''}${desc ? `\n   _${desc.slice(0, 80)}${desc.length > 80 ? '…' : ''}_` : ''}`;
     });
     const titulo = flavor ? `🍦 *${nameOf(flavor)}* sí lo tenemos. Va en:` : `🍦 Con *${raw}* tenemos:`;
-    await say(sock, jid, `${titulo}\n\n${lines.join('\n')}\n\n¿Cuál te provoca? 😊`, ctx);
+    const extra = adiciones.length
+        ? `\n\nY como adición para cualquier helado: ${adiciones.map(t => `*${nameOf(t)}* (${money(priceOf(t))})`).join(' o ')}.`
+        : '';
+    await say(sock, jid, `${titulo}\n\n${lines.join('\n')}${extra}\n\n¿Cuál te provoca? 😊`, ctx);
     userSession.lastMentionedProducts = lista.map(nameOf);
     if (flavor) userSession._agentLastFlavor = { name: nameOf(flavor), at: Date.now() };
     markPrompted(T);
