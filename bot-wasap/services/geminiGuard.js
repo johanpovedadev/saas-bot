@@ -42,6 +42,7 @@ let blockedUntil = 0;
 let blockReason = '';
 let counted = { day: '', calls: 0, errors: 0, warned: false };
 let lastPersist = 0;
+let ownerAlert = { pending: '', day: '' };
 
 function today() {
     return new Date().toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });
@@ -125,14 +126,46 @@ function isDailyQuotaError(e) {
     return /GenerateRequestsPerDay|DailyPerProjectPerModel|quotaId.*Daily|exceeded your current quota|RESOURCE_EXHAUSTED/i.test(m);
 }
 
-/** Se llama cuando una llamada a Gemini falló. Abre el cortacircuitos si la cuota diaria se agotó. */
+/**
+ * "Sin saldo" (29 nov 2026): Gemini responde 402 Payment Required cuando la cuenta de pago se queda sin crédito. Antes
+ * esto no se reconocía: el bot llamaba en cada mensaje, fallaba callado y atendía con el formulario viejo (el que
+ * pregunta "¿cuántas unidades?" y vuelve a saludar) sin que nadie se enterara.
+ */
+function isBillingError(e) {
+    const m = String((e && e.message) || '');
+    return /\b402\b|Payment Required|billing|prepay|insufficient (funds|balance|credit)|credits? (are )?(exhausted|depleted)|out of credits/i.test(m);
+}
+
+const OWNER_ALERT_TEXT = {
+    saldo: '⚠️ La IA del bot se quedó sin saldo (Gemini respondió "pago requerido"). Mientras se recarga, el bot atiende con el menú antiguo por pasos y puede preguntar cosas de más. Recarga el saldo de Gemini para que vuelva el agente.',
+    cuota: '⚠️ La IA del bot llegó a su límite diario de Gemini. Mientras tanto el bot atiende con el menú antiguo por pasos; vuelve a probar con la IA en 30 minutos.'
+};
+
+/** Deja listo UN aviso al dueño por día (lo entrega quien tenga el WhatsApp a mano: takeOwnerAlert). */
+function queueOwnerAlert(kind) {
+    const d = today();
+    if (ownerAlert.day === d) return;
+    ownerAlert = { pending: OWNER_ALERT_TEXT[kind], day: d };
+}
+
+/** El aviso pendiente para el dueño, o '' si no hay. Lo entrega una sola vez. */
+function takeOwnerAlert() {
+    const t = ownerAlert.pending;
+    ownerAlert.pending = '';
+    return t;
+}
+
+/** Se llama cuando una llamada a Gemini falló. Abre el cortacircuitos si la cuota diaria se agotó o no hay saldo. */
 function noteError(e) {
     counted.errors++;
-    if (isDailyQuotaError(e) && Date.now() >= blockedUntil) {
+    const billing = isBillingError(e);
+    if (!billing && !isDailyQuotaError(e)) return;
+    if (Date.now() >= blockedUntil) {
         blockedUntil = Date.now() + QUOTA_BLOCK_MS;
-        blockReason = 'cuota diaria agotada';
-        logger.error(`geminiGuard: cuota diaria de Gemini agotada - se pausan las llamadas ${QUOTA_BLOCK_MS / 60000} min; el bot sigue con respuestas deterministas.`);
+        blockReason = billing ? 'sin saldo en Gemini (402)' : 'cuota diaria agotada';
+        logger.error(`geminiGuard: ${blockReason} - se pausan las llamadas ${QUOTA_BLOCK_MS / 60000} min; el bot sigue con respuestas deterministas.`);
     }
+    queueOwnerAlert(billing ? 'saldo' : 'cuota');
 }
 
 /**
@@ -166,9 +199,9 @@ function loadTodayCount() {
 }
 
 /** Solo para pruebas. */
-function _reset() { blockedUntil = 0; blockReason = ''; counted = { day: '', calls: 0, errors: 0, warned: false }; }
+function _reset() { blockedUntil = 0; blockReason = ''; counted = { day: '', calls: 0, errors: 0, warned: false }; ownerAlert = { pending: '', day: '' }; }
 
 loadTodayCount();
 installSdkGuard();
 
-module.exports = { isBlocked, blockReasonNow, isTestProcess, noteCall, noteError, status, isDailyQuotaError, installSdkGuard, _reset };
+module.exports = { isBlocked, blockReasonNow, isTestProcess, noteCall, noteError, status, isDailyQuotaError, isBillingError, takeOwnerAlert, installSdkGuard, _reset };

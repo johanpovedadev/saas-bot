@@ -92,6 +92,22 @@ function cancelOrderAndClearDelivery(userSession) {
     userSession.phase = PHASE.MENU_PRINCIPAL;
 }
 
+/**
+ * La IA se quedó sin saldo o sin cuota (geminiGuard lo detecta): se le avisa UNA vez al día al dueño por WhatsApp, para
+ * que no se entere por un cliente confundido con el menú antiguo (29 nov 2026). Nunca rompe el turno.
+ */
+async function alertOwnerIfAiDown(sock, ctx) {
+    try {
+        const text = require('../../services/geminiGuard').takeOwnerAlert();
+        if (!text) return;
+        const admins = [...new Set([...notificationService.getOrdersAdminJids(), ...notificationService.getBusinessAdminJids()])];
+        for (const a of admins) await say(sock, a, text, ctx);
+        logger.warn(`cartAgent: aviso de IA caída enviado a ${admins.length} número(s) del dueño`);
+    } catch (e) {
+        logger.warn(`cartAgent: no se pudo avisar al dueño de la IA caída (${e.message})`);
+    }
+}
+
 async function notifyDeliveryQuote(sock, jid, direccion, ctx) {
     try {
         await notificationService.notifyHumanNeeded(sock, ctx, { jid, kind: 'domicilio', address: direccion });
@@ -344,7 +360,7 @@ const CORE_TOOL_DECLARATIONS = {
     escalar_a_humano: { name: 'escalar_a_humano', description: 'Pasar el chat a la dueña SOLO si el cliente pide hablar con una persona/la dueña, o si se nota frustrado o a punto de irse (queja, enojo, demora, reclamo de pago). Una pregunta que no sabes NO es motivo: usa responder_pregunta.',
         parameters: obj({ motivo: S }, ['motivo']) },
     cancelar_pedido: { name: 'cancelar_pedido', description: 'El cliente quiere cancelar TODO el pedido (vaciar carrito y datos).' },
-    saludar: { name: 'saludar', description: 'El cliente saluda.' },
+    saludar: { name: 'saludar', description: 'El cliente saluda. Si ya hay un pedido en curso NO lo reinicia: saluda corto y se sigue donde iba (para empezar de cero está cancelar_pedido).' },
     responder_breve: { name: 'responder_breve', description: 'Respuesta corta para charla/agradecimientos o mensajes que no requieren acción. Sin precios.',
         parameters: obj({ texto: S }, ['texto']) }
 };
@@ -959,16 +975,28 @@ const CORE_EXECUTORS = {
 
     async saludar(args, T) {
         const { sock, jid, userSession, ctx, plugin } = T;
-        // Mismo comportamiento que el saludo en handler.js (paso 7): vuelve a
-        // la fase inicial y muestra la bienvenida; showWelcome descarta el
-        // producto a medio armar y el carrito se conserva. Replay real: un
-        // "hola" a mitad de pedido casi siempre era el cliente empezando de
-        // nuevo ("hola" -> "1" -> "1"), así que se mantiene esa semántica.
+        // Saludo A MITAD de un pedido (29 nov 2026, pedido real: "se equivoca, vuelve y saluda"): el cliente solo está
+        // siendo amable o retomando la charla. NO se reinicia nada - ni la fase, ni el producto que se está armando,
+        // ni el carrito ni los datos de entrega. Un saludo corto y se sigue donde iba. Para empezar de cero está
+        // cancelar_pedido.
+        if (hasCartItems(userSession) || plugin.hooks.hasItemInProgress(userSession)) {
+            if (typeof plugin.hooks.greetShort === 'function') await plugin.hooks.greetShort(T);
+            else await say(sock, jid, '¡Hola! 😊', ctx);
+            T.greeted = true;
+            // Si el saludo vino solo (sin otra herramienta en el turno), se le recuerda en qué va el pedido.
+            if (T.callCount <= 1) {
+                if (plugin.hooks.hasItemInProgress(userSession)) await plugin.hooks.showCartWhileBuilding(T);
+                else await say(sock, jid, 'Seguimos con tu pedido, lo tengo guardado 😊 ¿Qué más te anoto o te ayudo a terminarlo?', ctx);
+                markPrompted(T);
+            }
+            return;
+        }
+        // Sin pedido en curso: vuelve a la fase inicial y muestra la bienvenida (mismo comportamiento que el saludo en
+        // handler.js). Solo "hola": el resto del mensaje (si traía un pedido) lo manejan las otras herramientas que la
+        // IA llamó en este mismo turno.
         userSession.phase = plugin.flow.getInitialPhase();
         userSession.errorCount = 0;
         plugin.hooks.resetPluginState(userSession);
-        // Solo "hola": el resto del mensaje (si traía un pedido) lo manejan
-        // las otras herramientas que la IA llamó en este mismo turno.
         // Saludo CON pedido ("hola, quiero una copa..."): un saludo corto y
         // directo al pedido - no el menú de bienvenida con opciones numeradas
         // (feedback de la dueña de Mundo Helados, 3 oct 2026: "si el bot no le
@@ -1439,6 +1467,7 @@ function createCartAgent(plugin) {
             userSession._agentPendingOptionsText = null;
             userSession._agentPendingOffer = null;
             emitTrace({ jid, text, path: 'fallback-legacy', phase, latencyMs: Date.now() - t0 });
+            await alertOwnerIfAiDown(sock, ctx);
             return false;
         }
         // Las opciones numeradas pendientes ya se le mostraron a la IA en este

@@ -98,7 +98,7 @@ async function decideTurn({ systemInstruction, userContent, tools }) {
             clearTimeout(timer);
             logger.warn(`cartAgentAi intento ${attempt}: ${e.message}`);
             geminiGuard.noteError(e);
-            if (attempt < AGENT_MAX_ATTEMPTS && !isDailyQuotaError(e) && isTransient(e)) {
+            if (attempt < AGENT_MAX_ATTEMPTS && !isDailyQuotaError(e) && !geminiGuard.isBillingError(e) && isTransient(e)) {
                 await new Promise(r => setTimeout(r, 1500));
                 continue;
             }
