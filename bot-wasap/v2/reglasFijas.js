@@ -53,18 +53,35 @@ function sinTiempoDeEntrega(text) {
     return { text: changed ? out.join('').replace(/[ \t]+\n/g, '\n').trim() : text, changed };
 }
 
+// La pregunta de cantidad del formulario de pasos ("¿Cuántas unidades deseas?" y sus ejemplos).
+const PREGUNTA_CANTIDAD = /\n*¿\s*Cu[aá]ntas unidades deseas\??[^\n]*(\n+_Ejemplos:_(\n•[^\n]*)*)?/gi;
+
 /**
- * Aplica las reglas fijas del plugin a los mensajes del turno (solo textos; imágenes y botones pasan igual).
- * @param {Array<{content:any, opts:any}>} messages
- * @param {{ sinTiempoDeEntrega?: boolean }} reglas
+ * Quita "¿Cuántas unidades deseas?" cuando el sistema ya puso la cantidad (1) en ese mismo turno: el formulario de pasos
+ * la escribe por dentro, pero el cliente no la tiene que contestar (29 nov 2026).
  */
-function aplicar(messages, reglas = {}) {
-    if (!reglas || !reglas.sinTiempoDeEntrega) return messages;
-    return messages.map((m) => {
-        if (!m || typeof m.content !== 'string') return m;
-        const r = sinTiempoDeEntrega(m.content);
-        return r.changed ? { ...m, content: r.text } : m;
-    });
+function sinPreguntaDeCantidad(text) {
+    if (typeof text !== 'string' || !/unidades deseas/i.test(text)) return { text, changed: false };
+    const out = text.replace(PREGUNTA_CANTIDAD, '').trim();
+    return { text: out, changed: out !== text };
 }
 
-module.exports = { aplicar, sinTiempoDeEntrega, prometeTiempo, FRASE_TIEMPO };
+/**
+ * Aplica las reglas fijas del plugin a los mensajes del turno (solo textos; imágenes y botones pasan igual).
+ * Un mensaje que queda vacío se quita.
+ * @param {Array<{content:any, opts:any}>} messages
+ * @param {{ sinTiempoDeEntrega?: boolean, sinPreguntaDeCantidad?: boolean }} reglas
+ */
+function aplicar(messages, reglas = {}) {
+    if (!reglas || (!reglas.sinTiempoDeEntrega && !reglas.sinPreguntaDeCantidad)) return messages;
+    return messages.map((m) => {
+        if (!m || typeof m.content !== 'string') return m;
+        let text = m.content;
+        let changed = false;
+        if (reglas.sinPreguntaDeCantidad) { const r = sinPreguntaDeCantidad(text); text = r.text; changed = changed || r.changed; }
+        if (reglas.sinTiempoDeEntrega) { const r = sinTiempoDeEntrega(text); text = r.text; changed = changed || r.changed; }
+        return changed ? { ...m, content: text } : m;
+    }).filter((m) => !(m && typeof m.content === 'string' && !m.content.trim()));
+}
+
+module.exports = { aplicar, sinTiempoDeEntrega, sinPreguntaDeCantidad, prometeTiempo, FRASE_TIEMPO };

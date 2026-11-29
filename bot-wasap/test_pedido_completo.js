@@ -171,8 +171,8 @@ async function conCopa(c) {
             await c.say('quiero una copa osito', [C('agregar_producto', { producto: 'Copa Osito' })]);
             await c.say('de lulo las tres', [C('elegir_sabores', { sabores: ['Lulo', 'Lulo', 'Lulo'] })]);
             await c.say('sin toppings', [C('sin_toppings')]);
-            await c.say('dos', [C('fijar_cantidad', { cantidad: 2 })]);
-            if (c.s().phase === PHASE.HELADO_UNITS_MODE || /UNITS_MODE/.test(String(c.s().phase))) await c.say('iguales', [C('elegir_modo_unidades', { modo: 'iguales' })]);
+            // Sin pregunta de cantidad (29 nov 2026): la copa ya entró con 1; "dos" = que sean 2.
+            await c.say('dos', [C('cambiar_cantidad_en_pedido', { producto: 'Copa Osito', cantidad: 2 })]);
             await c.say('pero una de las copas que sea de chocolate, fresa y vainilla con oreo', [C('editar_producto_del_pedido', { producto: 'Copa Osito', solo_una_unidad: true, sabores: ['Chocolate', 'Fresa', 'Vainilla'], agregar_toppings: ['galletas oreo'] })]);
             const copas = c.s().carrito.filter(i => /Osito/.test(i.nombre));
             const total = copas.reduce((a, i) => a + i.cantidad, 0);

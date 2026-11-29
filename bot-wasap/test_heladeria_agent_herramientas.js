@@ -126,12 +126,12 @@ function setup(seed) {
             check(t.s().phase === PHASE.CONFIRM_ORDER, '...y el mismo mensaje lo resuelve el flujo de reglas de siempre');
         }
 
-        // ---- 4) Protocolo numérico: va por reglas, sin gastar IA ----
+        // ---- 4) "2" justo después de agregar: ya no es la opción 2 del menú viejo (ir a pagar), lo entiende la IA ----
         {
             const t = setup({ phase: PHASE.HELADO_POST_ADD, carrito: [{ codigo: 'B-LIMONADA-N', nombre: 'Limonada Natural', precio: 8000, cantidad: 1, sabores: [], toppings: [], observaciones: '' }] });
             decideCalls = 0;
-            await say(t, '2', [{ name: 'responder_breve', args: { texto: 'no debería usarse' } }]);
-            check(decideCalls === 0 && t.s().phase === PHASE.CONFIRM_ORDER, '"2" en post-compra va directo por reglas (0 llamadas de IA)');
+            await say(t, '2', [{ name: 'cambiar_cantidad_en_pedido', args: { producto: 'Limonada Natural', cantidad: 2 } }]);
+            check(decideCalls === 1 && t.s().carrito[0].cantidad === 2 && t.s().phase !== PHASE.CONFIRM_ORDER, '"2" en post-compra pasa por la IA: "que sean 2" (no lo manda a pagar)');
         }
 
         // ---- 5) Pedido completo en un mensaje: el precio lo calcula el código de siempre ----
@@ -227,7 +227,7 @@ function setup(seed) {
             await say(t, 's2', [{ name: 'elegir_toppings', args: { toppings: ['queso'] } }]);
             check(t.s().heladoFlow.toppingsSeleccionados.length === 0, 'la IA no puede agregar un topping con costo que el cliente no nombró ("s2" -> queso descartado)');
             await say(t, 'con quezo porfa', [{ name: 'elegir_toppings', args: { toppings: ['queso'] } }]);
-            check(t.s().heladoFlow.toppingsSeleccionados.length === 1, 'un topping nombrado (aunque con typo: "quezo") sí se agrega');
+            check((t.s().carrito[0] || {}).toppings && t.s().carrito[0].toppings.length === 1, 'un topping nombrado (aunque con typo: "quezo") sí se agrega');
         }
 
         // ---- 15) Sabores dichos antes de elegir producto: no se pierden ----
@@ -252,7 +252,7 @@ function setup(seed) {
             const volcan = productsCache[0];
             const t = setup({ phase: PHASE.HELADO_TOPPINGS, heladoFlow: { product: volcan, counts: { sabores: 3, toppings: 23 }, saboresSeleccionados: [productsCache[4], productsCache[4], productsCache[4]], toppingsSeleccionados: [], observaciones: '' } });
             await say(t, 'no así, sin toppings', [{ name: 'agregar_producto', args: { producto: 'Volcán de Gomitas', sin_toppings: true } }]);
-            check(!(t.s().pendingVoiceGuided || []).length && t.s().phase === PHASE.HELADO_QUANTITY, 'agregar_producto del mismo producto en armado completa sus casillas en vez de encolar otro');
+            check(!(t.s().pendingVoiceGuided || []).length && (t.s().carrito || []).length === 1 && !t.s().heladoFlow, 'agregar_producto del mismo producto en armado completa sus casillas en vez de encolar otro (y queda en el pedido)');
         }
 
         // ---- 15d) Producto que ya está en el carrito: se pregunta antes de duplicar ----
