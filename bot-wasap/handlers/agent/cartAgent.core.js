@@ -1103,6 +1103,10 @@ async function closeTurn(T) {
 
     await flushPlainAdds(T, false);
 
+    // El negocio cierra lo que el turno dejó a medias y no necesita al cliente (heladería: sin número explícito, la
+    // cantidad es 1 y no se pregunta "¿cuántas unidades?" - pedido de Johan, 29 nov 2026).
+    if (typeof plugin.hooks.settleTurn === 'function') await plugin.hooks.settleTurn(T);
+
     // En el resumen del carrito (CONFIRM_ORDER), mandar los datos de entrega
     // equivale a confirmar el carrito ("adelantó la dirección").
     if (T.checkoutNeedsAdvance && !T.checkoutAdvanced && T.startPhase === PHASE.CONFIRM_ORDER && userSession.phase === PHASE.CONFIRM_ORDER && T.addressSetThisTurn) {
@@ -1258,7 +1262,7 @@ async function flushOutbox(T, realSock, outbox, turnStartIso) {
     }
     // Reglas fijas del negocio (v2/reglasFijas.js): el último filtro, después de la IA y del redactor.
     if (plugin.reglasFijas) {
-        try { final = reglasFijas.aplicar(final, plugin.reglasFijas); } catch (e) { logger.warn(`[${plugin.logTag}] ${jid} reglas fijas: ${e.message}`); }
+        try { final = reglasFijas.aplicar(final, { ...plugin.reglasFijas, sinPreguntaDeCantidad: !!T.qtyDefaulted }); } catch (e) { logger.warn(`[${plugin.logTag}] ${jid} reglas fijas: ${e.message}`); }
     }
     const writingMs = Number(process.env.TIME_WRITING_SIMULATION_MS || process.env.WRITING_SIMULATION_MS || 900) || 900;
     await new Promise(r => setTimeout(r, Math.min(writingMs, 1500)));

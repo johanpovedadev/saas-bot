@@ -100,10 +100,12 @@ const REPEAT_ALLOWED_PHASES = new Set([
 // HELADERIA_AI_AGENT_FASTPATH=0 TODO pasa por la IA.)
 const NUMERIC_MENU_PHASES = new Set([
     PHASE.SELECCION_OPCION, PHASE.SELECCION_PRODUCTO, PHASE.SELECT_QUANTITY,
-    HP.HELADO_SABORES, HP.HELADO_TOPPINGS, HP.HELADO_QUANTITY, HP.HELADO_POST_ADD,
+    HP.HELADO_SABORES, HP.HELADO_TOPPINGS, HP.HELADO_QUANTITY,
     HP.HELADO_UNITS_MODE, HP.HELADO_PER_UNIT_SABORES, HP.HELADO_PER_UNIT_TOPPINGS,
     PHASE.FINALIZE_ORDER, PHASE.EDIT_CART_SELECTION, PHASE.EDIT_OPTIONS
 ]);
+// HELADO_POST_ADD tampoco (29 nov 2026): como ya no se pregunta la cantidad, un "2" justo después de agregar un helado
+// casi siempre es "que sean 2", no la opción 2 del menú viejo (que lo mandaba a pagar). Lo decide la IA.
 // CONFIRM_ORDER ya no va por el atajo (versión 2, 29 nov 2026): con "1" el formulario viejo pedía la dirección con el
 // mensaje largo "sepáralos por comas". Ahora el "1"/"sí" lo entiende la IA y los datos los pide el agente
 // (v2/datosEntrega.js), en un solo mensaje y usando lo que ya sabe del cliente.
@@ -209,7 +211,7 @@ REGLAS:
 6. RECOGER EN EL LOCAL: "paso a recogerlo", "lo mando a recoger", "me lo recojan", "voy por él", "sin domicilio" -> fijar_recogida_en_local. Es un dato de entrega, no un producto.
 7. SABORES: "todos de fresa" para un producto de N sabores = repetir "Fresa" N veces. "2 de vainilla y 1 de lulo" = ["Vainilla","Vainilla","Lulo"] (usando nombres exactos). Los sabores se pueden repetir.
 8. TOPPINGS / ADICIONES: "con adición de queso" -> elegir_toppings(["<topping exacto de queso>"]). "sin adición"/"sin topping"/"quítale X": si el producto en armado ya tiene toppings elegidos -> quitar_topping (si tiene UNO solo y el cliente no dice cuál, es ese; si tiene varios y no dice cuál -> preguntar_aclaracion). Si aún no tiene ninguno y el bot está preguntando toppings -> sin_toppings. "sin X" donde X NO es un topping (ej: "sin fruta") -> notas en agregar_producto o elegir_toppings no aplica: usa responder_breve para confirmar que lo anotas SOLO si hay producto en armado; si no, ignóralo.
-9. CANTIDAD: solo si el cliente dice un número de unidades explícito ("2 volcanes", "dos", "quiero 3"). "un"/"una" como artículo NO es cantidad explícita (deja que el bot pregunte). Si el producto YA está en el pedido y el cliente corrige o repite cuántos quiere ("son 2, no 3", "2 jugos no 1", "mejor solo uno") -> cambiar_cantidad_en_pedido con la cantidad TOTAL (nunca quitar + agregar). Si el cliente elige una opción de una aclaración ("leche" después de "¿agua o leche?"), pasa la cantidad que había dicho antes en agregar_producto.
+9. CANTIDAD: solo si el cliente dice un número de unidades explícito ("2 volcanes", "dos", "quiero 3"). "un"/"una" como artículo NO es cantidad explícita: no pases cantidad y el sistema pone 1 (nunca preguntes cuántas unidades). Si DESPUÉS de agregarlo dice que son más ("que sean 2", "dame otra igual") -> cambiar_cantidad_en_pedido con el TOTAL; si la otra va distinta ("la otra de fresa", "no, el otro de mora") -> editar_producto_del_pedido con solo_una_unidad y lo que cambia. Toppings dichos justo después de agregarlo ("y chantilly") -> elegir_toppings: el sistema se los suma a ese helado. Si el producto YA está en el pedido y el cliente corrige o repite cuántos quiere ("son 2, no 3", "2 jugos no 1", "mejor solo uno") -> cambiar_cantidad_en_pedido con la cantidad TOTAL (nunca quitar + agregar). Si el cliente elige una opción de una aclaración ("leche" después de "¿agua o leche?"), pasa la cantidad que había dicho antes en agregar_producto.
 10b. "¿Qué sabores tienen?" / "¿y los sabores de helado?" en cualquier momento -> listar_sabores (NO mostrar_opciones_del_paso: eso muestra el paso actual, no los sabores). Cambiar CUALQUIER cosa de algo que YA está en el pedido (sabores, toppings, nota) -> editar_producto_del_pedido. Cada helado tiene SUS sabores y SUS toppings: si hay varios del mismo producto, di cuál (cual=1,2…) o marca solo_una_unidad si el cambio es solo para uno de una línea con varias.
 10c. VARIAS COSAS EN UN MENSAJE: si el cliente pide varias cosas a la vez (otro producto + cambiar algo del pedido), llama TODAS las herramientas, cada una con lo suyo, en el orden en que lo dijo. Personas distintas ("para mí", "para el niño") = productos distintos: nunca le pongas a uno lo que es del otro. Varios helados distintos en un mensaje ("dos copas: una de fresa con oreo y otra de chocolate con gomitas") -> un agregar_producto POR CADA helado, cantidad 1, cada uno con SUS sabores y SUS toppings. Más unidades de algo que ya está en el pedido pero con OTROS sabores ("otra copa pero de chocolate", "dos copas de sabores diferentes") -> agregar_producto con los sabores de la nueva, no cambiar_cantidad_en_pedido (que copia los mismos sabores).
 10a. SABORES: "¿qué tienen de lulo?", "¿qué hay con fresa?", "algo de maracuyá" -> productos_con_sabor (el sistema dice en qué productos va, qué traen y cuánto valen). "¿Cuánto vale un litro de fresa?" -> informar_precios con productos=["Litros de Helado"] y sabor="Fresa" (el sistema explica que cualquier sabor vale lo mismo y le pregunta si se lo prepara de ese sabor).
@@ -696,8 +698,11 @@ async function autoAdvance(T) {
             }
             userSession._agentNextUnitSabores = null;
         }
-        if (phase === HP.HELADO_QUANTITY && slots.qty) {
-            const q = slots.qty; slots.qty = null;
+        // Sin número explícito, la cantidad es 1: el bot no pregunta "¿cuántas unidades?" (pedido real 29 nov 2026: el
+        // cliente se confundía). Si quiere más, lo dice y la IA usa cambiar_cantidad_en_pedido.
+        if (phase === HP.HELADO_QUANTITY) {
+            const q = slots.qty || 1; slots.qty = null;
+            if (q === 1) T.qtyDefaulted = true;
             await I.handleQuantity(sock, jid, String(q), userSession, ctx);
             markPrompted(T);
             continue;
@@ -1079,7 +1084,7 @@ const EXECUTORS = {
 
     async elegir_toppings(args, T) {
         const { sock, jid, userSession, ctx } = T;
-        const names = await groundToppings(Array.isArray(args.toppings) ? args.toppings : [], T);
+        let names = await groundToppings(Array.isArray(args.toppings) ? args.toppings : [], T);
         const flow = userSession.heladoFlow;
         if (!names.length) {
             // Repitio un topping que ya estaba puesto ("de queso, como el
@@ -1103,6 +1108,25 @@ const EXECUTORS = {
             if (r.unresolved.length) await say(sock, jid, `😅 No encontré el topping *${r.unresolved.join(', ')}* en el menú.`, ctx);
             if (r.codes.length) { await I.handlePerUnitToppings(sock, jid, r.codes.join(' '), userSession, ctx); markPrompted(T); }
             return;
+        }
+        // Justo después de agregar un helado (la cantidad ya no se pregunta, así que queda cerrado de una): "y también
+        // chantilly" es para ESE helado - se le suma, no se responde "primero elige tu helado" (29 nov 2026).
+        if (!flow && userSession.phase === HP.HELADO_POST_ADD) {
+            const last = core.ensureCarrito(userSession).slice(-1)[0];
+            const lastProduct = last && orderableProducts(ctx).find(p => codeOf(p) === last.codigo || norm(nameOf(p)) === norm(last.nombre));
+            if (lastProduct && I.getCounts(lastProduct).toppings > 0) {
+                // Lo que ya tiene no se cobra dos veces ("con queso" cuando ya lleva queso es confirmar, no otra porción).
+                const ya = (last.toppings || []).map(t => norm(t.nombre || t));
+                const nuevos = names.filter(n => !ya.some(y => y.includes(norm(n)) || norm(n).includes(y)));
+                if (!nuevos.length) {
+                    await say(sock, jid, `😊 Tu *${last.nombre}* ya lleva *${names.join(', ')}*. ¿Algo más?`, ctx);
+                    markPrompted(T);
+                    return;
+                }
+                names = nuevos;
+                await editarProductoDelPedido({ producto: last.nombre, cual: core.ensureCarrito(userSession).filter(it => norm(it.nombre).includes(norm(last.nombre)) || norm(last.nombre).includes(norm(it.nombre))).indexOf(last) + 1, agregar_toppings: names }, T);
+                return;
+            }
         }
         if (!flow) {
             // Topping sin producto en armado: mismo criterio que el bloque 4c
@@ -1419,7 +1443,11 @@ const hooks = {
     // heladeria.agent.presenter.js.
     present: (messages, T) => presenter.present(messages, T),
     // "Hola, quiero..." -> saludo corto, sin el menú de bienvenida.
-    greetShort: (T) => say(T.sock, T.jid, `¡Holiii! ☺️`, T.ctx)
+    greetShort: (T) => say(T.sock, T.jid, `¡Holiii! ☺️`, T.ctx),
+    // Un helado que quedó esperando la cantidad: 1 unidad, sin preguntar (ver autoAdvance).
+    settleTurn: async (T) => {
+        if (T.userSession.heladoFlow && T.userSession.phase === HP.HELADO_QUANTITY) await autoAdvance(T);
+    }
 };
 
 const texts = {

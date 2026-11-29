@@ -80,7 +80,7 @@ add('AG-11', 'Preguntas', 'Pregunta por el horario con el carrito lleno: respond
     await t.say(c, 'quiero un cono sencillo de fresa', {});
     await t.say(c, 'no', { phase: 'HELADO_POST_ADD' });
     await t.say(c, 'a qué hora abren?', { has: [/2:00|10:00|horario/i], hasNot: ['Deseas hacer un pedido', 'Escribe *menú*'], phase: 'HELADO_POST_ADD' });
-    await t.say(c, '2', { has: ['Resumen'], phase: 'confirm_order' });
+    await t.say(c, 'listo, quiero pagar', { has: ['Resumen'], phase: 'confirm_order' });
 });
 
 add('AG-12', 'Preguntas', '"¿Qué llevo?" muestra lo del carrito con el total', async ({ c, t }) => {
@@ -289,15 +289,14 @@ S.push({ id: 'AG-70', area: 'Numéricas', nombre: 'Pedido entero tecleando solo 
     await t.say(c, 'hola'); await t.say(c, '1');
     await t.say(c, '22', { has: ['Cono Sencillo'], hasNot: ['S1.', 'Escribe el código'], phase: 'HELADO_SABORES' });
     await t.say(c, 's5', { phase: 'HELADO_TOPPINGS', hasNot: ['T1.', 'T8.'] });
-    await t.say(c, 'no', { phase: 'HELADO_QUANTITY' });
-    await t.say(c, '1', { phase: 'HELADO_POST_ADD' });
-    await t.say(c, '2', { has: ['Resumen'], phase: 'confirm_order' });
+    // Sin pregunta de cantidad (29 nov 2026): "no" (sin toppings) deja el cono en el pedido con 1.
+    await t.say(c, 'no', { phase: 'HELADO_POST_ADD', hasNot: [/unidades deseas/i] });
+    await t.say(c, 'listo', { has: ['Resumen'], phase: 'confirm_order' });
 }});
 
-S.push({ id: 'AG-71', area: 'Numéricas', nombre: 'Varias unidades tecleando números: la pregunta "¿lo mismo o diferente?" dice qué eligió y no muestra códigos', now: TARDE, run: async ({ c, t }) => {
-    await t.say(c, 'hola'); await t.say(c, '1'); await t.say(c, '22'); await t.say(c, 's5'); await t.say(c, 'no');
-    await t.say(c, '2', { has: ['2 unidades', 'Fresa', /lo mismo/i], phase: 'HELADO_UNITS_MODE' });
-    await t.say(c, '2', { has: [/sabor/i], hasNot: ['S1.', 'S2.'], phase: 'HELADO_PER_UNIT_SABORES' });
+S.push({ id: 'AG-71', area: 'Numéricas', nombre: 'Varias unidades tecleando números: "2" justo después de agregar = "que sean 2" (no lo manda a pagar ni muestra códigos)', now: TARDE, run: async ({ c, t }) => {
+    await t.say(c, 'hola'); await t.say(c, '1'); await t.say(c, '22'); await t.say(c, 's5'); await t.say(c, 'no', { hasNot: [/unidades deseas/i] });
+    await t.say(c, '2', { has: [/\b2\s*x|\b2\b/, 'Cono Sencillo'], hasNot: ['Resumen', 'S1.', 'T1.'], phase: 'HELADO_POST_ADD' });
 }});
 
 // ───────────────────────── TOPPINGS: LISTA COMPLETA, OPCIONAL, CON COSTO ─────────────────────────

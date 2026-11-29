@@ -26,7 +26,9 @@ function create(simAi, catalog) {
         const carritoVacio = /CARRITO: vacío/.test(userContent);
         const toppingsElegidos = !/toppings elegidos: ninguno/.test(userContent) && /toppings elegidos:/.test(userContent);
         const opciones = /OPCIONES NUMERADAS/i.test(userContent);
-        return { phase, msg, enArmado, carritoVacio, toppingsElegidos, opciones };
+        const carritoLinea = (userContent.match(/CARRITO: ([^\n]+)/) || [])[1] || '';
+        const ultimo = (carritoLinea.split(' ; ').pop().match(/^\d+x ([^(]+?)(?:\s*\(|$)/) || [])[1] || null;
+        return { phase, msg, enArmado, carritoVacio, toppingsElegidos, opciones, ultimo };
     }
 
     function call(name, args = {}) { return { name, args }; }
@@ -135,6 +137,11 @@ function create(simAi, catalog) {
         if (s.phase === 'HELADO_UNITS_MODE') {
             if (/\b(igual|iguales|mismos?|mismas?|todas iguales)\b/.test(t)) { add('elegir_modo_unidades', { modo: 'iguales' }); return calls; }
             if (/\b(diferente|diferentes|distint[oa]s?|cada una|variad[oa]s?)\b/.test(t)) { add('elegir_modo_unidades', { modo: 'diferentes' }); return calls; }
+        }
+        // "2" justo después de agregar un helado = "que sean 2" (desde el 29 nov 2026 la cantidad ya no se pregunta).
+        if (s.phase === 'HELADO_POST_ADD' && s.ultimo && /^(\d{1,2}|dos|tres|cuatro|cinco)[\s!.]*$/.test(t)) {
+            add('cambiar_cantidad_en_pedido', { producto: s.ultimo, cantidad: /^\d+/.test(t) ? parseInt(t, 10) : NUMW[t.replace(/[\s!.]/g, '')] });
+            return calls;
         }
         if (s.phase === 'HELADO_QUANTITY' || s.phase === 'select_quantity') {
             const q = t.match(/^(\d{1,3}|un|uno|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez)\b(?:\s+(?:unidades?|porfa|por favor))?[\s!.]*$/);
