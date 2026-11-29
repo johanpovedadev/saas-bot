@@ -2,7 +2,8 @@
 /**
  * Prueba real de Johan (29 nov 2026): pidió "con gomitas" y el bot se equivocó. "Gomitas" puede ser *gomitas trululu*
  * o *gomitas de osito*. Antes: junto con los sabores, el topping se perdía ("Sin toppings"); justo después de agregar,
- * se escogía trululu sin preguntar. Ahora siempre se pregunta cuál. IA SIMULADA, WhatsApp falso.
+ * se escogía trululu sin preguntar. Ahora siempre se pregunta cuál, y si la copa ya trae gomitas (Copa Osito) se le dice.
+ * Sin producto elegido, "algo con gomitas" sigue ofreciendo las copas que las traen. IA SIMULADA, WhatsApp falso.
  * Uso: node test_toppings_dudosos_agente.js
  */
 const os = require('os');
@@ -92,9 +93,16 @@ function chat(jid) {
         let c = chat('573011119001@c.us');
         let r = await c.say('quiero una copa osito de fresa lulo y chocolate con gomitas', [C('agregar_producto', { producto: 'Copa Osito', sabores: ['Fresa', 'Lulo', 'Chocolate'], toppings: ['gomitas'] })]);
         check(!/Sin toppings/i.test(r) && /gomitas trululu/.test(r) && /gomitas de osito/.test(r), '1) "con gomitas" junto con los sabores: pregunta cuáles (no dice "Sin toppings")');
+        check(/Copa Osito\* ya trae gomitas/.test(r) && /extra/.test(r), '1) la Copa Osito YA trae gomitas: se le dice antes de ofrecer gomitas extra');
         check(c.s.carrito.length === 0 && c.s.phase === 'HELADO_TOPPINGS', '1) la copa espera la respuesta (no se cierra sin las gomitas)');
         r = await c.say('las de osito', [C('elegir_toppings', { toppings: ['gomitas de osito'] })]);
         check(c.s.carrito.length === 1 && tops(c.s.carrito[0]) === 'gomitas de osito' && c.s.carrito[0].precio === 14000, '1) "las de osito": la copa queda con gomitas de osito ($13.000 + $1.000)');
+
+        // 1b. "No, así está bien" (las que ya trae le bastan): la copa queda sin cobrar gomitas extra.
+        c = chat('573011119005@c.us');
+        await c.say('copa osito de fresa lulo y chocolate con gomitas', [C('agregar_producto', { producto: 'Copa Osito', sabores: ['Fresa', 'Lulo', 'Chocolate'], toppings: ['gomitas'] })]);
+        await c.say('no así está bien', [C('sin_toppings')]);
+        check(c.s.carrito.length === 1 && !tops(c.s.carrito[0]) && c.s.carrito[0].precio === 13000, '1b) "no, así está bien": la copa queda con lo que trae, sin cobrar extra ($13.000)');
 
         // 2. "Con gomitas" en el paso de toppings: pregunta y con "1" queda.
         c = chat('573011119002@c.us');
@@ -110,8 +118,14 @@ function chat(jid) {
         await c.say('sin toppings', [C('sin_toppings')]);
         r = await c.say('y gomitas', [C('elegir_toppings', { toppings: ['gomitas'] })]);
         check(/gomitas trululu/.test(r) && /gomitas de osito/.test(r) && !tops(c.s.carrito[0]), '3) "y gomitas" después de agregar: pregunta cuáles, no escoge sola');
+        check(!/ya trae/.test(r), '3) el cono no trae gomitas: pregunta normal, sin "ya trae"');
         await c.say('de osito', [C('elegir_toppings', { toppings: ['gomitas de osito'] })]);
         check(tops(c.s.carrito[0]) === 'gomitas de osito' && c.s.carrito[0].precio === 6000, '3) "de osito": se suman al cono ($5.000 + $1.000)');
+
+        // 4. Sin producto: "algo con gomitas" -> le muestra los productos que traen gomitas (esto ya estaba bien).
+        c = chat('573011119004@c.us');
+        r = await c.say('quiero algo con gomitas', [C('elegir_toppings', { toppings: ['gomitas'] })]);
+        check(/Copa Osito/.test(r) && !c.s.heladoFlow && !c.s.carrito.length, '4) sin producto: "algo con gomitas" ofrece las copas que traen gomitas, sin armar nada solo');
     } catch (err) {
         failures++;
         console.error('❌ error inesperado:', err.stack || err.message);
