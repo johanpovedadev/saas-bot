@@ -46,6 +46,8 @@ w(path.join(BIN, 'pm2'), `#!/bin/bash\necho "pm2 $*" >> ${CALLS}\nif [ "$1" = jl
 fs.chmodSync(path.join(BIN, 'docker'), 0o755); fs.chmodSync(path.join(BIN, 'pm2'), 0o755);
 
 // --- Carpetas del "servidor" ------------------------------------------------------------------------------------------
+const PKG = JSON.stringify({ name: 'bot', dependencies: { axios: '^1.7.0', 'whatsapp-web.js': '^1.26.0' } });
+const PKG_NUEVA_DEP = JSON.stringify({ name: 'bot', dependencies: { axios: '^1.7.0', 'whatsapp-web.js': '^1.26.0', sharp: '^0.33.0' } });
 const HOME = path.join(T, 'home');
 const STACK = path.join(HOME, 'lion-stack');
 const HEL = path.join(STACK, 'saas-bot');
@@ -53,6 +55,7 @@ const LEO = path.join(HOME, 'saas-bot');
 for (const tree of [HEL, LEO]) {
     w(path.join(tree, 'bot-wasap/index.js'), 'console.log("v0");\n');
     w(path.join(tree, 'bot-wasap/package-lock.json'), '{"v":1}');
+    w(path.join(tree, 'bot-wasap/package.json'), PKG);
     w(path.join(tree, 'bot-wasap/.env'), 'GEMINI_API_KEY=secreta');
     w(path.join(tree, 'bot-wasap/data/sesion.db'), 'DATOS-REALES');
     w(path.join(tree, 'bot-wasap/node_modules/x/index.js'), 'module.exports=1;');
@@ -84,7 +87,7 @@ server.listen(0, '127.0.0.1', async () => {
         // 1. Versión nueva normal: se aplica en heladería y Leo, sin tocar .env, datos ni node_modules.
         fs.writeFileSync(HEALTH, '1');
         makeVersion(repo.sha, {
-            'bot-wasap/index.js': 'console.log("v1");\n', 'bot-wasap/package-lock.json': '{"v":1}',
+            'bot-wasap/index.js': 'console.log("v1");\n', 'bot-wasap/package-lock.json': '{"v":1}', 'bot-wasap/package.json': PKG,
             'bot-wasap/services/nuevo.js': 'module.exports = 2;\n', 'run_wsgi.py': 'print(1)\n'
         });
         let out = await run(); if (process.env.KEEP) console.log(out.stdout, out.stderr);
@@ -104,22 +107,32 @@ server.listen(0, '127.0.0.1', async () => {
 
         // 3. Código con error de escritura: no se sube.
         repo.sha = 'b'.repeat(40);
-        makeVersion(repo.sha, { 'bot-wasap/index.js': 'console.log("v2"\n', 'bot-wasap/package-lock.json': '{"v":1}' });
+        makeVersion(repo.sha, { 'bot-wasap/index.js': 'console.log("v2"\n', 'bot-wasap/package-lock.json': '{"v":1}', 'bot-wasap/package.json': PKG });
         out = await run(); if (process.env.KEEP) console.log(out.stdout, out.stderr);
         check(r(path.join(HEL, 'bot-wasap/index.js')).includes('v1') && !/restart/.test(r(CALLS) || ''), '3) con errores de escritura no se sube nada y el bot sigue igual');
 
         // 4. Cambio de dependencias: no se sube solo.
         repo.sha = 'c'.repeat(40);
-        makeVersion(repo.sha, { 'bot-wasap/index.js': 'console.log("v3");\n', 'bot-wasap/package-lock.json': '{"v":2}' });
+        makeVersion(repo.sha, { 'bot-wasap/index.js': 'console.log("v3");\n', 'bot-wasap/package-lock.json': '{"v":2}', 'bot-wasap/package.json': PKG_NUEVA_DEP, 'deploy/oracle/auto_actualizar.sh': '# actualizador v3\ntrue\n' });
         out = await run(); if (process.env.KEEP) console.log(out.stdout, out.stderr);
-        check(r(path.join(HEL, 'bot-wasap/index.js')).includes('v1'), '4) si cambian las dependencias, no se aplica solo');
+        check(r(path.join(HEL, 'bot-wasap/index.js')).includes('v1'), '4) si cambian las dependencias (package.json), no se aplica solo');
+        check((r(path.join(STACK, 'auto/auto_actualizar.sh')) || '').includes('actualizador v3'), '4) pero el actualizador SÍ se actualiza (un arreglo del actualizador siempre llega)');
+        check(/cambia dependencias/.test(r(path.join(STACK, 'auto/estado/ultimo_aviso.txt')) || ''), '4) y el aviso queda en ultimo_aviso.txt aunque Telegram falle');
+
+        // 4b. Solo el package-lock.json es distinto (mismas dependencias): SÍ se aplica (29 nov 2026: el lock del servidor
+        // venía del PC y ninguna actualización se aplicaba desde el 27 nov).
+        repo.sha = 'e'.repeat(40);
+        makeVersion(repo.sha, { 'bot-wasap/index.js': 'console.log("v3b");\n', 'bot-wasap/package-lock.json': '{"v":"otro-lock"}', 'bot-wasap/package.json': PKG });
+        out = await run(); if (process.env.KEEP) console.log(out.stdout, out.stderr);
+        check(r(path.join(HEL, 'bot-wasap/index.js')).includes('v3b') && /restart heladeria-bot/.test(r(CALLS) || ''), '4b) lock distinto con las mismas dependencias: se aplica y reinicia');
+        check(r(path.join(HEL, 'bot-wasap/node_modules/x/index.js')) !== null, '4b) node_modules sigue ahí');
 
         // 5. La versión nueva no arranca: vuelve sola a la anterior.
         repo.sha = 'd'.repeat(40);
-        makeVersion(repo.sha, { 'bot-wasap/index.js': 'console.log("v4");\n', 'bot-wasap/package-lock.json': '{"v":1}' });
+        makeVersion(repo.sha, { 'bot-wasap/index.js': 'console.log("v4");\n', 'bot-wasap/package-lock.json': '{"v":1}', 'bot-wasap/package.json': PKG });
         fs.rmSync(HEALTH);
         out = await run(); if (process.env.KEEP) console.log(out.stdout, out.stderr);
-        check(r(path.join(HEL, 'bot-wasap/index.js')).includes('v1'), '5) si el bot no arranca, vuelve solo a la versión anterior');
+        check(r(path.join(HEL, 'bot-wasap/index.js')).includes('v3b'), '5) si el bot no arranca, vuelve solo a la versión anterior');
         check((r(CALLS) || '').match(/restart heladeria-bot/g).length === 2, '5) y lo reinicia otra vez con la versión buena');
         check(r(path.join(LEO, 'bot-wasap/index.js')).includes('v4'), '5) Leo (que sí arrancó) se queda con la nueva');
     } catch (e) {
