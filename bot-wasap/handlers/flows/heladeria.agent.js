@@ -653,15 +653,24 @@ async function autoAdvance(T) {
             if (!r.codes.length) { await I.reshowCurrentStep(sock, jid, userSession, ctx); markPrompted(T); return; }
             // Toppings que el cliente adelantó antes de completar sabores: se
             // anotan de una (mismo comportamiento que el bloque 3b de reglas).
+            // Uno que no es claro ("gomitas": trululu o de osito) NO se pierde: se le pregunta cuál (prueba real de
+            // Johan, 29 nov 2026: "con gomitas" en el mismo mensaje que los sabores terminaba en "Sin toppings").
+            let toppingDudoso = null;
             if (slots.toppings && slots.toppings.length) {
                 const t = toCodes(slots.toppings, toppingsList, 'T');
                 for (const c of t.codes) {
                     const top = toppingsList[parseInt(c.slice(1), 10) - 1];
                     if (top && !flow.toppingsSeleccionados.includes(top)) flow.toppingsSeleccionados.push(top);
                 }
+                if (t.ambiguous.length) toppingDudoso = t.ambiguous[0];
             }
             await I.handleSabores(sock, jid, r.codes.join(' '), userSession, ctx);
             markPrompted(T);
+            if (toppingDudoso && userSession.phase === HP.HELADO_TOPPINGS) {
+                slots.toppings = null;
+                await sendClarification(T, `¿Cuál de estos toppings quieres para "${toppingDudoso.raw}"?`, toppingDudoso.candidates);
+                return;
+            }
             if (slots.toppings && slots.toppings.length && userSession.phase === HP.HELADO_TOPPINGS) {
                 slots.toppings = null; slots.toppingsDecided = true;
             }
@@ -1116,6 +1125,13 @@ const EXECUTORS = {
             const lastProduct = last && orderableProducts(ctx).find(p => codeOf(p) === last.codigo || norm(nameOf(p)) === norm(last.nombre));
             if (lastProduct && I.getCounts(lastProduct).toppings > 0) {
                 // Lo que ya tiene no se cobra dos veces ("con queso" cuando ya lleva queso es confirmar, no otra porción).
+                // "gomitas" puede ser trululu o de osito: se pregunta, no se escoge una al azar (mismo criterio que en el
+                // paso de toppings).
+                const dudas = toCodes(names, optionLists(ctx).toppings, 'T').ambiguous;
+                if (dudas.length) {
+                    await sendClarification(T, `¿Cuál de estos toppings quieres para "${dudas[0].raw}"?`, dudas[0].candidates);
+                    return;
+                }
                 const ya = (last.toppings || []).map(t => norm(t.nombre || t));
                 const nuevos = names.filter(n => !ya.some(y => y.includes(norm(n)) || norm(n).includes(y)));
                 if (!nuevos.length) {
