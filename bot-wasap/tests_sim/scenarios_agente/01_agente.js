@@ -27,16 +27,17 @@ add('AG-01', 'Pedido completo', 'Todo en una frase: producto + sabores + topping
     t.ok(p && p.monto === 12000 && /Copa Osito/.test(p.producto) && /oreo/i.test(p.producto) && p.direccion === 'Cra 5 #3-2' && p.pago === 'efectivo', 'el pedido que llegó al backend no es el pedido pedido', JSON.stringify(p));
 });
 
-add('AG-02', 'Pedido completo', 'Conversación guiada en lenguaje natural, paso a paso, hasta el pedido enviado', async ({ c, t, w }) => {
+add('AG-02', 'Pedido completo', 'Conversación en lenguaje natural hasta el pedido enviado: los datos los pide el agente de una vez', async ({ c, t, w }) => {
     await t.say(c, 'hola');
     await t.say(c, 'quiero un cono sencillo', { has: ['Cono Sencillo'], phase: 'HELADO_SABORES' });
     await t.say(c, 'de fresa', { phase: 'HELADO_TOPPINGS' });
     await t.say(c, 'no gracias', { has: ['5.000'], phase: 'HELADO_POST_ADD' });
     await t.say(c, 'ya eso es todo', { has: ['Resumen'], phase: 'confirm_order' });
-    await t.say(c, 'sí', { has: [/direcci[oó]n/i] });
+    // Versión 2 (29 nov 2026): el agente pide de una vez lo que falta (sin formulario por pasos) y el teléfono es el
+    // del WhatsApp, así que no se pregunta.
+    await t.say(c, 'sí', { has: [/direcci[oó]n/i, /nombre/i, /transferencia|efectivo/i], hasNot: [/tel[eé]fono/i, /comas/i] });
     await t.say(c, 'Cra 23 #10-05 barrio centro', { has: [/nombre/i] });
-    await t.say(c, 'Ana Gómez', { has: [/tel[eé]fono/i] });
-    await t.say(c, '3001234567', { has: [/pago|pagar/i] });
+    await t.say(c, 'Ana Gómez', { has: [/transferencia|efectivo|pag/i], hasNot: [/tel[eé]fono/i] });
     await t.say(c, 'efectivo', { has: ['Resumen final'], phase: 'finalize_order' });
     await t.say(c, 'sí', { has: ['confirmado con éxito'] });
     t.ok(pedido(w, c) && pedido(w, c).monto === 5000, 'el monto del pedido no es 5.000', JSON.stringify(pedido(w, c)));
