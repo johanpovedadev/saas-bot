@@ -139,7 +139,7 @@ function create(simAi, catalog) {
             if (/\b(diferente|diferentes|distint[oa]s?|cada una|variad[oa]s?)\b/.test(t)) { add('elegir_modo_unidades', { modo: 'diferentes' }); return calls; }
         }
         // "2" justo después de agregar un helado = "que sean 2" (desde el 29 nov 2026 la cantidad ya no se pregunta).
-        if (s.phase === 'HELADO_POST_ADD' && s.ultimo && /^(\d{1,2}|dos|tres|cuatro|cinco)[\s!.]*$/.test(t)) {
+        if (s.phase === 'HELADO_POST_ADD' && s.ultimo && !s.opciones && /^(\d{1,2}|dos|tres|cuatro|cinco)[\s!.]*$/.test(t)) {
             add('cambiar_cantidad_en_pedido', { producto: s.ultimo, cantidad: /^\d+/.test(t) ? parseInt(t, 10) : NUMW[t.replace(/[\s!.]/g, '')] });
             return calls;
         }

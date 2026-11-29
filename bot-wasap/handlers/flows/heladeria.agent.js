@@ -575,6 +575,24 @@ async function groundSabores(names, T, silent) {
     return kept;
 }
 
+/**
+ * Pregunta cuál topping es cuando el nombre sirve para varios ("gomitas": trululu o de osito). Si el producto ya trae
+ * eso (la Copa Osito trae gomitas de osito), se le dice primero, para que no pague por algo que ya viene (Johan, 29 nov
+ * 2026: "también hay copas con gomitas").
+ */
+function toppingDudaText(product, duda) {
+    const raw = String((duda && duda.raw) || '').trim();
+    const desc = norm(String((product && (product.Descripcion || product.descripcion)) || ''));
+    if (raw && desc && desc.includes(norm(raw))) {
+        return `😊 La *${nameOf(product)}* ya trae ${raw}. ¿Le agregamos ${raw} extra? Tienen costo adicional:`;
+    }
+    return raw ? `¿Cuál de estos toppings quieres para "${raw}"?` : '¿Cuál de estos toppings quieres?';
+}
+
+async function toppingsDudosos(T, product, duda) {
+    await sendClarification(T, toppingDudaText(product, duda), duda.candidates);
+}
+
 async function groundToppings(names, T) {
     const kept = [];
     const dropped = [];
@@ -653,15 +671,24 @@ async function autoAdvance(T) {
             if (!r.codes.length) { await I.reshowCurrentStep(sock, jid, userSession, ctx); markPrompted(T); return; }
             // Toppings que el cliente adelantó antes de completar sabores: se
             // anotan de una (mismo comportamiento que el bloque 3b de reglas).
+            // Uno que no es claro ("gomitas": trululu o de osito) NO se pierde: se le pregunta cuál (prueba real de
+            // Johan, 29 nov 2026: "con gomitas" en el mismo mensaje que los sabores terminaba en "Sin toppings").
+            let toppingDudoso = null;
             if (slots.toppings && slots.toppings.length) {
                 const t = toCodes(slots.toppings, toppingsList, 'T');
                 for (const c of t.codes) {
                     const top = toppingsList[parseInt(c.slice(1), 10) - 1];
                     if (top && !flow.toppingsSeleccionados.includes(top)) flow.toppingsSeleccionados.push(top);
                 }
+                if (t.ambiguous.length) toppingDudoso = t.ambiguous[0];
             }
             await I.handleSabores(sock, jid, r.codes.join(' '), userSession, ctx);
             markPrompted(T);
+            if (toppingDudoso && userSession.phase === HP.HELADO_TOPPINGS) {
+                slots.toppings = null;
+                await toppingsDudosos(T, flow.product, toppingDudoso);
+                return;
+            }
             if (slots.toppings && slots.toppings.length && userSession.phase === HP.HELADO_TOPPINGS) {
                 slots.toppings = null; slots.toppingsDecided = true;
             }
@@ -672,7 +699,7 @@ async function autoAdvance(T) {
             if (slots.toppings && slots.toppings.length) {
                 const r = toCodes(slots.toppings, toppingsList, 'T');
                 slots.toppings = null;
-                if (r.ambiguous.length) { await sendClarification(T, `¿Cuál de estos toppings quieres para "${r.ambiguous[0].raw}"?`, r.ambiguous[0].candidates); return; }
+                if (r.ambiguous.length) { await toppingsDudosos(T, flow.product, r.ambiguous[0]); return; }
                 if (r.unresolved.length) await say(sock, jid, `😅 No encontré el topping *${r.unresolved.join(', ')}* en el menú.`, ctx);
                 if (r.codes.length) { await I.handleToppings(sock, jid, r.codes.join(' '), userSession, ctx); markPrompted(T); continue; }
                 if (!slots.sinToppings) { await I.reshowCurrentStep(sock, jid, userSession, ctx); markPrompted(T); return; }
@@ -1104,7 +1131,7 @@ const EXECUTORS = {
         if (userSession.phase === HP.HELADO_PER_UNIT_TOPPINGS && flow) {
             if (flow.pendingToppingGuess) flow.pendingToppingGuess = null;
             const r = toCodes(names, toppingsList, 'T');
-            if (r.ambiguous.length) { await sendClarification(T, `¿Cuál de estos toppings quieres?`, r.ambiguous[0].candidates); return; }
+            if (r.ambiguous.length) { await toppingsDudosos(T, flow && flow.product, r.ambiguous[0]); return; }
             if (r.unresolved.length) await say(sock, jid, `😅 No encontré el topping *${r.unresolved.join(', ')}* en el menú.`, ctx);
             if (r.codes.length) { await I.handlePerUnitToppings(sock, jid, r.codes.join(' '), userSession, ctx); markPrompted(T); }
             return;
@@ -1116,6 +1143,13 @@ const EXECUTORS = {
             const lastProduct = last && orderableProducts(ctx).find(p => codeOf(p) === last.codigo || norm(nameOf(p)) === norm(last.nombre));
             if (lastProduct && I.getCounts(lastProduct).toppings > 0) {
                 // Lo que ya tiene no se cobra dos veces ("con queso" cuando ya lleva queso es confirmar, no otra porción).
+                // "gomitas" puede ser trululu o de osito: se pregunta, no se escoge una al azar (mismo criterio que en el
+                // paso de toppings).
+                const dudas = toCodes(names, optionLists(ctx).toppings, 'T').ambiguous;
+                if (dudas.length) {
+                    await toppingsDudosos(T, lastProduct, dudas[0]);
+                    return;
+                }
                 const ya = (last.toppings || []).map(t => norm(t.nombre || t));
                 const nuevos = names.filter(n => !ya.some(y => y.includes(norm(n)) || norm(n).includes(y)));
                 if (!nuevos.length) {
@@ -1149,7 +1183,7 @@ const EXECUTORS = {
             // Adición adelantada antes de terminar los sabores (bloque 3b de
             // reglas): se anota sin avanzar de fase.
             const r = toCodes(names, toppingsList, 'T');
-            if (r.ambiguous.length) { await sendClarification(T, `¿Cuál de estos toppings quieres?`, r.ambiguous[0].candidates); return; }
+            if (r.ambiguous.length) { await toppingsDudosos(T, flow && flow.product, r.ambiguous[0]); return; }
             const added = [];
             for (const c of r.codes) {
                 const top = toppingsList[parseInt(c.slice(1), 10) - 1];
@@ -1167,7 +1201,7 @@ const EXECUTORS = {
         if (userSession.phase === HP.HELADO_TOPPINGS || userSession.phase === HP.HELADO_QUANTITY) {
             if (flow.pendingToppingGuess) flow.pendingToppingGuess = null;
             const r = toCodes(names, toppingsList, 'T');
-            if (r.ambiguous.length) { await sendClarification(T, `¿Cuál de estos toppings quieres?`, r.ambiguous[0].candidates); return; }
+            if (r.ambiguous.length) { await toppingsDudosos(T, flow && flow.product, r.ambiguous[0]); return; }
             if (r.unresolved.length) await say(sock, jid, `😅 No encontré el topping *${r.unresolved.join(', ')}* en el menú.`, ctx);
             if (r.codes.length) {
                 await I.handleToppings(sock, jid, r.codes.join(' '), userSession, ctx);
