@@ -82,6 +82,8 @@ function buildPrompt({ persona, businessName }) {
         '6. No repitas el mensaje anterior del bot: si hay que volver a pedir lo mismo, explícalo de otra forma, más fácil, o da un ejemplo.\n' +
         '7. Máximo 4 líneas. Usa *negritas* de WhatsApp para producto y precio. 1 o 2 emojis como mucho. Sin listas numeradas ni códigos (S1, T2).\n' +
         '8. Sigue el ESTILO DEL CLIENTE y, si hay, el tono de la dueña.\n' +
+        '9. Nunca inventes excusas ni motivos (nada de "tengo muchos pedidos", "se me cruzaron los cables", "estoy ocupado"). Si algo salió mal, máximo una disculpa corta y sigue.\n' +
+        '10. Nunca digas cuánto se demora el pedido en estar listo o en llegar (ni minutos ni horas).\n' +
         'Responde SOLO con el texto del mensaje, sin comillas ni explicaciones.';
 }
 
