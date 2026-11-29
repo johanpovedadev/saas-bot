@@ -17,7 +17,10 @@
 # Qué actualiza:
 #  1. saas-bot (bot-wasap): el bot de la heladería (Docker, ~/lion-stack/saas-bot) y Leo (PM2, ~/saas-bot).
 #     Solo reemplaza archivos que están en GitHub: nunca toca .env, sesiones de WhatsApp, bases de datos ni node_modules.
-#     Si cambiaron las dependencias (package-lock.json), NO se aplica solo: avisa para instalarlo a mano.
+#     Si cambiaron las DEPENDENCIAS (las de package.json), NO se aplica solo: avisa para instalarlo a mano. Un
+#     package-lock.json distinto con las mismas dependencias sí se aplica (29 nov 2026: el lock del servidor venía del
+#     PC y era distinto al de GitHub, y por eso ninguna actualización se aplicaba desde el 27 nov, sin que nadie se
+#     enterara porque el aviso por Telegram también fallaba).
 #  2. AGentVents (~/agentvents): con su propio instalador, conservando el .env y la carpeta data/.
 # =====================================================================================================================
 set -uo pipefail
@@ -42,12 +45,16 @@ log() { echo "[$(date '+%F %T')] $*"; }
 # --- Aviso a Johan por Telegram (Jarvis), con las llaves que ya tiene AGentVents ------------------------------------
 avisar() {
   local env="$AGENTVENTS/.env" token chat
+  # El último aviso queda también en un archivo: si Telegram falla, el diagnóstico igual lo muestra.
+  echo "[$(date '+%F %T')] $1" > "$STATE/ultimo_aviso.txt"
   [ -f "$env" ] || { log "sin $env: no aviso por Telegram"; return 0; }
-  token=$(grep -E '^HERMES_BOT_TOKEN=' "$env" | cut -d= -f2-)
-  chat=$(grep -E '^HERMES_CHAT_ID=' "$env" | cut -d= -f2-)
-  [ -n "$token" ] && [ -n "$chat" ] || return 0
-  curl -fsS -m 15 "https://api.telegram.org/bot${token}/sendMessage" \
-    --data-urlencode "chat_id=${chat}" --data-urlencode "text=$1" >/dev/null 2>&1 || log "no se pudo avisar por Telegram"
+  token=$(grep -E '^HERMES_BOT_TOKEN=' "$env" | cut -d= -f2- | tr -d '\r"'"'"' ')
+  chat=$(grep -E '^HERMES_CHAT_ID=' "$env" | cut -d= -f2- | tr -d '\r"'"'"' ')
+  [ -n "$token" ] && [ -n "$chat" ] || { log "sin HERMES_BOT_TOKEN/HERMES_CHAT_ID en $env: no aviso por Telegram"; return 0; }
+  local resp
+  resp=$(curl -sS -m 15 -w ' HTTP:%{http_code}' "https://api.telegram.org/bot${token}/sendMessage" \
+    --data-urlencode "chat_id=${chat}" --data-urlencode "text=$1" 2>&1)
+  case "$resp" in *'"ok":true'*) ;; *) log "no se pudo avisar por Telegram: $(echo "$resp" | tail -c 200)";; esac
 }
 
 # Huella (SHA) de la última versión de la rama en GitHub.
@@ -80,6 +87,10 @@ aplicar() {
   rm -f "$list"
 }
 
+# Las dependencias de un package.json (dependencies + optionalDependencies), ordenadas: si son iguales, el código nuevo
+# corre con los node_modules que ya hay, aunque el package-lock.json sea distinto.
+dependencias() { node -e 'try{const p=require(process.argv[1]);const d={...(p.dependencies||{}),...(p.optionalDependencies||{})};process.stdout.write(JSON.stringify(Object.keys(d).sort().map(k=>k+"@"+d[k])))}catch(e){process.stdout.write("ERROR")}' "$1"; }
+
 volver_atras() { local dest=$1 backup=$2; [ -s "$backup" ] && tar -C "$dest" -xzf "$backup"; }
 
 heladeria_viva() { [ -n "$($SUDO docker compose -f "$STACK/docker-compose.yml" ps --status running -q heladeria-bot 2>/dev/null)" ]; }
@@ -103,8 +114,11 @@ actualizar_saas_bot() {
     avisar "⚠️ Actualización ${sha:0:7} de los bots NO se subió: tiene errores de escritura. El bot sigue con la versión anterior."
     echo "$sha" > "$STATE/saas-bot"; return 0
   fi
-  if [ -f "$HELADERIA_TREE/bot-wasap/package-lock.json" ] && ! cmp -s "$src/bot-wasap/package-lock.json" "$HELADERIA_TREE/bot-wasap/package-lock.json"; then
-    avisar "⚠️ La actualización ${sha:0:7} de los bots cambia dependencias (package-lock.json): no se sube sola. Toca instalarla a mano."
+  # El actualizador se actualiza ANTES de cualquier otra revisión: así un arreglo del propio actualizador siempre llega
+  # (antes solo se copiaba al final, y si la actualización se saltaba, el arreglo tampoco llegaba nunca).
+  if bash -n "$src/deploy/oracle/auto_actualizar.sh" 2>/dev/null; then cp "$src/deploy/oracle/auto_actualizar.sh" "$(dirname "$STATE")/auto_actualizar.sh" 2>/dev/null || true; fi
+  if [ -f "$HELADERIA_TREE/bot-wasap/package.json" ] && [ "$(dependencias "$src/bot-wasap/package.json")" != "$(dependencias "$HELADERIA_TREE/bot-wasap/package.json")" ]; then
+    avisar "⚠️ La actualización ${sha:0:7} de los bots cambia dependencias (package.json): no se sube sola. Toca instalarla a mano."
     echo "$sha" > "$STATE/saas-bot"; return 0
   fi
 
@@ -137,8 +151,6 @@ actualizar_saas_bot() {
   fi
 
   echo "$sha" > "$STATE/saas-bot"
-  # El actualizador también se actualiza solo (vale desde la próxima corrida).
-  if bash -n "$src/deploy/oracle/auto_actualizar.sh" 2>/dev/null; then cp "$src/deploy/oracle/auto_actualizar.sh" "$(dirname "$STATE")/auto_actualizar.sh" 2>/dev/null || true; fi
   msg=$(curl -fsS -m 20 "$GITHUB_API/repos/$OWNER/saas-bot/commits/$sha" 2>/dev/null | grep -m1 '"message"' | sed -E 's/.*"message": "([^"\\]*).*/\1/' | cut -c1-140)
   if [ "$ok" = 1 ]; then
     avisar "✅ Bots actualizados solos (${sha:0:7}): ${msg:-sin descripción}. Heladería y Leo quedaron funcionando."
