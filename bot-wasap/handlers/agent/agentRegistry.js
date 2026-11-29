@@ -12,6 +12,8 @@
  * pescadería) tienen prioridad.
  */
 
+const settingsStore = require('../../services/settingsStore');
+
 const AGENTS = {
     heladeria: { flagEnv: 'HELADERIA_AI_AGENT', module: '../flows/heladeria.agent' },
     pescaderia: { flagEnv: 'PESCADERIA_AI_AGENT', module: '../flows/pescaderia.agent' }
@@ -22,6 +24,11 @@ const RECEPCIONISTA = { flagEnv: 'RECEPCIONISTA_AI_AGENT', module: '../../v2/rec
 
 function active() {
     const entry = AGENTS[process.env.BUSINESS_KEY];
+    // Interruptor de Lion Platform (29 nov 2026): si el dueño prendió o apagó la IA en el panel, eso manda sobre el
+    // .env. Prendida sin agente propio = la Recepcionista v2 (necesita ficha). Nunca tocada = lo del .env, como siempre.
+    const fromPanel = settingsStore.aiEnabled();
+    if (fromPanel === false) return null;
+    if (fromPanel === true) return require(entry ? entry.module : RECEPCIONISTA.module);
     if (entry && process.env[entry.flagEnv] === '1') return require(entry.module);
     if (process.env[RECEPCIONISTA.flagEnv] === '1') return require(RECEPCIONISTA.module);
     return null;

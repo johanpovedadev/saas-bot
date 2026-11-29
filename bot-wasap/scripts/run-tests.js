@@ -34,6 +34,7 @@ const TEST_STORE_ENV = {
     DAILY_ACTIVITY_STORE_PATH: path.join(TEST_DATA_DIR, 'daily_activity.json'),
     OWNER_STATS_STORE_PATH: path.join(TEST_DATA_DIR, 'owner_stats.json'),
     HOURS_STORE_PATH: path.join(TEST_DATA_DIR, 'business_hours.json'),
+    SETTINGS_STORE_PATH: path.join(TEST_DATA_DIR, 'business_settings.json'),
     BOT_OWNERS_STORE_PATH: path.join(TEST_DATA_DIR, 'bot_owners.json'),
     BOOKING_STORE_PATH: path.join(TEST_DATA_DIR, 'appointments.json'),
     USER_STORE_DB_PATH: path.join(TEST_DATA_DIR, 'users.db'),

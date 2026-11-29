@@ -2,6 +2,8 @@
   "business_name": "Mundo Helados",
   "business_type": "ICE_CREAM",
   "sheet_id": "",
+  "_catalog_source_nota": "Productos y precios de Mundo Helados salen del Sheet (pedido de Johan, 29 nov 2026): en Lion Platform se ven pero no se editan. Negocios nuevos: \"web\" (se editan en el panel).",
+  "catalog_source": "sheet",
   "sheet_tab": "DOMICILIOS",
   "_admin_jids_nota": "NO copiar estos valores de otro negocio ni dejarlos iguales entre si sin querer - ver bot-wasap/test_admin_roles_split.js. business=Isa (dueña), system=Johan (alertas tecnicas), orders=numero de pedidos.",
   "business_admin_jids": ["573136939663@c.us"],

@@ -3,6 +3,8 @@ const { logger } = require('../utils/logger');
 const { say } = require('./bot_core');
 const envConfig = require('../config/env.loader');
 const ownerMessages = require('./ownerMessages');
+// Números editados desde Lion Platform (29 nov 2026): si el dueño los cambió en el panel, mandan sobre el config.
+const settingsStore = require('./settingsStore');
 
 // ISSUE 60: Cola de notificaciones para cuando WhatsApp está offline
 const pendingNotifications = [];
@@ -14,6 +16,8 @@ function normalizeJid(jid) {
 }
 
 function getBusinessAdminJids() {
+    const fromPanel = settingsStore.numbersFor('business');
+    if (fromPanel) return fromPanel;
     const config = envConfig.admin?.business_admin_jids;
     if (config && Array.isArray(config) && config.length > 0) {
         return config.map(normalizeJid).filter(Boolean);
@@ -62,6 +66,8 @@ function getSystemAdminJids() {
  */
 /** Quién recibe los avisos de la red de seguridad: safety_net_admin_jids o, si no hay, la dueña (business). */
 function getSafetyNetAdminJids() {
+    const fromPanel = settingsStore.numbersFor('safetyNet');
+    if (fromPanel) return fromPanel;
     const config = envConfig.admin?.safety_net_admin_jids;
     if (config && Array.isArray(config) && config.length > 0) {
         return config.map(normalizeJid).filter(Boolean);
@@ -71,6 +77,8 @@ function getSafetyNetAdminJids() {
 const SAFETY_NET_KINDS = new Set(['abandono', 'atascado', 'revisar']);
 
 function getOrdersAdminJids() {
+    const fromPanel = settingsStore.numbersFor('orders');
+    if (fromPanel) return fromPanel;
     const config = envConfig.admin?.orders_admin_jids;
     if (config && Array.isArray(config) && config.length > 0) {
         return config.map(normalizeJid).filter(Boolean);
