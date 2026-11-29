@@ -23,6 +23,9 @@ const chatHistory = require('./lion-chat-readonly');
 const socketRef = require('./lion-socket-ref-readonly');
 const { say } = require('./services/bot_core');
 const pm2Control = require('./services/pm2Control');
+const settingsStore = require('./services/settingsStore');
+const settingsPanel = require('./services/settingsPanel');
+const businessCard = require('./v2/businessCard');
 
 const PHONE_RE = /\d{7,15}/;
 const HHMM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -228,6 +231,35 @@ function startStatusServer({ botName, businessSlug, port } = {}) {
             if (!DATE_RE.test(body.date || '')) return sendJson(res, 400, { ok: false, error: 'invalid_date' });
             hoursStore.setClosedDate(businessSlug, body.date, body.closed !== false);
             return sendJson(res, 200, { ok: true });
+        }
+
+        // Configuración del negocio editable desde Lion Platform (29 nov 2026): números de aviso, datos del negocio,
+        // reglas, prender/apagar la IA y, si el catálogo es "web", los productos. services/settingsPanel.js revisa
+        // lo que llega; services/settingsStore.js lo guarda. Lion Platform ya revisó que quien edita sea el dueño de
+        // este negocio o el súper admin; aquí solo entra quien tenga el token (fail-closed, como todo lo demás).
+        if (url.pathname === '/settings/business' && req.method === 'GET') {
+            if (!isAuthorized(req)) return sendJson(res, 401, { ok: false, error: 'unauthorized' });
+            return sendJson(res, 200, { ok: true, settings: settingsPanel.read(businessSlug) });
+        }
+
+        if (url.pathname === '/settings/business' && req.method === 'POST') {
+            if (!isAuthorized(req)) return sendJson(res, 401, { ok: false, error: 'unauthorized' });
+            const body = await readJsonBody(req);
+            const checked = settingsPanel.validateBusiness(body);
+            if (checked.error) return sendJson(res, 400, { ok: false, error: checked.error, detail: checked.detail });
+            settingsStore.update(businessSlug, checked.patch, { by: req.headers['x-lion-user'] });
+            return sendJson(res, 200, { ok: true, settings: settingsPanel.read(businessSlug) });
+        }
+
+        if (url.pathname === '/settings/catalog' && req.method === 'POST') {
+            if (!isAuthorized(req)) return sendJson(res, 401, { ok: false, error: 'unauthorized' });
+            // Mundo Helados y el restaurante siguen con su Sheet (pedido de Johan): aquí no se pisa ese catálogo.
+            if (businessCard.catalogSource(businessSlug) !== 'web') return sendJson(res, 409, { ok: false, error: 'catalog_from_sheet' });
+            const body = await readJsonBody(req);
+            const checked = settingsPanel.validateCatalog(body);
+            if (checked.error) return sendJson(res, 400, { ok: false, error: checked.error, detail: checked.detail });
+            settingsStore.update(businessSlug, { products: checked.products }, { by: req.headers['x-lion-user'] });
+            return sendJson(res, 200, { ok: true, settings: settingsPanel.read(businessSlug) });
         }
 
         // Agendamiento de citas (issue #8) — generalización nueva sobre

@@ -39,19 +39,85 @@ function validate(card) {
 
 const cache = new Map();
 
-/** Carga la ficha del negocio (con caché por fecha de modificación: si la editan, se relee sola). */
-function load(businessKey = process.env.BUSINESS_KEY, file = process.env.FICHA_PATH) {
-    const full = file || path.join(DIR, `${businessKey}.json`);
+/** Lee el archivo de la ficha (con caché por fecha de modificación). null si no existe. */
+function loadFile(full) {
     let stat;
     try { stat = fs.statSync(full); } catch (_) { return null; }
     const hit = cache.get(full);
     if (hit && hit.mtimeMs === stat.mtimeMs) return hit.card;
     const card = JSON.parse(fs.readFileSync(full, 'utf8'));
-    const problems = validate(card);
-    if (problems.length) throw new Error(`Ficha ${path.basename(full)} incompleta: ${problems.join('; ')}`);
     cache.set(full, { mtimeMs: stat.mtimeMs, card });
     return card;
 }
+
+/**
+ * Pone encima de la ficha lo que el dueño cambió en Lion Platform (services/settingsStore.js, 29 nov 2026): datos del
+ * negocio, reglas y, si el catálogo es "web", los productos. Lo que no cambió en el panel queda como en el archivo.
+ * Devuelve una copia: nunca modifica la ficha en caché.
+ */
+function withPanel(card, saved) {
+    if (!saved) return card;
+    const out = JSON.parse(JSON.stringify(card || {}));
+    const b = saved.business || {};
+    if (b.nombre) out.negocio = b.nombre;
+    for (const k of ['direccion', 'barrio', 'ciudad', 'horario']) if (b[k]) out[k] = b[k];
+    if (Array.isArray(b.pagos) && b.pagos.length) out.pagos = b.pagos;
+    if (b.domicilio_costo !== undefined && b.domicilio_costo !== null && b.domicilio_costo !== '') {
+        out.domicilios = { ...(out.domicilios || {}), hace: true, costo: Number(b.domicilio_costo) };
+    }
+    if (Array.isArray(b.reglas)) out.reglas = b.reglas.filter((r) => String(r || '').trim());
+    if (Array.isArray(saved.products) && saved.products.length) out.productos = saved.products;
+    return out;
+}
+
+/** Horario en texto a partir del horario editable (hoursStore) o del config, para fichas armadas desde el panel. */
+function hoursText(businessKey) {
+    try {
+        const stored = require('../services/hoursStore').getHours(businessKey) || {};
+        const staticHours = (require('../config/env.loader').business || {}).hours || {};
+        const wd = stored.weekday || staticHours.weekday;
+        const we = stored.weekend || staticHours.weekend;
+        const parts = [];
+        if (wd && wd.open) parts.push(`Lunes a viernes de ${wd.open} a ${wd.close}`);
+        if (we && we.open) parts.push(`sábados y domingos de ${we.open} a ${we.close}`);
+        return parts.join('; ');
+    } catch (_) {
+        return '';
+    }
+}
+
+/**
+ * Carga la ficha del negocio con los cambios del panel encima. Un negocio nuevo puede no tener archivo: si en el panel
+ * ya tiene nombre y productos, la ficha se arma solo con eso.
+ */
+function load(businessKey = process.env.BUSINESS_KEY, file = process.env.FICHA_PATH) {
+    const full = file || path.join(DIR, `${businessKey}.json`);
+    const fromFile = loadFile(full);
+    const saved = settingsStore().get(businessKey);
+    if (!fromFile && !(saved && saved.business && saved.business.nombre && Array.isArray(saved.products) && saved.products.length)) return null;
+    const card = withPanel(fromFile || {}, saved);
+    if (!String(card.horario || '').trim()) card.horario = hoursText(businessKey);
+    const problems = validate(card);
+    if (problems.length) throw new Error(`Ficha ${path.basename(full)} incompleta: ${problems.join('; ')}`);
+    return card;
+}
+
+/**
+ * De dónde salen los productos del negocio. "sheet": de la hoja de cálculo / backend de siempre (Mundo Helados, el
+ * restaurante): en el panel se ven pero se cambian en el Sheet. "web": se editan en Lion Platform (negocios nuevos).
+ * Se decide así: lo que diga "catalog_source" en config/businesses/<negocio>.json; si no dice, "web" si el negocio
+ * tiene ficha y "sheet" si no (los negocios viejos sin ficha leen su catálogo del backend).
+ */
+function catalogSource(businessKey = process.env.BUSINESS_KEY) {
+    try {
+        const raw = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'config', 'businesses', `${businessKey}.json`), 'utf8'));
+        if (raw.catalog_source === 'sheet' || raw.catalog_source === 'web') return raw.catalog_source;
+    } catch (_) { /* sin JSON del negocio: se decide por la ficha */ }
+    return fs.existsSync(path.join(DIR, `${businessKey}.json`)) ? 'web' : 'sheet';
+}
+
+// Perezoso: businessCard se usa en pruebas con stores falsos y no debe crear el archivo del panel al cargarse.
+function settingsStore() { return require('../services/settingsStore'); }
 
 /** Una línea por producto: "Pan rollo | $1.000 | Panes | nota". También es la fuente de verdad para validar precios. */
 function productLines(card) {
@@ -85,6 +151,10 @@ function describe(card) {
         for (const f of card.preguntas_frecuentes) lines.push(`- ${f.pregunta} → ${f.respuesta}`);
     }
     if (card.extra) lines.push(`OTROS DATOS: ${card.extra}`);
+    if (Array.isArray(card.reglas) && card.reglas.length) {
+        lines.push('REGLAS DEL NEGOCIO (las puso el dueño: cúmplelas siempre):');
+        for (const r of card.reglas) lines.push(`- ${r}`);
+    }
     return lines.join('\n');
 }
 
@@ -99,4 +169,4 @@ function findProduct(card, name) {
         || null;
 }
 
-module.exports = { load, validate, describe, productLines, findProduct, cop, DIR };
+module.exports = { load, validate, describe, productLines, findProduct, cop, catalogSource, withPanel, DIR };
