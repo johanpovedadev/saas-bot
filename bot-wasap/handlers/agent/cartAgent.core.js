@@ -51,6 +51,8 @@ const customerMemory = require('../../services/customerMemory');
 const escalationPolicy = require('../../services/escalationPolicy');
 const conversationWriter = require('../../services/conversationWriter');
 const G = require('./grounding');
+const datosEntrega = require('../../v2/datosEntrega');
+const reglasFijas = require('../../v2/reglasFijas');
 
 const { norm } = G;
 
@@ -324,6 +326,10 @@ const CORE_TOOL_DECLARATIONS = {
     fijar_telefono: { name: 'fijar_telefono', description: 'Teléfono de contacto.', parameters: obj({ telefono: S }, ['telefono']) },
     fijar_metodo_pago: { name: 'fijar_metodo_pago', description: 'Método de pago. Nequi/Daviplata/Bancolombia/QR = transferencia.',
         parameters: obj({ metodo: { type: 'STRING', format: 'enum', enum: ['efectivo', 'transferencia'] } }, ['metodo']) },
+    // Versión 2 (29 nov 2026): cliente que vuelve. "La misma dirección" / "lo mismo de la vez pasada".
+    usar_datos_anteriores: { name: 'usar_datos_anteriores', description: 'El cliente dice que use sus datos de la vez pasada: "la misma dirección", "a nombre del mismo", "lo mismo de siempre" (datos de entrega). Solo si en el estado aparecen DATOS GUARDADOS.',
+        parameters: obj({ dato: { type: 'string', enum: ['direccion', 'nombre', 'telefono', 'pago', 'todos'] } }, ['dato']) },
+    repetir_ultimo_pedido: { name: 'repetir_ultimo_pedido', description: 'El cliente quiere repetir su pedido de la vez pasada ("lo mismo de la otra vez", "lo de siempre"). Agrega ese pedido al carrito; si pide cambios ("pero con fresa", "sin el queso", "y una malteada"), llama DESPUÉS las herramientas de esos cambios.' },
     informar_precios: { name: 'informar_precios', description: 'El cliente pregunta cuánto vale uno o varios productos. El sistema responde con el precio REAL del catálogo.',
         parameters: obj({ productos: { ...SA, description: 'Nombres exactos de productos.' }, sabor: { ...S, description: 'Si preguntó por un sabor ("litro de fresa"), el sabor tal cual.' } }, ['productos']) },
     mostrar_menu: { name: 'mostrar_menu', description: 'Mostrar el menú porque el cliente lo pide o no sabe qué pedir.' },
@@ -351,6 +357,7 @@ const CORE_TOOL_DECLARATIONS = {
 const CORE_EXEC_ORDER = {
     escalar_a_humano: 0, saludar: 1, cancelar_pedido: 2, responder_pregunta: 3, responder_breve: 3, informar_precios: 3,
     fijar_recogida_en_local: 4, fijar_direccion: 4, fijar_nombre: 4, fijar_telefono: 4, fijar_metodo_pago: 4,
+    usar_datos_anteriores: 4, repetir_ultimo_pedido: 4,
     quitar_producto_del_carrito: 5, cambiar_cantidad_en_pedido: 5,
     mostrar_menu: 8, info_local: 8,
     ver_carrito: 9, seguir_comprando: 9, editar_pedido: 9, ir_a_pagar: 9,
@@ -375,6 +382,7 @@ const CORE_TOOL_EFFECTS = {
     fijar_metodo_pago: ['customer_data', 'money'], fijar_recogida_en_local: ['order_state'],
     confirmar_pedido: ['order_final'], cancelar_pedido: ['order_final'], quitar_producto_del_carrito: ['order_state'],
     cambiar_cantidad_en_pedido: ['order_state'],
+    usar_datos_anteriores: ['customer_data'], repetir_ultimo_pedido: ['order_state'],
     editar_pedido: ['order_state'], ir_a_pagar: ['order_state'], seguir_comprando: [], ver_carrito: [],
     informar_precios: [], mostrar_menu: [], info_local: [], responder_pregunta: [], preguntar_aclaracion: [],
     escalar_a_humano: [], saludar: [], responder_breve: []
@@ -416,6 +424,15 @@ const CORE_GROUNDS = {
     },
     fijar_metodo_pago(args, T) {
         return G.paymentGrounded(args.metodo, T.text, lastBotText(T)) ? { ok: true } : { ok: false, reason: `método de pago "${args.metodo}" no dicho por el cliente` };
+    },
+    // Solo se usan datos que de verdad están guardados del pedido anterior de ESE chat (nunca inventados por la IA).
+    usar_datos_anteriores(args, T) {
+        const s = datosEntrega.savedData(T.jid);
+        const key = args.dato === 'todos' ? null : args.dato;
+        const map = { direccion: 'direccion', nombre: 'nombre', telefono: 'telefono', pago: 'pago' };
+        if (s && (key ? s[map[key]] : (s.direccion || s.nombre || s.telefono || s.pago))) return { ok: true };
+        const what = { direccion: 'una dirección', nombre: 'un nombre', telefono: 'un teléfono', pago: 'una forma de pago' }[key] || 'datos';
+        return { ok: false, reason: `no hay ${what} guardados de un pedido anterior`, reply: `Todavía no tengo ${what} tuya guardada de otro pedido 🙏 ¿Me la escribes, por favor?` };
     },
     // confirmar_pedido y cancelar_pedido validan dentro de su ejecutor
     // (resumen final ya en pantalla + confirmación explícita / intención
@@ -604,7 +621,9 @@ const CORE_EXECUTORS = {
             // La dirección que el propio cliente dictó (fijar_direccion) no se
             // vuelve a pedir; la que capturó el captador pasivo sí se
             // reconfirma, igual que en el flujo de reglas.
-            if (o.pickup || T.addressSetThisTurn || (o.address && userSession._agentAddressFromCustomer === o.address)) {
+            if (plugin.datosPorAgente) {
+                await datosEntrega.next(T);
+            } else if (o.pickup || T.addressSetThisTurn || (o.address && userSession._agentAddressFromCustomer === o.address)) {
                 await checkoutHandler.askNextMissingCheckoutField(sock, jid, userSession, ctx);
             } else {
                 await checkoutHandler.handleConfirmOrderChoice(sock, jid, '1', userSession, ctx);
@@ -649,6 +668,28 @@ const CORE_EXECUTORS = {
         }
         await checkoutHandler.handleCartSummary(sock, jid, userSession, ctx);
         markPrompted(T);
+    },
+
+    async usar_datos_anteriores(args, T) {
+        const r = datosEntrega.useSaved(T.userSession, T.jid, args.dato || 'todos');
+        if (!r.ok) return;
+        if (r.used.includes('direccion')) { T.addressSetThisTurn = true; T.userSession._agentAddressFromCustomer = T.userSession.order.address; }
+        T.checkoutNeedsAdvance = true;
+    },
+
+    async repetir_ultimo_pedido(args, T) {
+        const { sock, jid, userSession, ctx, plugin } = T;
+        const profile = (() => { try { return require('../../services/customerProfileStore').get(process.env.BUSINESS_KEY, jid); } catch (_) { return null; } })();
+        if (!profile) { await sendClarification(T, 'No encuentro un pedido anterior tuyo 🙏 Dime qué te provoca hoy y te lo armo.', null); return; }
+        const cart = require('../modules/recurringCustomer').buildRepeatCart(profile, plugin.catalog.products(ctx));
+        if (!cart.items.length) { await say(sock, jid, 'Lo que pediste la última vez ya no está disponible 😅 Dime qué te provoca hoy.', ctx); markPrompted(T); return; }
+        const notes = [];
+        for (const c of cart.changed) notes.push(`💲 El precio de *${c.nombre}* cambió: antes ${money(c.antes)}, ahora ${money(c.ahora)}.`);
+        for (const m of cart.missing) notes.push(`⚠️ *${m}* ya no está disponible, lo dejé fuera.`);
+        if (notes.length) await say(sock, jid, notes.join('\n'), ctx);
+        const carrito = ensureCarrito(userSession);
+        for (const it of cart.items) carrito.push({ ...it });
+        T.cartChanged = true;
     },
 
     async fijar_direccion(args, T) {
@@ -1019,6 +1060,15 @@ async function flushPlainAdds(T, navigatingNext) {
     }
 }
 
+/**
+ * Siguiente paso de los datos de entrega. Con `plugin.datosPorAgente` (versión 2) los pide el agente en un solo mensaje
+ * y usa lo que ya sabe (v2/datosEntrega.js); si no, el paso de siempre del formulario (checkoutHandler).
+ */
+async function advanceCheckout(T) {
+    if (T.plugin.datosPorAgente) return datosEntrega.next(T);
+    return checkoutHandler.askNextMissingCheckoutField(T.sock, T.jid, T.userSession, T.ctx);
+}
+
 async function closeTurn(T) {
     const { sock, jid, userSession, ctx, plugin } = T;
     if (T.ended) return;
@@ -1028,7 +1078,7 @@ async function closeTurn(T) {
     // En el resumen del carrito (CONFIRM_ORDER), mandar los datos de entrega
     // equivale a confirmar el carrito ("adelantó la dirección").
     if (T.checkoutNeedsAdvance && !T.checkoutAdvanced && T.startPhase === PHASE.CONFIRM_ORDER && userSession.phase === PHASE.CONFIRM_ORDER && T.addressSetThisTurn) {
-        await checkoutHandler.askNextMissingCheckoutField(sock, jid, userSession, ctx);
+        await advanceCheckout(T);
         T.checkoutAdvanced = true;
         markPrompted(T);
     }
@@ -1036,7 +1086,7 @@ async function closeTurn(T) {
     // Datos de entrega recibidos en plena etapa de checkout: pedir el
     // siguiente que falte (o mostrar el resumen final).
     if (T.checkoutNeedsAdvance && !T.checkoutAdvanced && CHECKOUT_DATA_PHASES.has(userSession.phase)) {
-        await checkoutHandler.askNextMissingCheckoutField(sock, jid, userSession, ctx);
+        await advanceCheckout(T);
         markPrompted(T);
     }
 
@@ -1075,9 +1125,9 @@ async function closeTurn(T) {
         } else if (phase === PHASE.CONFIRM_ORDER && T.sentSomething()) {
             await checkoutHandler.handleCartSummary(sock, jid, userSession, ctx);
         } else if (CHECKOUT_DATA_PHASES.has(phase) && phase !== PHASE.FINALIZE_ORDER) {
-            await checkoutHandler.askNextMissingCheckoutField(sock, jid, userSession, ctx);
+            await advanceCheckout(T);
         } else if (phase === PHASE.FINALIZE_ORDER && T.sentSomething() === false) {
-            await checkoutHandler.askNextMissingCheckoutField(sock, jid, userSession, ctx);
+            await advanceCheckout(T);
         }
     }
 
@@ -1177,6 +1227,10 @@ async function flushOutbox(T, realSock, outbox, turnStartIso) {
         } catch (e) {
             logger.warn(`[${plugin.logTag}] ${jid} el redactor falló, se envía la versión segura: ${e.message}`);
         }
+    }
+    // Reglas fijas del negocio (v2/reglasFijas.js): el último filtro, después de la IA y del redactor.
+    if (plugin.reglasFijas) {
+        try { final = reglasFijas.aplicar(final, plugin.reglasFijas); } catch (e) { logger.warn(`[${plugin.logTag}] ${jid} reglas fijas: ${e.message}`); }
     }
     const writingMs = Number(process.env.TIME_WRITING_SIMULATION_MS || process.env.WRITING_SIMULATION_MS || 900) || 900;
     await new Promise(r => setTimeout(r, Math.min(writingMs, 1500)));
@@ -1313,7 +1367,8 @@ function createCartAgent(plugin) {
             const ex = examples.length
                 ? `\n\nASÍ RESPONDE LA DUEÑA (ejemplos reales: imita el TONO en tus textos libres, nunca copies datos):\n${examples.map(e => `- "${e}"`).join('\n')}`
                 : '';
-            return `\n\nCLIENTE: ${customerMemory.describeCustomer(biz, jid)}${ex}`;
+            const saved = plugin.datosPorAgente ? datosEntrega.describeForAgent(jid) : '';
+            return `\n\nCLIENTE: ${customerMemory.describeCustomer(biz, jid)}${saved}${ex}`;
         } catch (e) {
             logger.warn(`[${plugin.logTag}] memoria del cliente no disponible: ${e.message}`);
             return '';

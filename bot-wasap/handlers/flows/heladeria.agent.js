@@ -102,8 +102,11 @@ const NUMERIC_MENU_PHASES = new Set([
     PHASE.SELECCION_OPCION, PHASE.SELECCION_PRODUCTO, PHASE.SELECT_QUANTITY,
     HP.HELADO_SABORES, HP.HELADO_TOPPINGS, HP.HELADO_QUANTITY, HP.HELADO_POST_ADD,
     HP.HELADO_UNITS_MODE, HP.HELADO_PER_UNIT_SABORES, HP.HELADO_PER_UNIT_TOPPINGS,
-    PHASE.CONFIRM_ORDER, PHASE.FINALIZE_ORDER, PHASE.EDIT_CART_SELECTION, PHASE.EDIT_OPTIONS
+    PHASE.FINALIZE_ORDER, PHASE.EDIT_CART_SELECTION, PHASE.EDIT_OPTIONS
 ]);
+// CONFIRM_ORDER ya no va por el atajo (versión 2, 29 nov 2026): con "1" el formulario viejo pedía la dirección con el
+// mensaje largo "sepáralos por comas". Ahora el "1"/"sí" lo entiende la IA y los datos los pide el agente
+// (v2/datosEntrega.js), en un solo mensaje y usando lo que ya sabe del cliente.
 
 function fastPathApplies(text, phase) {
     if (process.env.HELADERIA_AI_AGENT_FASTPATH === '0') return false;
@@ -213,6 +216,9 @@ REGLAS:
 10. PREGUNTAS (ingredientes, qué trae un producto, precio de domicilio, tiempo de entrega, métodos de pago, fiado, sugerencias para un evento) -> responder_pregunta con la pregunta tal cual. PRECIO de un producto/topping -> informar_precios (nunca lo digas tú). Si SOLO pregunta el precio NO llames agregar_producto: el sistema da el precio y le pregunta si lo quiere (Sí/No). Si dice que lo quiere o lo va a pedir ("quiero", "para pedir", "dame") el sistema lo arranca solo. "Lista"/"qué sabores hay"/"qué toppings tienen" mientras arma un producto -> mostrar_opciones_del_paso. Si además pidió algo, llama también esas herramientas.
 11. HUMANO (regla de la casa): escalar_a_humano SOLO si (a) el cliente pide hablar con una persona o con la dueña, o (b) se nota frustrado o a punto de perderse (queja, enojo, demora, "me voy", reclamo de un pedido o un pago). Una duda que no sabes, o algo que ninguna herramienta hace, NO se escala: responder_pregunta (la dueña la ve en su informe). Nunca escales por dudas normales del menú.
 12. Datos de entrega: dirección, nombre, teléfono y método de pago pueden llegar en cualquier fase y en cualquier orden, incluso todos en un solo mensaje separados por comas -> llama cada fijar_* que corresponda. Nequi/Daviplata/Bancolombia/QR = "transferencia".
+12b. CLIENTE QUE VUELVE (si el estado trae "DATOS GUARDADOS DE SU ÚLTIMO PEDIDO"): "la misma dirección", "a la de siempre", "a nombre del mismo", "igual que la otra vez" (datos) -> usar_datos_anteriores con el dato que corresponda ("todos" si dice "los mismos datos"). "Lo mismo de la vez pasada", "lo de siempre" (el pedido) -> repetir_ultimo_pedido y, si pide cambios ("pero de fresa", "sin queso", "y una malteada"), llama DESPUÉS las herramientas de esos cambios (editar_producto_del_pedido, quitar_producto_del_carrito, agregar_producto...). Nunca inventes datos que no estén guardados.
+12c. Después de confirmar el carrito, el sistema pide en UN solo mensaje los datos que faltan: el cliente puede contestar todo junto o por partes; llama los fijar_* de lo que diga. Nunca pidas de nuevo un dato que ya está en el estado.
+12d. Nunca inventes excusas ni motivos ("tengo muchos pedidos", "se me cruzaron los cables"): si algo salió mal, una disculpa corta y sigue. Nunca digas cuánto se demora el pedido (regla de la dueña).
 13. confirmar_pedido en FINALIZE_ORDER ENVÍA el pedido real al negocio: úsalo solo si el cliente confirma claramente ese resumen final.
 14. Saludo simple ("hola", "buenas") -> saludar. Si el saludo viene con un pedido o pregunta, llama saludar y además lo demás.
 15. Charla, agradecimientos, o algo que no requiere acción -> responder_breve (con el tono del ESTILO DEL CLIENTE del estado: de afán = corto; formal = de usted; en confianza = cercano; normal = cálido y costeño; SIN precios, SIN afirmar datos del negocio como horarios, precios, productos o tiempos: para eso están las otras herramientas). En responder_breve NUNCA digas que agregaste, quitaste o cambiaste algo del pedido: eso solo lo hacen las otras herramientas. Si el cliente pide quitar/cambiar algo, usa la herramienta correspondiente (quitar_topping, quitar_producto_del_carrito, elegir_sabores...), aunque no estés seguro de que exista: el sistema le responde con la verdad.
@@ -376,7 +382,7 @@ const TOOL_ORDER = [
     'agregar_producto', 'elegir_sabores', 'elegir_toppings', 'sin_toppings', 'quitar_topping', 'fijar_cantidad',
     'elegir_modo_unidades', 'quitar_producto_del_carrito', 'cambiar_cantidad_en_pedido', 'seguir_comprando', 'ir_a_pagar', 'confirmar_pedido',
     'editar_pedido', 'ver_carrito', 'fijar_direccion', 'fijar_recogida_en_local', 'fijar_nombre', 'fijar_telefono',
-    'fijar_metodo_pago', 'informar_precios', 'productos_con_sabor', 'listar_sabores', 'editar_producto_del_pedido', 'mostrar_opciones_del_paso', 'mostrar_menu', 'info_local',
+    'fijar_metodo_pago', 'usar_datos_anteriores', 'repetir_ultimo_pedido', 'informar_precios', 'productos_con_sabor', 'listar_sabores', 'editar_producto_del_pedido', 'mostrar_opciones_del_paso', 'mostrar_menu', 'info_local',
     'pedido_por_encargo', 'responder_pregunta', 'preguntar_aclaracion', 'escalar_a_humano', 'cancelar_pedido',
     'saludar', 'responder_breve'
 ];
@@ -1459,6 +1465,10 @@ const agent = core.createCartAgent({
     hooks,
     texts,
     // El volteo (services/conversationWriter): la IA escribe la respuesta final con esta personalidad.
+    // Versión 2 (29 nov 2026): los datos de entrega los toma el agente (v2/datosEntrega.js), no el formulario por pasos.
+    datosPorAgente: true,
+    // Reglas fijas de Isa que no decide la IA (v2/reglasFijas.js): nunca decir cuánto se demora el pedido.
+    reglasFijas: { sinTiempoDeEntrega: true },
     writerPersona: 'Eres quien atiende el WhatsApp de Mundo Helados, una heladería familiar en Riohacha (La Guajira). ' +
         'Hablas como una persona costeña amable y alegre, que ayuda con gusto y vende con cariño: recomiendas, ' +
         'resuelves dudas y haces fácil pedir. Muchos clientes son señoras, señores mayores o niños: frases cortas y ' +
