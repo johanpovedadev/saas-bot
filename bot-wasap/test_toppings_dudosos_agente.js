@@ -126,6 +126,16 @@ function chat(jid) {
         c = chat('573011119004@c.us');
         r = await c.say('quiero algo con gomitas', [C('elegir_toppings', { toppings: ['gomitas'] })]);
         check(/Copa Osito/.test(r) && !c.s.heladoFlow && !c.s.carrito.length, '4) sin producto: "algo con gomitas" ofrece las copas que traen gomitas, sin armar nada solo');
+
+        // 5. "¿Qué hay con gomitas?" (prueba real de Johan, 29 nov 2026): antes "hoy no tenemos gomitas".
+        c = chat('573011119006@c.us');
+        r = await c.say('Guenas que hay con gomitas señorita me informa por favor', [C('productos_con_sabor', { sabor: 'gomitas' })]);
+        check(!/no tenemos/i.test(r) && /Copa Osito/.test(r), `5) "¿qué hay con gomitas?": muestra las copas que las traen, no "no tenemos" (${r.replace(/\n/g, ' ').slice(0, 120)})`);
+        check(/gomitas trululu/.test(r) && /gomitas de osito/.test(r), '5) ...y que también las ponen como adición (trululu o de osito, con precio)');
+        r = await c.say('y con nucita?', [C('productos_con_sabor', { sabor: 'nucita' })]);
+        check(!/no tenemos/i.test(r) && /nucita/i.test(r) && /adición/i.test(r), '5) "¿y con nucita?" (solo es adición): se la ofrece como adición, no "no tenemos"');
+        r = await c.say('y de maracuyá?', [C('productos_con_sabor', { sabor: 'maracuyá' })]);
+        check(/no tenemos/i.test(r), '5) "¿de maracuyá?" (no existe): ahí sí "hoy no tenemos" y los sabores de hoy');
     } catch (err) {
         failures++;
         console.error('❌ error inesperado:', err.stack || err.message);
