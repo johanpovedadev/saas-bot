@@ -242,7 +242,9 @@ function addressGrounded(address, customerTexts) {
 }
 
 const PAYMENT_WORDS = {
-    efectivo: /\b(efectivo|cash|billete\w*|contado|en fisico|plata en mano|pago al (recibir|llegar)|(pago|pagare|pago) cuando (llegue|llegues|me llegue|lo reciba|reciba)|al (recibir|llegar)|contra ?entrega)\b/,
+    // "Pago cuando lo recoja" / "se puede pagar cuando se vaya a recoger" / "pago allá" = paga en el local al recoger
+    // (diagnóstico oct 2026 #11 y frases reales de clientes, 30 nov 2026).
+    efectivo: /\b(efectivo|cash|billete\w*|contado|en fisico|plata en mano|pago al (recibir|llegar)|(pago|pagare|pago) cuando (llegue|llegues|me llegue|lo reciba|reciba)|al (recibir|llegar)|contra ?entrega|pag\w* (cuando|al) (se )?(lo |la |los |las )?(vaya a |valla a |vayamos a |pase a )?(recoj\w*|recog\w*|pas\w* por el)|pag\w* (alla|en el local|en la tienda|en el negocio|al recoger))\b/,
     transferencia: /\b(transferen\w*|transfier\w*|nequi|daviplata|bancolombia|qr|consign\w*|llave|bre-?b|pse|movii)\b/
 };
 /**

@@ -33,11 +33,16 @@ const link = (jid) => (/@c\.us$/.test(String(jid)) && digits(jid).length >= 10 ?
 
 /** Qué pasó en un chat, del más grave al menos grave (para ordenar la lista "para revisar"). */
 const SEVERITY = [
+    ['customer_frustrated', 'el cliente se mostró molesto o confundido'],
+    ['empty_reply', 'el bot no le contestó nada'],
     ['loop_handoff', 'el bot se enredó y lo pasó a una persona'],
     ['restart_lost', 'se reinició el bot con su pedido a medias'],
     ['abandon_alert', 'dejó el pedido a medias'],
     ['no_progress', 'varios mensajes sin avanzar'],
     ['loop_help', 'el bot repitió una pregunta'],
+    ['said_not_available', 'el bot dijo "no tenemos" (¿de verdad no había?)'],
+    ['old_form', 'le salió el formulario viejo'],
+    ['ai_down', 'lo atendió el menú viejo (IA sin responder)'],
     ['grounding_blocked', 'el código bloqueó a la IA']
 ];
 
@@ -78,6 +83,19 @@ function buildReview({ businessName, date, stats, events }) {
         const top = Object.entries(byTool).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([t, n]) => `${t} ${n}`).join(', ');
         lines.push(`🛡️ El código bloqueó a la IA ${blocked.length} vez/veces (${top})`);
     }
+
+    // Detector de humo (services/replyAudit): lo que más rápido delata un error de entendimiento.
+    const humo = [];
+    const noHay = ev.filter(e => e.type === 'said_not_available');
+    if (noHay.length) {
+        const que = [...new Set(noHay.map(e => e.detail).filter(Boolean))].slice(0, 5).join(', ');
+        humo.push(`dijo "no tenemos" ${noHay.length}${que ? ` (${que})` : ''}`);
+    }
+    if (count(ev, 'old_form')) humo.push(`formulario viejo ${count(ev, 'old_form')}`);
+    if (count(ev, 'ai_down')) humo.push(`IA sin responder ${count(ev, 'ai_down')} turno(s)`);
+    if (count(ev, 'customer_frustrated')) humo.push(`cliente molesto ${count(ev, 'customer_frustrated')}`);
+    if (count(ev, 'empty_reply')) humo.push(`sin respuesta ${count(ev, 'empty_reply')}`);
+    if (humo.length) lines.push(`🧐 Respuestas sospechosas: ${humo.join(' · ')}`);
 
     const ofertas = count(ev, 'offer_accepted') + count(ev, 'offer_declined');
     if (ofertas) lines.push(`💬 Preguntaron precio → "¿lo quiere?": sí ${count(ev, 'offer_accepted')} · no ${count(ev, 'offer_declined')}`);

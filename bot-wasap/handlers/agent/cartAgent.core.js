@@ -53,6 +53,7 @@ const conversationWriter = require('../../services/conversationWriter');
 const G = require('./grounding');
 const datosEntrega = require('../../v2/datosEntrega');
 const reglasFijas = require('../../v2/reglasFijas');
+const replyAudit = require('../../services/replyAudit');
 
 const { norm } = G;
 
@@ -1203,7 +1204,10 @@ function orderForCustomer(messages, T) {
 async function flushOutbox(T, realSock, outbox, turnStartIso) {
     const { jid, ctx, plugin } = T;
     if (ctx.__agentBufferingJids) ctx.__agentBufferingJids.delete(jid);
-    if (!outbox.length) return;
+    if (!outbox.length) {
+        if (!T.escalated) replyAudit.auditTurn({ jid, phase: T.userSession && T.userSession.phase, customerText: T.text, replies: [] });
+        return;
+    }
     let final = outbox;
     try {
         const presented = plugin.hooks.present(outbox.map(m => ({ ...m })), T);
@@ -1264,6 +1268,8 @@ async function flushOutbox(T, realSock, outbox, turnStartIso) {
     if (plugin.reglasFijas) {
         try { final = reglasFijas.aplicar(final, { ...plugin.reglasFijas, sinPreguntaDeCantidad: !!T.qtyDefaulted }); } catch (e) { logger.warn(`[${plugin.logTag}] ${jid} reglas fijas: ${e.message}`); }
     }
+    // Detector de humo (services/replyAudit): anota lo sospechoso para la revisión diaria; no cambia lo que se envía.
+    replyAudit.auditTurn({ jid, phase: T.userSession && T.userSession.phase, customerText: T.text, replies: final });
     const writingMs = Number(process.env.TIME_WRITING_SIMULATION_MS || process.env.WRITING_SIMULATION_MS || 900) || 900;
     await new Promise(r => setTimeout(r, Math.min(writingMs, 1500)));
     for (const m of final) {
@@ -1471,6 +1477,7 @@ function createCartAgent(plugin) {
             userSession._agentPendingOptionsText = null;
             userSession._agentPendingOffer = null;
             emitTrace({ jid, text, path: 'fallback-legacy', phase, latencyMs: Date.now() - t0 });
+            replyAudit.auditTurn({ jid, phase, customerText: text, path: 'fallback-legacy' });
             await alertOwnerIfAiDown(sock, ctx);
             return false;
         }
