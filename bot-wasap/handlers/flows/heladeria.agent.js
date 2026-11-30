@@ -532,7 +532,14 @@ function saborIsGrounded(name, T) {
     const target = norm(r.item ? nameOf(r.item) : name);
     if ((T.pendingBefore || []).some(o => norm(o) === target)) return true;
     if (G.nameWordsInText(target, text, { ignoreName: SABOR_NAME_IGNORE })) return true;
-    return G.affirmsLastBotOffer(target, text, T.history());
+    if (G.affirmsLastBotOffer(target, text, T.history())) return true;
+    // El cliente lo nombró en sus mensajes anteriores Y el bot le acaba de preguntar por él (prueba real 30 nov 2026:
+    // "lulo, chocolate, fresa y brownie" -> "¿cuál dejamos por fuera?" -> "quita el lulo": chocolate, fresa y brownie
+    // ya los había dicho; antes se descartaban porque no estaban en ESTE mensaje).
+    const hist = T.history() || [];
+    const lastBot = [...hist].reverse().find(m => m.fromMe);
+    if (!lastBot || !norm(lastBot.text).includes(target)) return false;
+    return hist.filter(m => !m.fromMe).slice(-3).some(m => G.nameWordsInText(target, norm(m.text), { ignoreName: SABOR_NAME_IGNORE }));
 }
 // Palabras del rubro que no identifican un producto por sí solas.
 const GENERIC_WORDS = new Set(['copa', 'con', 'de', 'del', 'la', 'el', 'los', 'las', 'helado', 'helados', 'sin', 'y', 'mas', 'una', 'uno']);
@@ -669,6 +676,15 @@ async function autoAdvance(T) {
             if (r.ambiguous.length) { await sendClarification(T, `¿Cuál sabor quieres para "${r.ambiguous[0].raw}"?`, r.ambiguous[0].candidates); return; }
             if (r.unresolved.length) await say(sock, jid, `😅 No tenemos el sabor *${r.unresolved.join(', ')}*.`, ctx);
             if (!r.codes.length) { await I.reshowCurrentStep(sock, jid, userSession, ctx); markPrompted(T); return; }
+            // Más sabores de los que lleva (prueba real 30 nov 2026: "lulo, chocolate, fresa y brownie" para el Volcán de
+            // 3 sabores -> se quedaba con los 3 primeros y el brownie se perdía callado). Se pregunta cuál sobra.
+            const cabe = (flow.counts && flow.counts.sabores ? flow.counts.sabores : 0) - (flow.saboresSeleccionados || []).length;
+            if (cabe > 0 && r.codes.length > cabe) {
+                const dichos = r.codes.map(c => nameOf(saboresList[parseInt(c.slice(1), 10) - 1])).filter(Boolean);
+                await say(sock, jid, `🍦 Tu *${nameOf(flow.product)}* lleva *${cabe}* sabor${cabe > 1 ? 'es' : ''} y me dijiste ${dichos.length}: *${dichos.join(', ')}*. ¿Cuál${dichos.length - cabe > 1 ? 'es' : ''} dejamos por fuera? 😊`, ctx);
+                markPrompted(T);
+                return;
+            }
             // Toppings que el cliente adelantó antes de completar sabores: se
             // anotan de una (mismo comportamiento que el bloque 3b de reglas).
             // Uno que no es claro ("gomitas": trululu o de osito) NO se pierde: se le pregunta cuál (prueba real de
