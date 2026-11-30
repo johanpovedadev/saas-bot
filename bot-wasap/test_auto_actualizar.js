@@ -127,12 +127,26 @@ server.listen(0, '127.0.0.1', async () => {
         check(r(path.join(HEL, 'bot-wasap/index.js')).includes('v3b') && /restart heladeria-bot/.test(r(CALLS) || ''), '4b) lock distinto con las mismas dependencias: se aplica y reinicia');
         check(r(path.join(HEL, 'bot-wasap/node_modules/x/index.js')) !== null, '4b) node_modules sigue ahí');
 
+        // 4c. Un cliente está armando su pedido (foto de pedidos abiertos con actividad reciente): NO se reinicia; se
+        // espera. Si ya esperó el máximo, se aplica igual (prueba real 30 nov 2026: el reinicio le borró el pedido a Johan).
+        repo.sha = 'f'.repeat(40);
+        makeVersion(repo.sha, { 'bot-wasap/index.js': 'console.log("v3c");\n', 'bot-wasap/package-lock.json': '{"v":1}', 'bot-wasap/package.json': PKG });
+        const SNAP = path.join(HEL, 'bot-wasap/data/heladeria-sessions.json');
+        w(SNAP, JSON.stringify({ savedAt: Date.now(), sessions: { '573001112233@c.us': { at: Date.now() - 60 * 1000, session: { carrito: [{ nombre: 'Copa' }] } } } }));
+        out = await run(); if (process.env.KEEP) console.log(out.stdout, out.stderr);
+        check(r(path.join(HEL, 'bot-wasap/index.js')).includes('v3b') && !/restart/.test(r(CALLS) || ''), '4c) con un cliente a mitad de pedido NO reinicia: espera');
+        check(r(path.join(STACK, 'auto/estado/saas-bot')).trim() !== repo.sha, '4c) ...y deja la versión pendiente para la siguiente vuelta');
+        w(path.join(STACK, 'auto/estado/saas-bot.esperando'), String(Math.floor(Date.now() / 1000) - 3 * 3600));
+        out = await run(); if (process.env.KEEP) console.log(out.stdout, out.stderr);
+        check(r(path.join(HEL, 'bot-wasap/index.js')).includes('v3c'), '4c) si ya esperó más de 2 horas, se aplica igual (el pedido queda guardado)');
+        w(SNAP, JSON.stringify({ savedAt: Date.now(), sessions: { '573001112233@c.us': { at: Date.now() - 30 * 60 * 1000, session: { carrito: [{ nombre: 'Copa' }] } } } }));
+
         // 5. La versión nueva no arranca: vuelve sola a la anterior.
         repo.sha = 'd'.repeat(40);
         makeVersion(repo.sha, { 'bot-wasap/index.js': 'console.log("v4");\n', 'bot-wasap/package-lock.json': '{"v":1}', 'bot-wasap/package.json': PKG });
         fs.rmSync(HEALTH);
         out = await run(); if (process.env.KEEP) console.log(out.stdout, out.stderr);
-        check(r(path.join(HEL, 'bot-wasap/index.js')).includes('v3b'), '5) si el bot no arranca, vuelve solo a la versión anterior');
+        check(r(path.join(HEL, 'bot-wasap/index.js')).includes('v3c'), '5) si el bot no arranca, vuelve solo a la versión anterior (y un pedido de hace 30 min ya no frena la actualización)');
         check((r(CALLS) || '').match(/restart heladeria-bot/g).length === 2, '5) y lo reinicia otra vez con la versión buena');
         check(r(path.join(LEO, 'bot-wasap/index.js')).includes('v4'), '5) Leo (que sí arrancó) se queda con la nueva');
     } catch (e) {

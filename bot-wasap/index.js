@@ -457,6 +457,10 @@ const startBot = async () => {
         geminiAvailable: false
     };
 
+    // Pedidos abiertos que sobreviven a un reinicio (services/sessionSnapshot.js, 30 nov 2026): se recuperan ANTES de
+    // atender el primer mensaje y se guardan cada pocos segundos y al apagarse.
+    try { require('./services/sessionSnapshot').start(ctx); } catch (e) { console.warn('Pedidos abiertos: no se pudo activar la recuperación:', e.message); }
+
     try {
         await loadAllProductsCache(ctx);
         ctx.cachedInventory = ctx.productsCache;
