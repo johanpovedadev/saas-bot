@@ -101,6 +101,23 @@ leo_vivo() { [ "$(pm2_estado bot-finance-telegram)" = online ]; }
 # ---------------------------------------------------------------------------------------------------------------------
 # 1. saas-bot: heladería (Docker) y Leo (PM2)
 # ---------------------------------------------------------------------------------------------------------------------
+ESPERA_MIN=${AUTO_ESPERA_MIN:-10}
+ESPERA_MAX_MIN=${AUTO_ESPERA_MAX_MIN:-120}
+
+# ¿Hay un pedido abierto con actividad en los últimos ESPERA_MIN minutos? (foto de services/sessionSnapshot.js)
+pedido_en_curso() {
+  [ -f "$1" ] || return 1
+  python3 - "$1" "$ESPERA_MIN" <<'PY' 2>/dev/null
+import json, sys, time
+try:
+    d = json.load(open(sys.argv[1]))
+    limite = time.time() * 1000 - int(sys.argv[2]) * 60000
+    sys.exit(0 if any((v or {}).get('at', 0) >= limite for v in (d.get('sessions') or {}).values()) else 1)
+except Exception:
+    sys.exit(1)
+PY
+}
+
 actualizar_saas_bot() {
   local sha last src msg
   sha=$(huella saas-bot) || { log "saas-bot: no pude consultar GitHub"; return 0; }
@@ -121,6 +138,22 @@ actualizar_saas_bot() {
     avisar "⚠️ La actualización ${sha:0:7} de los bots cambia dependencias (package.json): no se sube sola. Toca instalarla a mano."
     echo "$sha" > "$STATE/saas-bot"; return 0
   fi
+
+  # Nunca reiniciar con un cliente a mitad de pedido (prueba real 30 nov 2026: el reinicio de una actualización le borró
+  # el pedido a Johan justo antes de "Confirmado"). Si alguien escribió hace menos de AUTO_ESPERA_MIN minutos con un
+  # pedido abierto, se espera a la siguiente vuelta (cada 10 min); después de AUTO_ESPERA_MAX_MIN se actualiza igual
+  # (el pedido ya queda guardado y se recupera solo: services/sessionSnapshot.js).
+  if [ -d "$HELADERIA_TREE" ] && pedido_en_curso "$HELADERIA_TREE/bot-wasap/data/heladeria-sessions.json"; then
+    local desde
+    [ -f "$STATE/saas-bot.esperando" ] || date +%s > "$STATE/saas-bot.esperando"
+    desde=$(cat "$STATE/saas-bot.esperando")
+    if [ $(( $(date +%s) - desde )) -lt $(( ESPERA_MAX_MIN * 60 )) ]; then
+      log "saas-bot: ${sha:0:7} espera: hay un cliente armando su pedido"
+      return 0
+    fi
+    log "saas-bot: ${sha:0:7} se aplica tras esperar ${ESPERA_MAX_MIN} min (el pedido abierto queda guardado)"
+  fi
+  rm -f "$STATE/saas-bot.esperando"
 
   local cambio_py=0
   if [ -d "$HELADERIA_TREE" ]; then

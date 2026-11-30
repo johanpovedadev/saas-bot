@@ -440,7 +440,23 @@ const CORE_GROUNDS = {
         };
     },
     fijar_metodo_pago(args, T) {
-        return G.paymentGrounded(args.metodo, T.text, lastBotText(T)) ? { ok: true } : { ok: false, reason: `método de pago "${args.metodo}" no dicho por el cliente` };
+        if (G.paymentGrounded(args.metodo, T.text, lastBotText(T))) return { ok: true };
+        // "¿Y para pagar con tarjeta?" (prueba real 30 nov 2026): se respondía "¿Qué te provoca hoy?". Se le dice qué
+        // formas de pago hay, sin escoger una por él.
+        const card = /\b(tarjeta|dat[aá]fono|cr[eé]dito|d[eé]bito|visa|mastercard)\b/i.test(String(T.text || ''));
+        return {
+            ok: false, reason: `método de pago "${args.metodo}" no dicho por el cliente`,
+            reply: card ? '💳 Por ahora recibimos *transferencia* (Nequi, Daviplata, Bancolombia) o *efectivo*. ¿Con cuál te queda mejor?' : undefined
+        };
+    },
+    // Repetir el pedido de la VEZ PASADA solo si el cliente lo pidió así (prueba real 30 nov 2026: "¿y mi pedido?" se
+    // tomó como "repite el anterior" y se confirmó un pedido viejo en vez del que estaba armando).
+    repetir_ultimo_pedido(args, T) {
+        if (/\b(lo|la|el|los|las) mism[oa]s?\b|lo de siempre|el de siempre|repet\w*|otra vez lo|(la|el) (vez|dia|día) pasad[oa]|(pedido|orden) (anterior|pasad[oa])|la [uú]ltima vez|igual (que|a) (la|el|lo)|de nuevo (lo|el|la)/i.test(String(T.text || ''))) return { ok: true };
+        return {
+            ok: false, reason: 'el cliente no pidió repetir el pedido de la vez pasada',
+            reply: hasCartItems(T.userSession) ? undefined : '🙏 No tengo un pedido abierto tuyo en este momento. ¿Quieres que te repita el de la vez pasada, o me dices qué querías y te lo armo?'
+        };
     },
     // Solo se usan datos que de verdad están guardados del pedido anterior de ESE chat (nunca inventados por la IA).
     usar_datos_anteriores(args, T) {
@@ -651,6 +667,13 @@ const CORE_EXECUTORS = {
         }
         if (phase === plugin.postAddPhase) return CORE_EXECUTORS.ir_a_pagar(args, T);
         if (CHECKOUT_DATA_PHASES.has(phase)) { T.checkoutNeedsAdvance = true; return; }
+        // "Confirmado" sin ningún pedido abierto (prueba real 30 nov 2026: el pedido se había borrado): decirlo claro y
+        // ofrecer armarlo, nunca "¿Qué te provoca hoy?" como si no hubiera pasado nada.
+        if (!hasCartItems(userSession) && !plugin.hooks.hasItemInProgress(userSession)) {
+            await say(sock, jid, '🙏 No tengo un pedido abierto tuyo en este momento. ¿Me dices qué querías y te lo armo de una? Si es lo mismo de la vez pasada, dime *"lo mismo de la otra vez"*.', ctx);
+            markPrompted(T);
+            return;
+        }
         // En cualquier otra fase "confirmar" no tiene un significado propio:
         // se deja que el cierre del turno vuelva a mostrar el paso actual.
     },
