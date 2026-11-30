@@ -109,7 +109,11 @@ function rewriteToppingsPrompt(text, answeredLater) {
     // Conserva la confirmación de lo anterior ("✅ Sabores: *...*.", "✅
     // Sabores unidad *2*: *Lulo*.").
     const first = text.split('\n')[0];
-    const confirm = /^✅ Sabores/.test(first) ? first : '';
+    // Producto sin sabores que empieza directo en toppings ("🍦 *Fresas con Crema Sencillas* seleccionado."): el nombre
+    // se conserva. Frases reales 30 nov 2026: con "una de 18 y una de 16", al pasar a la segunda solo salía "¿Le agregamos
+    // toppings?" justo después de "Sin toppings", y el cliente no sabía para cuál era.
+    const sel = (first.match(/^🍦 \*(.+?)\* seleccionad/) || [])[1];
+    const confirm = /^✅ Sabores/.test(first) ? first : (sel ? `🍦 Seguimos con *${sel}*.` : '');
     if (answeredLater) return confirm || null;
     // Regla de Johan (6 oct 2026): al preguntar por toppings se envía la lista COMPLETA con precios, aclarando que son
     // opcionales y tienen costo adicional (sin códigos T1..: el cliente los pide por nombre).
