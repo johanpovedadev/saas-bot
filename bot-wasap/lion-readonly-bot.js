@@ -26,12 +26,16 @@ const { extractText } = require('./lion-readonly-message-text');
 const { detectAuthor } = require('./lion-readonly-author');
 const { openStore, retentionDays } = require('./lion-readonly-store');
 
-const STATUS_PORT = Number(process.env.LION_READONLY_STATUS_PORT || 8096);
-const STATUS_TOKEN = String(process.env.LION_READONLY_STATUS_TOKEN || '').trim();
-const AUTH_DIR = path.join(__dirname, process.env.LION_READONLY_AUTH_DIR || 'auth_readonly_ssv');
-const QR_PATH = path.join(__dirname, 'lion_readonly_qr.png');
+const { readonlyConfig, clientOptions, formatCode } = require('./lion-readonly-config');
+// Cada escucha con su nombre, puerto, sesión, QR y (opcional) código de vinculación: ver lion-readonly-config.js.
+const CFG = readonlyConfig();
+const STATUS_PORT = CFG.port;
+const STATUS_TOKEN = CFG.token;
+const AUTH_DIR = CFG.authDir;
+const QR_PATH = CFG.qrPath;
 
 let connected = false;
+let pairing = null; // { code: 'ABCD-1234', at: ISO } mientras se espera que la dueña lo escriba en su celular
 
 function isAuthorized(req) {
     if (!STATUS_TOKEN) return false;
@@ -58,7 +62,18 @@ function startReadOnlyStatusServer() {
             return;
         }
         if (url.pathname === '/status') {
-            sendJson(res, 200, { ok: true, botName: 'Service Store VIP (solo lectura)', connected });
+            sendJson(res, 200, { ok: true, botName: CFG.botName, connected, readOnly: true, pairingPending: !connected && !!pairing });
+            return;
+        }
+        // Código de vinculación para la dueña (WhatsApp → Dispositivos vinculados → Vincular con número de teléfono).
+        if (url.pathname === '/pairing' && req.method === 'GET') {
+            sendJson(res, 200, { ok: true, connected, code: connected ? null : (pairing && pairing.code) || null, at: pairing && pairing.at });
+            return;
+        }
+        if (url.pathname === '/qr' && req.method === 'GET') {
+            if (connected || !fs.existsSync(QR_PATH)) { sendJson(res, 404, { ok: false, error: connected ? 'already_connected' : 'no_qr' }); return; }
+            res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' });
+            fs.createReadStream(QR_PATH).pipe(res);
             return;
         }
         if (url.pathname === '/leads') {
@@ -97,25 +112,17 @@ function start() {
 
     const client = new Client({
         authStrategy: new LocalAuth({ dataPath: AUTH_DIR }),
-        authTimeoutMs: 600000,
-        // Con la copia aparte no se usa la página de WhatsApp Web guardada en .wwebjs_cache (puede ser vieja).
-        ...(WWEBJS.separate ? { webVersionCache: { type: 'none' } } : {}),
-        puppeteer: {
-            executablePath: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-            headless: false,
-            args: [
-                '--no-sandbox', '--disable-setuid-sandbox',
-                '--disable-gpu', '--disable-dev-shm-usage',
-                '--disable-web-security',
-                '--no-first-run', '--no-zygote',
-                '--disable-features=IsolateOrigins,site-per-process',
-                '--app-name=lion-readonly-ssv',
-            ],
-        },
+        ...clientOptions(CFG, { separate: WWEBJS.separate }),
+    });
+
+    // Vinculación con código (sin QR): lo deja en /pairing y en el log para pasárselo a la dueña.
+    client.on('code', (code) => {
+        pairing = { code: formatCode(code), at: new Date().toISOString() };
+        console.log(`[lion-readonly-bot] código de vinculación para ${CFG.botName}: ${pairing.code} (WhatsApp → Dispositivos vinculados → Vincular con número de teléfono)`);
     });
 
     client.on('qr', (qr) => {
-        console.log('Escaneá este código QR con el WhatsApp de Service Store VIP:');
+        console.log(`Escaneá este código QR con el WhatsApp de ${CFG.botName}:`);
         const qrDir = path.dirname(QR_PATH);
         if (!fs.existsSync(qrDir)) fs.mkdirSync(qrDir, { recursive: true });
         qrcode.toFile(QR_PATH, qr, { type: 'png', width: 400, margin: 2 }, (err) => {
@@ -134,6 +141,7 @@ function start() {
 
     client.on('ready', () => {
         connected = true;
+        pairing = null;
         console.log('[lion-readonly-bot] conectado como', client.info?.wid?._serialized, '— solo lectura, nunca va a enviar mensajes.');
     });
 
