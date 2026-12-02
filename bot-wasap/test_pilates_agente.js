@@ -70,7 +70,7 @@ async function turn(jid, text, session) {
 
 /** Las fechas/horas de CUPOS LIBRES que vio la IA (para que la prueba no dependa del día en que corre). */
 function cuposDe(content) {
-    const block = content.split('CUPOS LIBRES')[1] || '';
+    const block = content.split('CUPOS LIBRES (fecha')[1] || '';
     const out = [];
     for (const line of block.split('\n')) {
         const m = line.match(/^- (\d{4}-\d{2}-\d{2}) \(([^)]+)\): (.+)$/);
@@ -85,19 +85,25 @@ function activeBookings(jid) { return store.getActiveBookingByJid(jid); }
     console.log('\n🧘‍♀️ Agente de Bri Pilates (IA simulada)\n');
 
     // ---------------------------------------------------------------------------------------------------------------
-    console.log('1) Preguntas con datos de la ficha (y precio inventado descartado)');
-    const nueva = '573001110001@c.us';
-    const sNueva = {};
+    console.log('1) Valores y ventas los maneja Bri (y precio inventado descartado)');
+    const curiosa = '573001110010@c.us';
+    const sCur = {};
+    owner.length = 0;
     script = [
         { accion: 'responder', respuesta: 'El plan de 4 clases vale *$350.000* 😊' },  // inventado: se descarta
-        { accion: 'responder', respuesta: 'El *Plan mensual de 4 clases* vale *$400.000* 😊 Y tu primera clase es de cortesía. ¿Te aparto una?' }
+        { accion: 'pasar_al_dueno', motivo: 'venta', respuesta: '¡Hola! Soy la asistente virtual de Bri 😊 Los valores te los da Bri según tu objetivo, y tu primera clase es de cortesía 🎁' }
     ];
-    let r = await turn(nueva, 'hola cuanto vale el mes?', sNueva);
-    check(r.handled && /\$400\.000/.test(r.reply), 'responde el precio real de la ficha');
+    let r = await turn(curiosa, 'hola cuanto vale el mes?', sCur);
     check(!/350/.test(r.reply), 'el precio inventado ($350.000) nunca le llega a la persona');
+    check(/asistente virtual/.test(r.reply), 'se presenta como asistente virtual (lo pidió Bri)');
+    check(sCur.phase === PHASE.WAITING_HUMAN && owner.some((t) => /VENTA/.test(t)), 'pregunta de valores: pasa a Bri como venta');
     check(/FICHA DEL ESTUDIO/.test(prompts[0]) && /persona nueva/.test(prompts[0]), 'la IA recibe la ficha y sabe que es persona nueva');
+    check(!/400\.000/.test(prompts[0]), 'la ficha no le da precios a la IA (los da Bri)');
+    const nueva = '573001110001@c.us';
+    const sNueva = {};
     const cupos = cuposDe(prompts[0]);
-    check(cupos.length >= 2 && cupos.every((c) => c.horas.every((h) => h === '06:00' || h === '07:00')), `la IA ve cupos reales: solo 6 y 7 a. m. (${cupos.slice(0, 3).map((c) => c.etiqueta).join(', ')})`);
+    check(cupos.length >= 2 && cupos.every((c) => c.horas.every((h) => ['06:00', '07:00', '17:00', '18:00'].includes(h))), `la IA ve cupos reales: 6 y 7 a. m., 5 y 6 p. m. (${cupos.slice(0, 3).map((c) => c.etiqueta).join(', ')})`);
+    check(cupos.some((c) => c.horas.includes('17:00')), 'incluye la tarde (5 p. m.)');
     check(cupos.every((c) => /^(lunes|miércoles|viernes)/.test(c.etiqueta)), 'solo lunes, miércoles y viernes');
 
     // ---------------------------------------------------------------------------------------------------------------
@@ -174,12 +180,21 @@ function activeBookings(jid) { return store.getActiveBookingByJid(jid); }
     const sEx = {};
     script = [{ accion: 'agendar', respuesta: '', cita: { fecha: dLleno.fecha, hora: '06:00' } }];
     r = await turn(clienta, 'a las 6 porfa', sEx);
-    check(/no tengo cupo/.test(r.reply) && /servicio exclusivo/.test(r.reply), 'ofrece otros horarios y el servicio exclusivo');
-    check(!/\$/.test(r.reply), 'nunca le pone precio al servicio exclusivo');
+    check(/no tengo cupo/.test(r.reply) && /entrenamiento completamente personalizado/.test(r.reply), 'ofrece otros horarios y el entrenamiento personalizado');
+    check(!/\$/.test(r.reply), 'nunca le pone precio al personalizado');
     owner.length = 0;
     script = [{ accion: 'pasar_al_dueno', respuesta: 'Le pregunto a Bri 🙏' }];
     r = await turn(clienta, 'si porfa preguntale', sEx);
-    check(sEx.phase === PHASE.WAITING_HUMAN && owner.some((t) => /SERVICIO EXCLUSIVO/.test(t)), 'si acepta, Bri recibe la solicitud de servicio exclusivo');
+    check(sEx.phase === PHASE.WAITING_HUMAN && owner.some((t) => /ENTRENAMIENTO PERSONALIZADO/.test(t)), 'si le interesa, Bri recibe la solicitud del personalizado');
+
+    console.log('\n5c) Embarazo o lesión: explica la valoración y pasa a Bri');
+    const emb = '573001110011@c.us';
+    const sEmb = {};
+    owner.length = 0;
+    script = [{ accion: 'pasar_al_dueno', motivo: 'salud', respuesta: '¡Claro que puedes! 💛 Antes de iniciar Bri te hace una valoración previa para ajustar la frecuencia y las recomendaciones médicas. No reemplaza una terapia.' }];
+    r = await turn(emb, 'estoy embarazada, puedo hacer pilates?', sEmb);
+    check(/valoración previa/.test(r.reply) && /Bri/.test(r.reply), 'explica la valoración previa y avisa que Bri le escribe');
+    check(sEmb.phase === PHASE.WAITING_HUMAN && owner.some((t) => /SALUD/.test(t)), 'Bri recibe el caso de salud');
 
     console.log('\n6) Paquete agotado: pasa a Bri');
     const llena = '573001110003@c.us';
