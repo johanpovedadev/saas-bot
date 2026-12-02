@@ -3,13 +3,18 @@
   "business_type": "SERVICE",
   "sheet_id": "",
   "sheet_tab": "Clientas",
-  "business_admin_jids": ["573138777115@c.us"],
-  "system_admin_jids": ["573138777115@c.us"],
+  "business_admin_jids": [
+    "573028465015@c.us"
+  ],
+  "system_admin_jids": [
+    "573028465015@c.us"
+  ],
   "contact_phone": "+57 300 000 0000",
   "contact_whatsapp": "+573000000000",
   "contact_email": "contacto@bripilates.com",
   "city": "Bogota",
   "department": "Cundinamarca",
   "timezone": "America/Bogota",
-  "currency": "COP"
+  "currency": "COP",
+  "_nota_admins": "2 dic 2026: mientras se prueba, el 313 (Johan) escribe como CLIENTE; los avisos para la dueña van al mismo número del bot (302, chat 'mensaje a ti mismo'). Cuando se conecte el número de Bri, aquí va el número de Bri."
 }
