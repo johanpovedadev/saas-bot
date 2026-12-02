@@ -1,0 +1,30 @@
+# AGENTE de Bri Pilates (1 dic 2026): el que RESPONDE (handlers/flows/pilates.agent.js), en un proyecto aparte
+# (-p lion-bri) para no tocar el stack de Mundo Helados ni la escucha. Misma imagen y mismo código (./saas-bot), con su
+# propia sesión de WhatsApp (auth/pilates_clientas), su base (data/pilates.db) y su puerto de estado 8098.
+# Lo arranca deploy/oracle/bri_bot.sh. Variables en ~/lion-stack/.env: BRI_BOT_TOKEN, BRI_BOT_WHATSAPP (número que se
+# vincula con código). La clave de la IA es la misma del bot de la heladería (saas-bot/.env).
+
+services:
+  bri-bot:
+    image: lion-stack-heladeria-bot
+    network_mode: host
+    restart: unless-stopped
+    working_dir: /app/bot-wasap
+    volumes: [./saas-bot:/app]
+    command: ["node", "index.js"]
+    environment:
+      NODE_ENV: production
+      BUSINESS_KEY: pilates_clientas
+      PILATES_AI_AGENT: "1"
+      LION_STATUS_PORT: "8098"
+      LION_STATUS_TOKEN: ${BRI_BOT_TOKEN}
+      WA_PAIR_PHONE: ${BRI_BOT_WHATSAPP}
+      CHROME_PATH: /usr/bin/chromium
+      WA_HEADLESS: "1"
+      PUPPETEER_SKIP_DOWNLOAD: "1"
+      TZ: America/Bogota
+    shm_size: 512m
+    mem_limit: 1g
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }

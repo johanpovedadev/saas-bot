@@ -16,7 +16,9 @@ const settingsStore = require('../../services/settingsStore');
 
 const AGENTS = {
     heladeria: { flagEnv: 'HELADERIA_AI_AGENT', module: '../flows/heladeria.agent' },
-    pescaderia: { flagEnv: 'PESCADERIA_AI_AGENT', module: '../flows/pescaderia.agent' }
+    pescaderia: { flagEnv: 'PESCADERIA_AI_AGENT', module: '../flows/pescaderia.agent' },
+    // Bri Pilates (1 dic 2026): un solo agente para nuevas y clientas, en el número de Bri.
+    pilates_clientas: { flagEnv: 'PILATES_AI_AGENT', module: '../flows/pilates.agent' }
 };
 
 /** @returns {Object|null} el módulo del agente si el negocio de este proceso lo tiene encendido; si no, null. */

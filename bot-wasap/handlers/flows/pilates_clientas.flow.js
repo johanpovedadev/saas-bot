@@ -45,10 +45,8 @@ const PILC_PHASES = [
 let AVAILABLE_DAYS = { lunes: 'Lunes', miercoles: 'Miércoles', viernes: 'Viernes' };
 let DAY_ORDER = ['lunes', 'miercoles', 'viernes'];
 let SLOTS = [
-    { start: '05:00', end: '06:00', label: '5:00 am', capacity: 6 },
     { start: '06:00', end: '07:00', label: '6:00 am', capacity: 6 },
-    { start: '17:00', end: '18:00', label: '5:00 pm', capacity: 6 },
-    { start: '19:00', end: '20:00', label: '7:00 pm', capacity: 6 }
+    { start: '07:00', end: '08:00', label: '7:00 am', capacity: 6 }
 ];
 let DAY_DOW = { lunes: 1, miercoles: 3, viernes: 5 }; // 0=domingo..6=sabado
 
@@ -913,7 +911,9 @@ module.exports = {
     startScheduledJobs: (sock, ctx) => {
         refreshScheduleFromStore();
         require('../../services/pilatesCampaign').startSaturdayCampaign(sock, ctx);
-        require('../../services/pilatesReminders').startClassReminders(sock, ctx);
+        // Solo el aviso de la tarde anterior (Johan, 1 dic 2026: "solo el día antes, para no generar spam"). El de
+        // 30-45 min antes queda disponible con PILATES_REMINDER_30MIN=1.
+        if (process.env.PILATES_REMINDER_30MIN === '1') require('../../services/pilatesReminders').startClassReminders(sock, ctx);
         require('../../services/pilatesDayBeforeReminders').startDayBeforeReminders(sock, ctx);
     },
     getInitialPhase: () => PHASE.PILC_ASK_NAME,
@@ -922,7 +922,7 @@ module.exports = {
     // Expuestos para pilatesCampaign.js (envio del mensaje de sabados).
     _internal: {
         AVAILABLE_DAYS, DAY_ORDER, SLOTS, nextDateForDay, getOfferedSlots, formatSlotsList,
-        commitBooking, slotKey, extractTimeKey, matchDay, getDaysAvailableThisWeek, hasDayPassedThisWeek,
+        commitBooking, releaseBooking, slotKey, extractTimeKey, matchDay, getDaysAvailableThisWeek, hasDayPassedThisWeek,
         hasActiveBookingOnDay, isBookingWithinCutoff, slotDateTime, matchRescheduleOption,
         refreshScheduleFromStore, formatTimeLabel
     }

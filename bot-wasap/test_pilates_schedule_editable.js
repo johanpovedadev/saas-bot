@@ -31,7 +31,7 @@ const TEST_SLOT_START = '23:33'; // hora imposible, no choca con horarios reales
 (async () => {
     const daysBefore = pilatesStore.getScheduleDays();
     const slotsBefore = pilatesStore.getScheduleSlots();
-    const realSlot = slotsBefore.find(s => s.start_time === '05:00'); // horario real existente, para probar edicion de cupo
+    const realSlot = slotsBefore.find(s => s.start_time === '06:00'); // horario real existente, para probar edicion de cupo
 
     try {
         check(formatTimeLabel('05:00') === '5:00 am', `formatTimeLabel('05:00') = "5:00 am" (got: "${formatTimeLabel('05:00')}")`);
@@ -65,15 +65,15 @@ const TEST_SLOT_START = '23:33'; // hora imposible, no choca con horarios reales
         // usando una fecha sin sesion (nadie agendado) para que el fallback
         // "capacity: slot.capacity" (Fase 4) sea el que se ejerce.
         if (realSlot) {
-            pilatesStore.upsertScheduleSlot('05:00', realSlot.end_time, 2);
+            pilatesStore.upsertScheduleSlot('06:00', realSlot.end_time, 2);
             refreshScheduleFromStore();
             // fecha muy lejana: garantizado sin sesion existente para ese dia/hora
             const farDateISO = new Date(Date.now() + 300 * 86400000).toISOString().slice(0, 10);
             const offered = getOfferedSlots(farDateISO);
-            const slot0500 = offered.find(s => s.start === '05:00');
-            check(!!slot0500 && slot0500.free === 2, `getOfferedSlots refleja el cupo editado (2) para 05:00 sin sesión previa (got: ${slot0500 && slot0500.free})`);
+            const slot0500 = offered.find(s => s.start === '06:00');
+            check(!!slot0500 && slot0500.free === 2, `getOfferedSlots refleja el cupo editado (2) para 06:00 sin sesión previa (got: ${slot0500 && slot0500.free})`);
         } else {
-            check(false, 'no se encontró el horario real 05:00 para probar edición de cupo (revisar seed)');
+            check(false, 'no se encontró el horario real 06:00 para probar edición de cupo (revisar seed)');
         }
 
         console.log(failures === 0 ? '\nTodos los tests pasaron.' : `\n${failures} FALLOS`);

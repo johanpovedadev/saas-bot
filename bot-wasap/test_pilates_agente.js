@@ -1,0 +1,237 @@
+'use strict';
+
+/**
+ * Pruebas del AGENTE de Bri Pilates (handlers/flows/pilates.agent.js) — IA SIMULADA, base temporal.
+ * Nunca gasta tokens ni toca data/pilates.db. Correr: node test_pilates_agente.js
+ *
+ * Qué se prueba (lo mismo que se le exige a Mundo Helados):
+ *  - Responde con datos de la ficha; si la IA inventa un precio, se descarta y se pide otra respuesta.
+ *  - Persona nueva: pide el nombre, agenda su CORTESÍA de verdad (base) y le avisa a Bri; una segunda vez ya no.
+ *  - Clienta con paquete: agenda, cuenta "llevas X de 4", ve sus clases, reagenda y cancela (el cupo se libera).
+ *  - Horario que no existe: no agenda y ofrece los cupos reales.
+ *  - Paquete agotado: pasa a Bri en vez de agendar.
+ *  - IA caída, "quiero hablar con Bri" y 2 "no sé" seguidos: la persona nunca queda sin respuesta y Bri se entera.
+ *  - Se enciende solo para pilates_clientas con PILATES_AI_AGENT=1.
+ */
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pilates-agente-'));
+process.env.PILATES_DB_PATH = path.join(tmp, 'pilates.db');
+process.env.BUSINESS_KEY = 'pilates_clientas';
+process.env.NODE_ENV = 'test';
+process.env.LION_TEST = '1';
+delete process.env.GOOGLE_CALENDAR_ID;
+
+const PHASE = require('./utils/phases');
+const store = require('./services/pilatesStore');
+const agent = require('./handlers/flows/pilates.agent');
+
+let passed = 0;
+let failed = 0;
+function check(cond, msg) {
+    if (cond) { passed++; console.log(`  ✅ ${msg}`); } else { failed++; console.log(`  ❌ ${msg}`); }
+}
+
+// --- Mundo falso: chat, avisos a Bri y la IA simulada -------------------------------------------------------------------
+const chats = {};      // jid -> [{fromMe, text}]
+const owner = [];      // avisos a Bri
+let script = [];       // respuestas que dará la IA simulada, en orden (función(content) -> objeto | 'throw')
+const prompts = [];    // lo que le llegó a la IA
+
+const fakeDeps = {
+    say: async (sock, jid, text) => { (chats[jid] = chats[jid] || []).push({ fromMe: true, text }); },
+    history: (jid) => (chats[jid] || []).slice(0, -1).concat([]).filter(Boolean),
+    notifyOwner: async (sock, ctx, text) => { owner.push(text); return 1; },
+    markWaiting: () => {},
+    recordUnanswered: () => {},
+    memory: { recordTurn: () => {}, describeCustomer: () => '' },
+    audit: () => [],
+    model: async (system, content) => {
+        prompts.push(content);
+        const step = script.shift();
+        if (!step) throw new Error('la IA simulada no tenía respuesta preparada');
+        const out = typeof step === 'function' ? step(content) : step;
+        if (out === 'throw') throw new Error('503 IA caída (simulada)');
+        return JSON.stringify(out);
+    }
+};
+agent._setDeps(fakeDeps);
+
+async function turn(jid, text, session) {
+    (chats[jid] = chats[jid] || []).push({ fromMe: false, text });
+    const before = (chats[jid] || []).filter((m) => m.fromMe).length;
+    const handled = await agent.processMessage(null, jid, text, session, {});
+    const replies = (chats[jid] || []).filter((m) => m.fromMe).slice(before).map((m) => m.text);
+    return { handled, reply: replies.join('\n') };
+}
+
+/** Las fechas/horas de CUPOS LIBRES que vio la IA (para que la prueba no dependa del día en que corre). */
+function cuposDe(content) {
+    const block = content.split('CUPOS LIBRES')[1] || '';
+    const out = [];
+    for (const line of block.split('\n')) {
+        const m = line.match(/^- (\d{4}-\d{2}-\d{2}) \(([^)]+)\): (.+)$/);
+        if (m) out.push({ fecha: m[1], etiqueta: m[2], horas: (m[3].match(/\d{2}:\d{2}/g) || []) });
+    }
+    return out;
+}
+
+function activeBookings(jid) { return store.getActiveBookingByJid(jid); }
+
+(async () => {
+    console.log('\n🧘‍♀️ Agente de Bri Pilates (IA simulada)\n');
+
+    // ---------------------------------------------------------------------------------------------------------------
+    console.log('1) Preguntas con datos de la ficha (y precio inventado descartado)');
+    const nueva = '573001110001@c.us';
+    const sNueva = {};
+    script = [
+        { accion: 'responder', respuesta: 'El plan de 4 clases vale *$350.000* 😊' },  // inventado: se descarta
+        { accion: 'responder', respuesta: 'El *Plan mensual de 4 clases* vale *$400.000* 😊 Y tu primera clase es de cortesía. ¿Te aparto una?' }
+    ];
+    let r = await turn(nueva, 'hola cuanto vale el mes?', sNueva);
+    check(r.handled && /\$400\.000/.test(r.reply), 'responde el precio real de la ficha');
+    check(!/350/.test(r.reply), 'el precio inventado ($350.000) nunca le llega a la persona');
+    check(/FICHA DEL ESTUDIO/.test(prompts[0]) && /persona nueva/.test(prompts[0]), 'la IA recibe la ficha y sabe que es persona nueva');
+    const cupos = cuposDe(prompts[0]);
+    check(cupos.length >= 2 && cupos.every((c) => c.horas.every((h) => h === '06:00' || h === '07:00')), `la IA ve cupos reales: solo 6 y 7 a. m. (${cupos.slice(0, 3).map((c) => c.etiqueta).join(', ')})`);
+    check(cupos.every((c) => /^(lunes|miércoles|viernes)/.test(c.etiqueta)), 'solo lunes, miércoles y viernes');
+
+    // ---------------------------------------------------------------------------------------------------------------
+    console.log('\n2) Persona nueva: pide el nombre, agenda la cortesía de verdad y avisa a Bri');
+    const dia1 = cupos[0];
+    script = [{ accion: 'agendar', respuesta: 'Dale', cita: { fecha: dia1.fecha, hora: '06:00' } }];
+    r = await turn(nueva, `el ${dia1.etiqueta.split(' ')[0]} a las 6`, sNueva);
+    check(/nombre/i.test(r.reply), 'sin nombre, lo pide antes de agendar');
+    check(activeBookings(nueva).length === 0, 'todavía no agenda nada');
+    check(sNueva.briAgent && sNueva.briAgent.pending && sNueva.briAgent.pending.fecha === dia1.fecha, 'guarda la cita pendiente');
+
+    script = [(content) => {
+        check(/CITA PENDIENTE/.test(content), 'la IA ve la cita pendiente');
+        return { accion: 'responder', respuesta: 'Mucho gusto Laura', nombre: 'laura gómez' };
+    }];
+    owner.length = 0;
+    r = await turn(nueva, 'soy laura gómez', sNueva);
+    const bNueva = activeBookings(nueva);
+    check(bNueva.length === 1 && bNueva[0].is_cortesia === 1 && bNueva[0].name === 'Laura Gómez', 'con el nombre, agenda la cortesía en la base');
+    check(/clase de cortesía/i.test(r.reply) && /6:00 a\. m\./.test(r.reply), `confirma con fecha y hora reales: "${r.reply.split('\n')[0]}"`);
+    check(owner.some((t) => /cortesía/i.test(t) && /Laura/.test(t)), 'a Bri le llega el aviso de la nueva cortesía');
+
+    console.log('\n3) La cortesía es una sola vez: la segunda pasa a Bri');
+    const otro = cupos[1];
+    script = [{ accion: 'agendar', respuesta: 'Listo', cita: { fecha: otro.fecha, hora: '07:00' } }];
+    owner.length = 0;
+    r = await turn(nueva, `y el ${otro.etiqueta.split(' ')[0]} a las 7?`, sNueva);
+    check(activeBookings(nueva).length === 1, 'no agenda una segunda cortesía');
+    check(/Bri/.test(r.reply) && sNueva.phase === PHASE.WAITING_HUMAN, 'le pasa la solicitud a Bri');
+    check(owner.some((t) => /Necesita plan/i.test(t)), 'Bri sabe que debe confirmarle el plan');
+    r = await turn(nueva, 'ok gracias', sNueva);
+    check(r.handled === false, 'mientras Bri la atiende, el agente no responde');
+
+    // ---------------------------------------------------------------------------------------------------------------
+    console.log('\n4) Clienta con paquete: agenda, contador tipo Leo, ver, reagendar y cancelar');
+    const clienta = '573001110002@c.us';
+    store.upsertLocalClient(clienta, 'Camila Ruiz', '573001110002', 4);
+    const sCl = {};
+    script = [(content) => {
+        check(/clienta con paquete/.test(content) && /4 clases/.test(content), 'la IA sabe que es clienta y cuántas clases tiene');
+        return { accion: 'agendar', respuesta: 'Va', cita: { fecha: dia1.fecha, hora: '07:00' } };
+    }];
+    r = await turn(clienta, `apartame el ${dia1.etiqueta.split(' ')[0]} a las 7`, sCl);
+    check(activeBookings(clienta).length === 1 && activeBookings(clienta)[0].is_cortesia === 0, 'agenda (no como cortesía)');
+    check(/Camila/.test(r.reply) && /Llevas \*1 de 4\*/.test(r.reply), `contador: "${(r.reply.match(/Llevas[^\n]*/) || [''])[0]}"`);
+
+    script = [{ accion: 'ver_clases', respuesta: '' }];
+    r = await turn(clienta, 'que clases tengo?', sCl);
+    check(/próximas clases/i.test(r.reply) && /7:00 a\. m\./.test(r.reply), 've sus clases');
+
+    const idViejo = activeBookings(clienta)[0].id;
+    const sesionVieja = activeBookings(clienta)[0].session_id;
+    script = [{ accion: 'reagendar', respuesta: '', reserva_id: idViejo, cita: { fecha: otro.fecha, hora: '06:00' } }];
+    r = await turn(clienta, `muevela para el ${otro.etiqueta.split(' ')[0]} a las 6`, sCl);
+    const tras = activeBookings(clienta);
+    check(tras.length === 1 && tras[0].id !== idViejo, 'reagenda: queda una sola clase, la nueva');
+    check(store.getSessionById(sesionVieja).booked_count === 0, 'el cupo viejo se libera');
+    check(/Moví tu clase/.test(r.reply), 'le confirma el cambio');
+
+    script = [{ accion: 'cancelar', respuesta: '' }];
+    r = await turn(clienta, 'cancela mi clase porfa', sCl);
+    check(activeBookings(clienta).length === 0 && /cancelé/i.test(r.reply), 'cancela y lo confirma');
+
+    console.log('\n5) Horario que no existe: no agenda y ofrece cupos reales');
+    script = [{ accion: 'agendar', respuesta: 'Listo', cita: { fecha: dia1.fecha, hora: '09:00' } }];
+    r = await turn(clienta, 'a las 9 se puede?', sCl);
+    check(activeBookings(clienta).length === 0, 'no agenda un horario sin cupo');
+    check(/no tengo cupo/.test(r.reply) && /6:00 a\. m\.|7:00 a\. m\./.test(r.reply), 'ofrece los cupos de la agenda');
+
+    console.log('\n5b) Hora llena: ofrece otras y el servicio exclusivo; si acepta, pasa a Bri');
+    const dLleno = cupos[2];
+    const sesLlena = store.findOrCreateSession(dLleno.etiqueta.split(' ')[0].normalize('NFD').replace(/[\u0300-\u036f]/g, ''), dLleno.fecha, '06:00', '07:00');
+    while (store.incrementSessionCount(sesLlena.id)) { /* se llena la clase de las 6 */ }
+    const sEx = {};
+    script = [{ accion: 'agendar', respuesta: '', cita: { fecha: dLleno.fecha, hora: '06:00' } }];
+    r = await turn(clienta, 'a las 6 porfa', sEx);
+    check(/no tengo cupo/.test(r.reply) && /servicio exclusivo/.test(r.reply), 'ofrece otros horarios y el servicio exclusivo');
+    check(!/\$/.test(r.reply), 'nunca le pone precio al servicio exclusivo');
+    owner.length = 0;
+    script = [{ accion: 'pasar_al_dueno', respuesta: 'Le pregunto a Bri 🙏' }];
+    r = await turn(clienta, 'si porfa preguntale', sEx);
+    check(sEx.phase === PHASE.WAITING_HUMAN && owner.some((t) => /SERVICIO EXCLUSIVO/.test(t)), 'si acepta, Bri recibe la solicitud de servicio exclusivo');
+
+    console.log('\n6) Paquete agotado: pasa a Bri');
+    const llena = '573001110003@c.us';
+    store.upsertLocalClient(llena, 'Sofía', '573001110003', 1);
+    store.saveBooking({ id: 'ya_tomada', jid: llena, name: 'Sofía', day: 'Lunes', timeLabel: '6:00 am', status: 'confirmada' });
+    const sLl = {};
+    owner.length = 0;
+    script = [{ accion: 'agendar', respuesta: 'Listo', cita: { fecha: dia1.fecha, hora: '06:00' } }];
+    r = await turn(llena, `quiero el ${dia1.etiqueta.split(' ')[0]} a las 6`, sLl);
+    check(activeBookings(llena).every((b) => b.id === 'ya_tomada'), 'no agenda por encima del paquete');
+    check(/1 clases/.test(r.reply) && owner.some((t) => /clase extra|1 clases del mes/.test(t)), 'le explica y avisa a Bri');
+
+    // ---------------------------------------------------------------------------------------------------------------
+    console.log('\n7) Nunca sin respuesta');
+    const p4 = '573001110004@c.us';
+    owner.length = 0;
+    script = ['throw'];
+    r = await turn(p4, 'hola', {});
+    check(/Bri/.test(r.reply) && owner.some((t) => /IA sin servicio/.test(t)), 'IA caída: respuesta segura y aviso a Bri');
+
+    const p5 = '573001110005@c.us';
+    const s5 = {};
+    owner.length = 0;
+    r = await turn(p5, 'quiero hablar con una persona', s5);
+    check(s5.phase === PHASE.WAITING_HUMAN && owner.length === 1, '"hablar con una persona": pasa a Bri sin gastar IA');
+
+    const p6 = '573001110006@c.us';
+    const s6 = {};
+    owner.length = 0;
+    script = [
+        { accion: 'no_sabe', respuesta: 'Déjame confirmarlo con Bri y ya te cuento 🙏', pregunta_sin_respuesta: '¿hay parqueadero?' },
+        { accion: 'no_sabe', respuesta: 'Eso también lo confirmo con Bri 🙏', pregunta_sin_respuesta: '¿y duchas?' }
+    ];
+    await turn(p6, 'hay parqueadero?', s6);
+    check(owner.some((t) => /no está en la ficha/.test(t)), 'lo que no está en la ficha le llega a Bri');
+    await turn(p6, 'y duchas?', s6);
+    check(s6.phase === PHASE.WAITING_HUMAN, 'a la segunda vez sin poder resolver, pasa a Bri');
+
+    // ---------------------------------------------------------------------------------------------------------------
+    console.log('\n8) Se enciende solo donde toca');
+    agent._setDeps(null);
+    const registry = require('./handlers/agent/agentRegistry');
+    const settings = require('./services/settingsStore');
+    const fromPanel = settings.aiEnabled();
+    process.env.PILATES_AI_AGENT = '1';
+    check(fromPanel === false || registry.active() === agent, 'PILATES_AI_AGENT=1 en pilates_clientas enciende el agente');
+    process.env.BUSINESS_KEY = 'heladeria';
+    check(registry.active() !== agent, 'en otro negocio no se enciende');
+    process.env.BUSINESS_KEY = 'pilates_clientas';
+    check(agent.shouldPresentRules() === false, 'sin presentador de carrito');
+
+    console.log(`\nResultado: ${passed} pasaron, ${failed} fallaron`);
+    try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (_) { /* nada */ }
+    process.exit(failed ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });
