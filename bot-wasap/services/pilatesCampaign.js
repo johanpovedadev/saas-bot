@@ -22,7 +22,7 @@ const { sendStaggered, pickRandom } = require('./humanBroadcast');
 // sus propias palabras (ver handleSaturdayReply) y Bri lo gestiona directo.
 const MESSAGE_VARIANTS = [
     (nombre, dayLabel, timeLabel) =>
-        `¡Hola ${nombre}! 🧘‍♀️ Estoy armando tu semana ideal — ¿seguimos con ${dayLabel} ${timeLabel} como siempre, o preferís otro horario?`,
+        `¡Hola ${nombre}! 🧘‍♀️ Estoy armando tu semana ideal — ¿seguimos con ${dayLabel} ${timeLabel} como siempre, o prefieres otro horario?`,
     (nombre, dayLabel, timeLabel) =>
         `¡Hola ${nombre}! 🧘‍♀️ Ya casi cierro la agenda de la próxima semana — ¿tu clase de ${dayLabel} ${timeLabel} sigue en pie, o la movemos?`,
     (nombre, dayLabel, timeLabel) =>

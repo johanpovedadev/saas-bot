@@ -5,8 +5,9 @@ const fs = require('fs');
 const Database = require('better-sqlite3');
 const { logger } = require('../utils/logger');
 
-const DB_DIR = path.join(__dirname, '..', 'data');
-const DB_PATH = path.join(DB_DIR, 'pilates.db');
+// PILATES_DB_PATH: para pruebas aisladas (agente de Bri, 1 dic 2026); en producción, data/pilates.db de siempre.
+const DB_PATH = process.env.PILATES_DB_PATH || path.join(__dirname, '..', 'data', 'pilates.db');
+const DB_DIR = path.dirname(DB_PATH);
 
 let db = null;
 
@@ -129,10 +130,10 @@ function getDb() {
         const slotsCount = db.prepare(`SELECT COUNT(*) n FROM pilates_schedule_slots`).get().n;
         if (slotsCount === 0) {
             const insertSlot = db.prepare(`INSERT INTO pilates_schedule_slots (id, start_time, end_time, capacity) VALUES (?, ?, ?, ?)`);
-            insertSlot.run('slot_0500', '05:00', '06:00', 6);
+            // Horario real de Bri (Johan, 1 dic 2026): lunes, miércoles y viernes; abre de 6 a 10 a. m., pero por
+            // ahora solo hay cupos a las 6 y a las 7. Se cambia desde el panel sin tocar código.
             insertSlot.run('slot_0600', '06:00', '07:00', 6);
-            insertSlot.run('slot_1700', '17:00', '18:00', 6);
-            insertSlot.run('slot_1900', '19:00', '20:00', 6);
+            insertSlot.run('slot_0700', '07:00', '08:00', 6);
         }
         logger.info(`pilatesStore: DB opened at ${DB_PATH}`);
         return db;

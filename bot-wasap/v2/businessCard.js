@@ -137,14 +137,15 @@ function describe(card) {
     if (card.ciudad || card.direccion) lines.push(`UBICACIÓN: ${[card.direccion, card.barrio, card.ciudad].filter(Boolean).join(', ')}`);
     lines.push(`HORARIO: ${card.horario}`);
     const d = card.domicilios || {};
-    if (d.hace === false) lines.push('DOMICILIOS: no hace domicilios (solo para recoger en el local).');
+    // "aplica": false = negocio de servicios (p. ej. un estudio de pilates): ni domicilios ni encargos en la ficha.
+    if (d.aplica === false) { /* no aplica */ } else if (d.hace === false) lines.push('DOMICILIOS: no hace domicilios (solo para recoger en el local).');
     else if (d.hace) lines.push(`DOMICILIOS: sí${d.zonas ? `; zonas: ${d.zonas}` : ''}${d.costo !== undefined ? `; costo: ${typeof d.costo === 'number' ? cop(d.costo) : d.costo}` : ''}${d.minimo ? `; pedido mínimo: ${typeof d.minimo === 'number' ? cop(d.minimo) : d.minimo}` : ''}${d.tiempo ? `; tiempo: ${d.tiempo}` : ''}`);
     else lines.push('DOMICILIOS: (sin dato: no lo afirmes, dile que le confirmas)');
     if (Array.isArray(card.pagos) && card.pagos.length) lines.push(`PAGOS: ${card.pagos.join(', ')}`);
     const e = card.encargos || {};
-    if (e.acepta === false) lines.push('ENCARGOS: no recibe encargos por WhatsApp.');
+    if (e.aplica === false) { /* no aplica */ } else if (e.acepta === false) lines.push('ENCARGOS: no recibe encargos por WhatsApp.');
     else lines.push(`ENCARGOS: sí${e.anticipacion ? `; con anticipación: ${e.anticipacion}` : ''}${e.nota ? `; ${e.nota}` : ''}`);
-    lines.push('PRODUCTOS (nombre | precio | categoría | nota):');
+    lines.push(card.titulo_productos ? `${card.titulo_productos} (nombre | precio | categoría | nota):` : 'PRODUCTOS (nombre | precio | categoría | nota):');
     for (const l of productLines(card)) lines.push(`- ${l}`);
     if (Array.isArray(card.preguntas_frecuentes) && card.preguntas_frecuentes.length) {
         lines.push('PREGUNTAS FRECUENTES:');

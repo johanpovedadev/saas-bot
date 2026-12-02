@@ -524,10 +524,15 @@ const startBot = async () => {
 
     console.log(`🔐 Usando sesion: ${AUTH_DIR}`);
 
+    // Vincular con CÓDIGO de 8 letras en vez de QR (1 dic 2026, bot de Bri Pilates en Oracle): si WA_PAIR_PHONE trae el
+    // número, WhatsApp da un código que se escribe en el celular (⋮ → Dispositivos vinculados → Vincular con número de
+    // teléfono). Sin la variable, todo igual que siempre (QR).
+    const pairPhone = String(process.env.WA_PAIR_PHONE || '').replace(/\D/g, '');
     const sock = new Client({
         authStrategy: new LocalAuth({
             dataPath: AUTH_DIR
         }),
+        ...(pairPhone.length >= 11 ? { pairWithPhoneNumber: { phoneNumber: pairPhone, showNotification: true, intervalMs: 180000 } } : {}),
         authTimeoutMs: 600000,
         puppeteer: {
             // En el servidor (Docker/Linux) el Chrome es otro y no hay pantalla: CHROME_PATH y WA_HEADLESS=1. Sin esas
@@ -585,6 +590,16 @@ const startBot = async () => {
             logger.debug(`Memoria: message_create: ${e.message}`);
         }
     });
+
+    // Código de vinculación (ver WA_PAIR_PHONE arriba): queda en assets/<negocio>/pairing_code.txt para que el script de
+    // despliegue lo muestre; se borra al conectar.
+    const PAIR_FILE = path.join(path.dirname(QR_PATH), 'pairing_code.txt');
+    sock.on('code', (code) => {
+        const pretty = String(code || '').replace(/^(.{4})(.{4})$/, '$1-$2');
+        console.log(`🔑 Código para vincular este WhatsApp: ${pretty}`);
+        try { fs.mkdirSync(path.dirname(PAIR_FILE), { recursive: true }); fs.writeFileSync(PAIR_FILE, `${pretty}\n${new Date().toISOString()}\n`); } catch (_) { /* best-effort */ }
+    });
+    sock.on('ready', () => { try { fs.unlinkSync(PAIR_FILE); } catch (_) { /* no había */ } });
 
     sock.on('qr', (qr) => {
         console.log('Escanea este código QR para conectar el bot:');
