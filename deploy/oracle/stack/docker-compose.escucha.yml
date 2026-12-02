@@ -1,0 +1,37 @@
+# ESCUCHA de Bri Pilates (2 dic 2026): bot de SOLO LECTURA en el WhatsApp de Bri, para aprender cómo atiende a sus
+# clientas (qué responde, horarios, cómo agenda) antes de que el bot conteste. Nunca envía mensajes.
+#
+# Va en un proyecto aparte (-p lion-escucha) para no tocar el stack de Mundo Helados ni Lion Platform. Usa la misma
+# imagen del bot de la heladería y el mismo código (./saas-bot), con su propia sesión, puerto, base y token.
+# Lo arranca deploy/oracle/escucha_bri.sh. Variables en ~/lion-stack/.env: ESCUCHA_BRI_TOKEN, ESCUCHA_BRI_KEY,
+# BRI_WHATSAPP (el número de Bri, para vincular con código sin QR).
+
+services:
+  escucha-bri:
+    image: lion-stack-heladeria-bot
+    network_mode: host
+    restart: unless-stopped
+    working_dir: /app/bot-wasap
+    volumes: [./saas-bot:/app]
+    command: ["node", "lion-readonly-bot.js"]
+    environment:
+      NODE_ENV: production
+      LION_READONLY_BOT_NAME: "Bri Pilates (solo lectura)"
+      LION_READONLY_STATUS_PORT: "8097"
+      LION_READONLY_STATUS_TOKEN: ${ESCUCHA_BRI_TOKEN}
+      LION_READONLY_ENCRYPTION_KEY: ${ESCUCHA_BRI_KEY}
+      LION_READONLY_AUTH_DIR: auth_readonly_bri
+      LION_READONLY_DB_PATH: data/escucha_bri.db
+      LION_READONLY_QR_PATH: data/escucha_bri_qr.png
+      LION_READONLY_PAIR_PHONE: ${BRI_WHATSAPP}
+      LION_READONLY_APP_NAME: lion-readonly-bri
+      LION_READONLY_RETENTION_DAYS: "90"
+      CHROME_PATH: /usr/bin/chromium
+      WA_HEADLESS: "1"
+      PUPPETEER_SKIP_DOWNLOAD: "1"
+      TZ: America/Bogota
+    shm_size: 512m
+    mem_limit: 900m
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
