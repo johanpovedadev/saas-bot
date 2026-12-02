@@ -15,6 +15,10 @@ services:
     environment:
       NODE_ENV: production
       BUSINESS_KEY: pilates_clientas
+      # El .env compartido trae ADMIN_JID=313 (Johan); aquí el 313 es CLIENTE de prueba. Las variables del contenedor
+      # ganan sobre el .env. Al pasar al número de Bri, poner aquí el número de Bri.
+      ADMIN_JID: "573028465015@c.us"
+      SOCIA_JID: "573028465015@c.us"
       PILATES_AI_AGENT: "1"
       LION_STATUS_PORT: "8098"
       LION_STATUS_TOKEN: ${BRI_BOT_TOKEN}
