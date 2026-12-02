@@ -130,10 +130,13 @@ function getDb() {
         const slotsCount = db.prepare(`SELECT COUNT(*) n FROM pilates_schedule_slots`).get().n;
         if (slotsCount === 0) {
             const insertSlot = db.prepare(`INSERT INTO pilates_schedule_slots (id, start_time, end_time, capacity) VALUES (?, ?, ?, ?)`);
-            // Horario real de Bri (Johan, 1 dic 2026): lunes, miércoles y viernes; abre de 6 a 10 a. m., pero por
-            // ahora solo hay cupos a las 6 y a las 7. Se cambia desde el panel sin tocar código.
+            // Horario real de Bri (1-2 dic 2026): lunes, miércoles y viernes; abierto de 6 a 10 a. m. (cupos 6 y 7) y de 4 a
+            // 7 p. m. (cupos 5 y 6). Se cambia desde el panel sin tocar código.
             insertSlot.run('slot_0600', '06:00', '07:00', 6);
             insertSlot.run('slot_0700', '07:00', '08:00', 6);
+            // Tarde (Bri, 2 dic 2026): abierto de 4 a 7 p. m.; hoy con cupos a las 5 y a las 6.
+            insertSlot.run('slot_1700', '17:00', '18:00', 6);
+            insertSlot.run('slot_1800', '18:00', '19:00', 6);
         }
         logger.info(`pilatesStore: DB opened at ${DB_PATH}`);
         return db;

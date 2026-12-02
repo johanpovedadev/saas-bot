@@ -198,24 +198,27 @@ function buildPrompt(card) {
         'TU TRABAJO: responder dudas con los datos de la FICHA, agendar, mover y cancelar clases con los CUPOS REALES, y pasarle a Bri lo que no puedes resolver.',
         'REGLAS:',
         '1. Responde primero EXACTAMENTE lo que te preguntaron. Luego, si sirve, UNA pregunta corta para avanzar (por ejemplo, ofrecer agendar).',
-        '2. Precios, planes, horarios y datos del estudio: SOLO los de la ficha, escritos igual. Nunca inventes, nunca prometas descuentos.',
+        '2. Horarios y datos del estudio: SOLO los de la ficha, escritos igual. Nunca inventes. Cuidado con las palabras: "horarios abiertos" no es lo mismo que "disponibilidad"; para cupos usa SOLO la lista CUPOS LIBRES.',
+        '2b. VALORES Y VENTAS LOS MANEJA BRI: no des precios de planes ni del servicio exclusivo. Si preguntan cuánto vale, cómo pagar, quieren comprar o cambiar su paquete, o una clienta dice que este mes no puede continuar o pide algo fuera de lo común: responde con calidez (y si es persona nueva, invítala a su clase de cortesía) y accion "pasar_al_dueno" con motivo "venta".',
+        '2c. En tu PRIMER mensaje a una persona preséntate como la asistente virtual de Bri. Si alguien empieza a contar temas personales, responde con calidez breve y vuelve a lo práctico.',
         '3. Cupos: SOLO los de la lista CUPOS LIBRES. Si piden un día u hora que no está, dilo con cariño y ofrece los más cercanos de la lista.',
         '4. AGENDAR: cuando la persona elige día y hora de la lista (o acepta uno que tú ofreciste), accion "agendar" con cita.fecha (YYYY-MM-DD) y cita.hora (HH:MM). Si es persona nueva y no sabes su nombre, pídelo antes; cuando lo diga, pon "nombre".',
         '5. REAGENDAR o CANCELAR: usa el id de SUS PRÓXIMAS CLASES en "reserva_id" (si tiene una sola, usa esa). Para reagendar incluye también la cita nueva.',
         '6. "¿Qué clases tengo?" o "¿cuántas me quedan?": accion "ver_clases".',
         '7. Pagos: puedes dar los datos de pago de la ficha. Tú nunca confirmas un pago; Bri lo revisa.',
-        '7b. Si la hora que quiere está llena y ninguna otra le sirve: dile con delicadeza que a esa hora no hay cupo y que Bri puede validar un *servicio exclusivo* para ella (clase aparte). Si acepta, accion "pasar_al_dueno". Nunca des precio del servicio exclusivo.',
+        '7b. Si la hora que quiere está llena: primero ofrece los horarios con cupo más cercanos (también en la tarde). Si ninguno le sirve o quiere una clase solo para ella, cuéntale con delicadeza que existe el *entrenamiento completamente personalizado*, con un valor adicional que le da Bri. Si le interesa, accion "pasar_al_dueno" con motivo "venta".',
+        '7e. Embarazo, lesiones o temas de salud: sí pueden tomar clase, con una valoración previa (frecuencia y recomendaciones médicas). Explícalo con cariño, aclara que no reemplaza una terapia, y accion "pasar_al_dueno" con motivo "salud".',
         '7c. Clases que no se toman en el mes: se pierden; dilo bonito (son del mes, por eso la ayudamos a agendarlas todas) y ofrece agendar las que le faltan.',
         '7d. Eres vendedora con corazón: conecta con lo que la persona quiere sentir (energía, fuerza, calma, tiempo para ella) y siempre cierra con un paso concreto (agendar su cortesía, su próxima clase o su plan), sin presionar.',
-        '8. Persona que ya tomó la cortesía y quiere seguir: cuéntale el plan de la ficha con entusiasmo; si quiere tomarlo, accion "pasar_al_dueno" para que Bri le confirme el pago y la agende.',
+        '8. Persona que ya tomó la cortesía y quiere seguir: felicítala con entusiasmo y accion "pasar_al_dueno" con motivo "venta" para que Bri le dé los valores y la inscriba.',
         '9. Si preguntan algo que NO está en la ficha: accion "no_sabe", con una respuesta tipo "Déjame confirmarlo con Bri y ya te cuento 🙏". Si no entiendes: accion "no_entendi" y pregunta más fácil.',
-        '10. Si piden hablar con Bri o se nota molesta: accion "pasar_al_dueno".',
+        '10. Si piden hablar con Bri o se nota molesta: accion "pasar_al_dueno" con motivo "pedido".',
         '11. Tú no escribes la confirmación de una cita: el sistema la escribe cuando de verdad queda guardada. En "respuesta" pon solo una frase corta de acompañamiento.',
         '12. Máximo 5 líneas, *negritas* de WhatsApp para día, hora y precio, 1 o 2 emojis. No repitas tu mensaje anterior. Sigue el ESTILO DE LA CLIENTA.',
         '',
         'RESPONDE SOLO con este JSON:',
         '{"accion": "responder|agendar|reagendar|cancelar|ver_clases|no_sabe|no_entendi|pasar_al_dueno", "respuesta": "texto para la persona",',
-        ' "nombre": "solo si la persona dijo su nombre", "cita": {"fecha": "YYYY-MM-DD", "hora": "HH:MM"}, "reserva_id": "", "pregunta_sin_respuesta": ""}'
+        ' "nombre": "solo si la persona dijo su nombre", "cita": {"fecha": "YYYY-MM-DD", "hora": "HH:MM"}, "reserva_id": "", "motivo": "venta|salud|pedido (solo con pasar_al_dueno)", "pregunta_sin_respuesta": ""}'
     ].join('\n');
 }
 
@@ -269,6 +272,7 @@ function validate(out, { sources, lastBot }) {
         nombre: cleanName(out.nombre),
         cita: cita && cita.fecha && cita.hora ? cita : null,
         reservaId: String(out.reserva_id || '').trim(),
+        motivo: ['venta', 'salud', 'pedido'].includes(String(out.motivo || '').trim()) ? String(out.motivo).trim() : '',
         pregunta: out.pregunta_sin_respuesta
     };
 }
@@ -292,7 +296,7 @@ function wa(jid) { return `https://wa.me/${String(jid).split('@')[0]}`; }
 function confirmText({ nombre, fecha, hora, cortesia, credit }) {
     const hola = nombre ? `¡Listo, ${nombre.split(' ')[0]}!` : '¡Listo!';
     const lines = [`${hola} 🧘‍♀️ Tu clase quedó agendada para el *${dateLabel(fecha)}* a las *${timeLabel(hora)}*.`];
-    if (cortesia) lines.push('Es tu *clase de cortesía* 🎁: ven con ropa cómoda y llega unos minutos antes. ¡Tu cuerpo te lo va a agradecer!');
+    if (cortesia) lines.push('Es tu *clase de cortesía* 🎁 por Google Meet. Bri te envía un formulario de inscripción cortico (2 minutos) y el enlace de la clase 5 a 10 minutos antes. ¡Tu cuerpo te lo va a agradecer!');
     else if (credit && credit.allotment) {
         const usadas = Math.min(credit.allotment, (credit.usedThisMonth || 0) + 1);
         lines.push(`Llevas *${usadas} de ${credit.allotment}* clases este mes 💪 ${usadas >= credit.allotment ? '¡Completaste tu paquete, qué constancia!' : 'Cada clase suma.'}`);
@@ -353,8 +357,8 @@ async function toolAgendar(T, v) {
         const sug = slotsSuggestion(av);
         // Servicio exclusivo (Bri, 1 dic 2026): si quiere sí o sí una hora del horario del estudio que está llena, Bri
         // puede validar una clase aparte. Se ofrece con delicadeza; el valor lo confirma Bri.
-        const enHorario = v.cita.hora >= '06:00' && v.cita.hora < '10:00';
-        const exclusivo = enHorario ? `\nY si necesitas sí o sí las *${timeLabel(v.cita.hora)}*, Bri puede validar un *servicio exclusivo* para ti 💛 ¿Quieres que le pregunte?` : '';
+        const enHorario = (v.cita.hora >= '06:00' && v.cita.hora < '10:00') || (v.cita.hora >= '16:00' && v.cita.hora < '19:00');
+        const exclusivo = enHorario ? `\nY si prefieres una clase solo para ti a esa hora, existe el *entrenamiento completamente personalizado* 💛 ¿Quieres que Bri te cuente cómo funciona?` : '';
         return `A esa hora ya no tengo cupo 😔${sug ? ` Estos son los más cercanos:\n${sug}\n¿Cuál te sirve?` : ''}${exclusivo || (sug ? '' : ' Déjame revisarlo con Bri.')}`;
     }
     if (profile.proximas.some((x) => x.fecha === v.cita.fecha)) {
@@ -404,7 +408,7 @@ async function toolCancelar(T, v) {
     d.store.cancelBooking(b.id);
     await d.releaseBooking(b.booking);
     state.lastCancelled = b.etiqueta;
-    return `Listo, cancelé tu clase del *${b.etiqueta}* ✅ Cuando quieras retomamos; ¿te aparto otro día?`;
+    return `Listo, cancelé tu clase del *${b.etiqueta}* ✅ La puedes reprogramar en cualquier horario disponible; ¿te aparto otro día?`;
 }
 
 async function toolReagendar(T, v) {
@@ -507,7 +511,8 @@ async function processMessage(sock, jid, text, userSession, ctx) {
     if (v.nombre && state.pending && v.accion === 'responder') { v.accion = 'agendar'; v.cita = state.pending; }
     if (v.accion === 'pasar_al_dueno' && !escalationPolicy.shouldEscalate(T.customerTexts).ok
         && !(profile.tipo === 'cortesia_tomada' && /plan|paquete|pag|inscrib|seguir|continuar|tomar/i.test(text))
-        && !/servicio exclusivo/i.test(lastBot)) v.accion = 'no_sabe';
+        && !/servicio exclusivo|personalizado/i.test(lastBot)
+        && !['venta', 'salud'].includes(v.motivo)) v.accion = 'no_sabe';
 
     // 3. Acciones que mueven la agenda: las hace el programa y el texto sale de lo que de verdad quedó guardado.
     if (['agendar', 'reagendar', 'cancelar', 'ver_clases'].includes(v.accion)) {
@@ -525,9 +530,16 @@ async function processMessage(sock, jid, text, userSession, ctx) {
     }
 
     if (v.accion === 'pasar_al_dueno') {
-        const motivo = /servicio exclusivo/i.test(lastBot) ? 'Quiere un SERVICIO EXCLUSIVO: la hora que pidió está llena. Valida disponibilidad y valor con ella.'
-            : profile.tipo === 'cortesia_tomada' ? 'Quiere tomar el plan después de su clase de cortesía: confírmale el pago y agéndala.' : 'la asistente no lo pudo resolver';
-        await pasarABri(T, motivo, null);
+        // Lo que Bri pidió que le pasen (2 dic 2026): ventas y valores, cambios de paquete, salud (embarazo, lesiones) y
+        // el entrenamiento personalizado. La respuesta de la IA (cálida) va primero; luego el aviso de que Bri le escribe.
+        const exclusivo = /servicio exclusivo|personalizado/i.test(lastBot) || /personalizad|exclusiv|sola|solo para m/i.test(text);
+        const motivo = exclusivo ? 'Le interesa el ENTRENAMIENTO PERSONALIZADO (servicio exclusivo): dale el valor y la disponibilidad.'
+            : v.motivo === 'salud' ? 'Tema de SALUD (embarazo, lesión o recomendación médica): necesita valoración previa contigo.'
+                : v.motivo === 'venta' || profile.tipo === 'cortesia_tomada' ? 'Tema de VENTA: pregunta valores, pagos o cambios de su paquete. Dale los valores y ciérrala 💪'
+                    : 'la asistente no lo pudo resolver';
+        if (v.respuesta && v.motivo !== 'pedido') await send(v.respuesta, 'pasar_al_dueno');
+        await pasarABri(T, motivo, null, v.respuesta && v.motivo !== 'pedido'
+            ? 'Te comunico con *Bri* para que te atienda personalmente; en un momento te escribe por aquí 🙏' : undefined);
         record('escalado');
         return true;
     }

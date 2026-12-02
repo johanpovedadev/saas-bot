@@ -46,7 +46,9 @@ let AVAILABLE_DAYS = { lunes: 'Lunes', miercoles: 'Miércoles', viernes: 'Vierne
 let DAY_ORDER = ['lunes', 'miercoles', 'viernes'];
 let SLOTS = [
     { start: '06:00', end: '07:00', label: '6:00 am', capacity: 6 },
-    { start: '07:00', end: '08:00', label: '7:00 am', capacity: 6 }
+    { start: '07:00', end: '08:00', label: '7:00 am', capacity: 6 },
+    { start: '17:00', end: '18:00', label: '5:00 pm', capacity: 6 },
+    { start: '18:00', end: '19:00', label: '6:00 pm', capacity: 6 }
 ];
 let DAY_DOW = { lunes: 1, miercoles: 3, viernes: 5 }; // 0=domingo..6=sabado
 
