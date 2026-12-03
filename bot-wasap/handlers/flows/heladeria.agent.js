@@ -1549,7 +1549,11 @@ function menuPhotosFirst(messages, T) {
     }
     if (!idx.length) return messages;
     const set = new Set(idx);
-    return [...idx.map((i) => messages[i]), ...messages.filter((_, i) => !set.has(i))];
+    const rest = messages.filter((_, i) => !set.has(i));
+    // Si saludó, el saludo va primero ("¡Holiiiii! 😋"), luego las fotos y luego lo del pedido.
+    const greeted = (T.callNames || [])[0] === 'saludar' && rest[0] && typeof rest[0].content === 'string';
+    const photos = idx.map((i) => messages[i]);
+    return greeted ? [rest[0], ...photos, ...rest.slice(1)] : [...photos, ...rest];
 }
 
 const texts = {
