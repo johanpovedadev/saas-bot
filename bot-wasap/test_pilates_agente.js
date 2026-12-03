@@ -4,12 +4,14 @@
  * Pruebas del AGENTE de Bri Pilates (handlers/flows/pilates.agent.js) — IA SIMULADA, base temporal.
  * Nunca gasta tokens ni toca data/pilates.db. Correr: node test_pilates_agente.js
  *
- * Qué se prueba (lo mismo que se le exige a Mundo Helados):
- *  - Responde con datos de la ficha; si la IA inventa un precio, se descarta y se pide otra respuesta.
- *  - Persona nueva: pide el nombre, agenda su CORTESÍA de verdad (base) y le avisa a Bri; una segunda vez ya no.
- *  - Clienta con paquete: agenda, cuenta "llevas X de 4", ve sus clases, reagenda y cancela (el cupo se libera).
- *  - Horario que no existe: no agenda y ofrece los cupos reales.
- *  - Paquete agotado: pasa a Bri en vez de agendar.
+ * Qué se prueba:
+ *  - Persona nueva (Bri, 3 dic 2026): preguntas cerradas en orden (¿cortesía? -> día -> jornada -> hora -> nombre),
+ *    solo los dos próximos lunes/miércoles/viernes, horario abierto de 6 a 10 a. m., sin información del servicio por
+ *    chat; si la IA inventa un precio, se descarta. Bri recibe el aviso; una segunda cortesía ya no.
+ *  - Clienta con paquete: agenda (también varias fechas en un mensaje), "llevas X de 4", ve, reagenda y cancela.
+ *  - Hora fuera de la agenda: la frase de Bri y pasa a ella. Paquete agotado: pasa a Bri.
+ *  - Confirmación de la noche anterior: sí confirma; no -> motivo -> salud pasa a Bri / personal reprograma.
+ *  - Semana del sábado: "sí" agenda las mismas clases. Informe corto de la noche para Bri.
  *  - IA caída, "quiero hablar con Bri" y 2 "no sé" seguidos: la persona nunca queda sin respuesta y Bri se entera.
  *  - Se enciende solo para pilates_clientas con PILATES_AI_AGENT=1.
  */
@@ -90,58 +92,83 @@ function activeBookings(jid) { return store.getActiveBookingByJid(jid); }
 
 (async () => {
     console.log('\n🧘‍♀️ Agente de Bri Pilates (IA simulada)\n');
+    const C = require('./handlers/flows/pilates.closedFlows');
+    const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const hoy = iso(new Date());
+    const [op1, op2] = C.nextClassDays(hoy);
+    const dowName = (f) => agent.dateLabel(f).split(' ')[0];
 
     // ---------------------------------------------------------------------------------------------------------------
-    console.log('1) Valores y ventas los maneja Bri (y precio inventado descartado)');
-    const curiosa = '573001110010@c.us';
-    const sCur = {};
-    owner.length = 0;
-    script = [
-        { accion: 'responder', respuesta: 'El plan de 4 clases vale *$350.000* 😊' },  // inventado: se descarta
-        { accion: 'pasar_al_dueno', motivo: 'venta', respuesta: '¡Hola! Qué gusto 😊 Los valores te los da Bri según tu objetivo, y tu primera clase es de cortesía 🎁' }
-    ];
-    let r = await turn(curiosa, 'hola cuanto vale el mes?', sCur);
-    check(!/350/.test(r.reply), 'el precio inventado ($350.000) nunca le llega a la persona');
-    check(!/asistente virtual/.test(r.reply), 'saludo natural, sin "asistente virtual"');
-    check(/NO te presentes como "asistente virtual"/.test(agent.buildPrompt({ negocio: 'Bri Pilates' })) && /nunca mientas/.test(agent.buildPrompt({ negocio: 'Bri Pilates' })), 'el prompt pide naturalidad sin mentir si preguntan si es un bot');
-    check(sCur.phase === PHASE.WAITING_HUMAN && owner.some((t) => /VENTA/.test(t)), 'pregunta de valores: pasa a Bri como venta');
-    check(/FICHA DEL ESTUDIO/.test(prompts[0]) && /persona nueva/.test(prompts[0]), 'la IA recibe la ficha y sabe que es persona nueva');
-    check(!/400\.000/.test(prompts[0]), 'la ficha no le da precios a la IA (los da Bri)');
-    check(/@PRUEBA123/.test(prompts[0]) && /forms\.gle\/PRUEBA/.test(prompts[0]), 'la IA ve los datos de pago y el formulario del archivo privado');
+    console.log('1) Persona nueva: preguntas cerradas, sin gastar IA');
     const nueva = '573001110001@c.us';
     const sNueva = {};
-    const cupos = cuposDe(prompts[0]);
-    check(cupos.length >= 2 && cupos.every((c) => c.horas.every((h) => ['06:00', '07:00', '17:00', '18:00'].includes(h))), `la IA ve cupos reales: 6 y 7 a. m., 5 y 6 p. m. (${cupos.slice(0, 3).map((c) => c.etiqueta).join(', ')})`);
-    check(cupos.some((c) => c.horas.includes('17:00')), 'incluye la tarde (5 p. m.)');
+    const ia0 = prompts.length;
+    let r = await turn(nueva, 'Hola', sNueva);
+    check(/Bri Pilates – Movimiento Consciente/.test(r.reply) && /clase de cortesía/.test(r.reply) && /sí\/no/.test(r.reply), `saluda y pregunta si quiere la cortesía: "${r.reply.split('\n')[1]}"`);
+    check(!/asistente virtual/.test(r.reply), 'saludo natural, sin "asistente virtual"');
+    r = await turn(nueva, 'si', sNueva);
+    check(r.reply.includes(agent.dateLabel(op1)) && r.reply.includes(agent.dateLabel(op2)) && !/mañana o/.test(r.reply), `solo el día, con las dos próximas fechas: ${agent.dateLabel(op1)} o ${agent.dateLabel(op2)}`);
+    check([op1, op2].every((f) => [1, 3, 5].includes(new Date(`${f}T12:00:00`).getDay())), 'las fechas son lunes, miércoles o viernes');
+    r = await turn(nueva, `el ${dowName(op2)}`, sNueva);
+    check(/\*mañana\* o en la \*tarde\*/.test(r.reply), 'luego solo la jornada');
+    r = await turn(nueva, 'en la mañana', sNueva);
+    check(/6:00, 7:00, 8:00, 9:00 o 10:00 a\. m\./.test(r.reply), `luego solo la hora (horario abierto): "${r.reply}"`);
+    r = await turn(nueva, 'a las 9', sNueva);
+    check(/nombre/.test(r.reply) && activeBookings(nueva).length === 0, 'pide el nombre antes de agendar');
+    owner.length = 0;
+    r = await turn(nueva, 'Laura Gómez', sNueva);
+    const bNueva = activeBookings(nueva);
+    check(bNueva.length === 1 && bNueva[0].is_cortesia === 1 && bNueva[0].name === 'Laura Gómez', 'agenda la cortesía en la base');
+    check(r.reply.includes(agent.dateLabel(op2)) && /9:00 a\. m\./.test(r.reply) && /forms\.gle\/PRUEBA/.test(r.reply), `confirma con fecha, hora y formulario: "${r.reply.split('\n')[0]}"`);
+    check(owner.some((t) => /cortesía/i.test(t) && /Laura/.test(t)), 'a Bri le llega el aviso de la nueva cortesía');
+    check(prompts.length === ia0, 'todo el recorrido sin gastar IA');
+
+    console.log('\n1b) Persona nueva que pide información: no se explica el servicio');
+    const curiosa = '573001110010@c.us';
+    const sCur = {};
+    script = [
+        { accion: 'responder', respuesta: 'El plan de 4 clases vale *$350.000* 😊' },  // inventado: se descarta
+        { accion: 'responder', respuesta: 'Bri te cuenta en la clase' }
+    ];
+    r = await turn(curiosa, 'cuanto vale el mes y como funciona?', sCur);
+    check(!/350/.test(r.reply), 'el precio inventado ($350.000) nunca le llega a la persona');
+    check(/en la cortesía te cuento todo/.test(r.reply) && /clase de cortesía/.test(r.reply) && /Bienvenida/.test(r.reply), `solo invita a la cortesía: "${r.reply.replace(/\n/g, ' / ')}"`);
+    check(/NO te presentes como "asistente virtual"/.test(agent.buildPrompt({ negocio: 'Bri Pilates' })) && /NUNCA se explica cómo funciona/.test(agent.buildPrompt({ negocio: 'Bri Pilates' })), 'el prompt: natural y sin explicar el servicio');
+    const p0 = prompts[prompts.length - 1];
+    check(/FICHA DEL ESTUDIO/.test(p0) && /persona nueva/.test(p0) && /CONVERSACIÓN GUIADA/.test(p0), 'la IA recibe la ficha, sabe que es persona nueva y en qué pregunta va');
+    check(!/400\.000/.test(p0), 'la ficha no le da precios a la IA (los da Bri)');
+    check(/@PRUEBA123/.test(p0) && /forms\.gle\/PRUEBA/.test(p0), 'la IA ve los datos de pago y el formulario del archivo privado');
+    const cupos = cuposDe(p0);
+    check(cupos.length >= 2 && cupos.every((c) => c.horas.every((h) => ['06:00', '07:00', '17:00', '18:00'].includes(h))), `cupos reales de clientas: 6 y 7 a. m., 5 y 6 p. m. (${cupos.slice(0, 3).map((c) => c.etiqueta).join(', ')})`);
     check(cupos.every((c) => !/^(sábado|domingo)/.test(c.etiqueta)), 'fines de semana sin agenda');
     const martesJueves = cupos.filter((c) => /^(martes|jueves)/.test(c.etiqueta));
     check(martesJueves.length > 0 && martesJueves.every((c) => !c.horas.includes('06:00') && !c.horas.includes('07:00')), 'martes y jueves solo tarde (la mañana es L-M-V)');
-    check(cupos.filter((c) => /^(lunes|miércoles|viernes)/.test(c.etiqueta)).some((c) => c.horas.includes('06:00')), 'lunes, miércoles y viernes tienen mañana');
-    
+    script = [{ accion: 'responder', respuesta: 'ok', si_no: 'si' }];
+    r = await turn(curiosa, 'bueno pues de una agéndame', sCur);
+    check(r.reply.includes(agent.dateLabel(op1)), 'con un sí, sigue con el día');
+
+    console.log('\n1c) Todo en un mensaje y clase llena: la cortesía igual queda (Bri la mueve después)');
+    const rapida = '573001110013@c.us';
+    const sRap = {};
+    const lleno = store.findOrCreateSession('lunes', op1, '08:00', '09:00');
+    while (store.incrementSessionCount(lleno.id)) { /* se llena la clase de las 8 */ }
+    r = await turn(rapida, `quiero mi cortesía el ${dowName(op1)} a las 8 de la mañana`, sRap);
+    check(/Bienvenida/.test(r.reply) && /nombre/.test(r.reply), 'entiende día, jornada y hora juntos; solo falta el nombre');
+    r = await turn(rapida, 'Ana', sRap);
+    check(activeBookings(rapida).length === 1, 'agenda aunque la clase de las 8 esté llena (horario abierto para cortesías)');
+
+    console.log('\n1d) "No" a la cortesía');
+    const noQuiere = '573001110014@c.us';
+    const sNo = {};
+    await turn(noQuiere, 'buenas tardes', sNo);
+    r = await turn(noQuiere, 'no gracias', sNo);
+    check(/Cuando quieras/.test(r.reply) && activeBookings(noQuiere).length === 0, 'respeta el no, sin insistir');
+
     // ---------------------------------------------------------------------------------------------------------------
-    console.log('\n2) Persona nueva: pide el nombre, agenda la cortesía de verdad y avisa a Bri');
-    const manana = cupos.filter((c) => c.horas.includes('06:00') && c.horas.includes('07:00')); // días con clase de la mañana
-    const dia1 = manana[0];
-    script = [{ accion: 'agendar', respuesta: 'Dale', cita: { fecha: dia1.fecha, hora: '06:00' } }];
-    r = await turn(nueva, `el ${dia1.etiqueta.split(' ')[0]} a las 6`, sNueva);
-    check(/nombre/i.test(r.reply), 'sin nombre, lo pide antes de agendar');
-    check(activeBookings(nueva).length === 0, 'todavía no agenda nada');
-    check(sNueva.briAgent && sNueva.briAgent.pending && sNueva.briAgent.pending.fecha === dia1.fecha, 'guarda la cita pendiente');
-
-    script = [(content) => {
-        check(/CITA PENDIENTE/.test(content), 'la IA ve la cita pendiente');
-        return { accion: 'responder', respuesta: 'Mucho gusto Laura', nombre: 'laura gómez' };
-    }];
-    owner.length = 0;
-    r = await turn(nueva, 'soy laura gómez', sNueva);
-    const bNueva = activeBookings(nueva);
-    check(bNueva.length === 1 && bNueva[0].is_cortesia === 1 && bNueva[0].name === 'Laura Gómez', 'con el nombre, agenda la cortesía en la base');
-    check(/clase de cortesía/i.test(r.reply) && /6:00 a\. m\./.test(r.reply), `confirma con fecha y hora reales: "${r.reply.split('\n')[0]}"`);
-    check(owner.some((t) => /cortesía/i.test(t) && /Laura/.test(t)), 'a Bri le llega el aviso de la nueva cortesía');
-    check(/forms\.gle\/PRUEBA/.test(r.reply) && /valoración/.test(r.reply), 'la confirmación trae el formulario de inscripción y la valoración');
-
     console.log('\n3) La cortesía es una sola vez: la segunda pasa a Bri');
-    const otro = manana[1];
+    const manana = cupos.filter((c) => c.horas.includes('06:00') && c.horas.includes('07:00'));
+    const dia1 = manana[0];
+    const otro = manana.find((c) => c.fecha !== dia1.fecha && c.fecha !== op2) || manana[1];
     script = [{ accion: 'agendar', respuesta: 'Listo', cita: { fecha: otro.fecha, hora: '07:00' } }];
     owner.length = 0;
     r = await turn(nueva, `y el ${otro.etiqueta.split(' ')[0]} a las 7?`, sNueva);
@@ -181,27 +208,22 @@ function activeBookings(jid) { return store.getActiveBookingByJid(jid); }
     r = await turn(clienta, 'cancela mi clase porfa', sCl);
     check(activeBookings(clienta).length === 0 && /cancelé/i.test(r.reply), 'cancela y lo confirma');
 
-    console.log('\n5) Horario que no existe: no agenda y ofrece cupos reales');
+    console.log('\n4b) Varias fechas en un mensaje: las agenda todas');
+    const dosDias = manana.slice(0, 2);
+    script = [{ accion: 'agendar', respuesta: '', citas: dosDias.map((x) => ({ fecha: x.fecha, hora: '06:00' })) }];
+    r = await turn(clienta, `el ${dosDias[0].etiqueta.split(' ')[0]} y el ${dosDias[1].etiqueta.split(' ')[0]} a las 6`, sCl);
+    check(activeBookings(clienta).length === 2 && dosDias.every((x) => r.reply.includes(x.etiqueta)), `agenda las dos: "${r.reply.replace(/\n/g, ' / ')}"`);
+    for (const b of activeBookings(clienta)) store.cancelBooking(b.id);
+
+    console.log('\n5) Hora fuera de la agenda: la frase de Bri y pasa a ella');
+    owner.length = 0;
     script = [{ accion: 'agendar', respuesta: 'Listo', cita: { fecha: dia1.fecha, hora: '09:00' } }];
     r = await turn(clienta, 'a las 9 se puede?', sCl);
     check(activeBookings(clienta).length === 0, 'no agenda un horario sin cupo');
-    check(/no tengo cupo/.test(r.reply) && /6:00 a\. m\.|7:00 a\. m\./.test(r.reply), 'ofrece los cupos de la agenda');
+    check(/no tenemos disponibilidad en ese horario/.test(r.reply) && /persona encargada/.test(r.reply), 'responde con la frase de Bri');
+    check(sCl.phase === PHASE.WAITING_HUMAN && owner.some((t) => /no está disponible/.test(t)), 'y Bri recibe la solicitud');
 
-    console.log('\n5b) Hora llena: ofrece otras y el servicio exclusivo; si acepta, pasa a Bri');
-    const dLleno = manana[2];
-    const sesLlena = store.findOrCreateSession(dLleno.etiqueta.split(' ')[0].normalize('NFD').replace(/[\u0300-\u036f]/g, ''), dLleno.fecha, '06:00', '07:00');
-    while (store.incrementSessionCount(sesLlena.id)) { /* se llena la clase de las 6 */ }
-    const sEx = {};
-    script = [{ accion: 'agendar', respuesta: '', cita: { fecha: dLleno.fecha, hora: '06:00' } }];
-    r = await turn(clienta, 'a las 6 porfa', sEx);
-    check(/no tengo cupo/.test(r.reply) && /entrenamiento completamente personalizado/.test(r.reply), 'ofrece otros horarios y el entrenamiento personalizado');
-    check(!/\$/.test(r.reply), 'nunca le pone precio al personalizado');
-    owner.length = 0;
-    script = [{ accion: 'pasar_al_dueno', respuesta: 'Le pregunto a Bri 🙏' }];
-    r = await turn(clienta, 'si porfa preguntale', sEx);
-    check(sEx.phase === PHASE.WAITING_HUMAN && owner.some((t) => /ENTRENAMIENTO PERSONALIZADO/.test(t)), 'si le interesa, Bri recibe la solicitud del personalizado');
-
-    console.log('\n5c) Embarazo o lesión: explica la valoración y pasa a Bri');
+    console.log('\n5c) Embarazo o lesión (persona nueva): explica la valoración y pasa a Bri');
     const emb = '573001110011@c.us';
     const sEmb = {};
     owner.length = 0;
@@ -210,8 +232,9 @@ function activeBookings(jid) { return store.getActiveBookingByJid(jid); }
     check(/valoración previa/.test(r.reply) && /Bri/.test(r.reply), 'explica la valoración previa y avisa que Bri le escribe');
     check(sEmb.phase === PHASE.WAITING_HUMAN && owner.some((t) => /SALUD/.test(t)), 'Bri recibe el caso de salud');
 
-    console.log('\n5d) Fin de semana: pasa la solicitud a Bri');
+    console.log('\n5d) Clienta pide fin de semana: pasa la solicitud a Bri');
     const finde = '573001110012@c.us';
+    store.upsertLocalClient(finde, 'Marta', '573001110012', 4);
     const sFin = {};
     owner.length = 0;
     script = [{ accion: 'pasar_al_dueno', motivo: 'agenda', respuesta: 'Los fines de semana no hay agenda, pero le paso tu solicitud a Bri 💛' }];
@@ -232,9 +255,10 @@ function activeBookings(jid) { return store.getActiveBookingByJid(jid); }
     // ---------------------------------------------------------------------------------------------------------------
     console.log('\n7) Nunca sin respuesta');
     const p4 = '573001110004@c.us';
+    store.upsertLocalClient(p4, 'Diana', '573001110004', 4);
     owner.length = 0;
     script = ['throw'];
-    r = await turn(p4, 'hola', {});
+    r = await turn(p4, 'hola, una pregunta', {});
     check(/Bri/.test(r.reply) && owner.some((t) => /IA sin servicio/.test(t)), 'IA caída: respuesta segura y aviso a Bri');
 
     const p5 = '573001110005@c.us';
@@ -244,6 +268,7 @@ function activeBookings(jid) { return store.getActiveBookingByJid(jid); }
     check(s5.phase === PHASE.WAITING_HUMAN && owner.length === 1, '"hablar con una persona": pasa a Bri sin gastar IA');
 
     const p6 = '573001110006@c.us';
+    store.upsertLocalClient(p6, 'Paula', '573001110006', 4);
     const s6 = {};
     owner.length = 0;
     script = [
@@ -254,6 +279,70 @@ function activeBookings(jid) { return store.getActiveBookingByJid(jid); }
     check(owner.some((t) => /No supe responder esto/.test(t) && /Conversación:/.test(t) && /lo aprendo/.test(t)), 'lo que no sabe le llega a Bri con la conversación (y que lo aprende)');
     await turn(p6, 'y duchas?', s6);
     check(s6.phase === PHASE.WAITING_HUMAN, 'a la segunda vez sin poder resolver, pasa a Bri');
+
+    // ---------------------------------------------------------------------------------------------------------------
+    console.log('\n9) Confirmación de la noche anterior (sí / no -> motivo)');
+    const reminders = require('./services/pilatesDayBeforeReminders');
+    const manIso = iso(new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate() + 1, 12));
+    const sesMan = store.findOrCreateSession('lunes', manIso, '06:00', '07:00');
+    const conf = { si: '573001110020@c.us', salud: '573001110021@c.us', personal: '573001110022@c.us' };
+    for (const [k, jid] of Object.entries(conf)) {
+        const nom = { si: 'Rosa', salud: 'Lucía', personal: 'Fabio' }[k];
+        store.upsertLocalClient(jid, nom, jid.split('@')[0], 8);
+        store.saveBooking({ id: `conf_${k}`, jid, name: nom, day: 'lunes', timeLabel: '6:00', status: 'confirmada', sessionId: sesMan.id });
+    }
+    const ctxR = { sessions: {} };
+    for (const jid of Object.values(conf)) ctxR.sessions[jid] = {};
+    const avisos = [];
+    await reminders.checkAndSendDayBeforeReminders(null, ctxR, { minDelayMs: 0, maxDelayMs: 1, say: async (sock, jid, text) => { avisos.push({ jid, text }); } });
+    check(avisos.filter((a) => Object.values(conf).includes(a.jid)).length === 3 && /confirmar tu asistencia de mañana a las \*6:00 a\. m\.\*/.test(avisos[0].text), `aviso de las 7 p. m.: "${avisos[0].text.split('\n')[1]}"`);
+    const ia1 = prompts.length;
+    r = await turn(conf.si, 'Sí', ctxR.sessions[conf.si]);
+    check(/Te espero mañana/.test(r.reply) && store.getBookingById('conf_si').attendance_confirmed === 1, '"sí": queda confirmada');
+
+    r = await turn(conf.salud, 'no', ctxR.sessions[conf.salud]);
+    check(/por qué no puedes asistir/.test(r.reply), '"no": siempre pregunta el motivo');
+    r = await turn(conf.salud, 'me duele mucho la espalda', ctxR.sessions[conf.salud]);
+    check(/qué tan fuerte/i.test(r.reply), 'salud: pregunta qué tan fuerte es');
+    owner.length = 0;
+    r = await turn(conf.salud, 'moderada', ctxR.sessions[conf.salud]);
+    check(ctxR.sessions[conf.salud].phase === PHASE.WAITING_HUMAN && owner.some((t) => /SALUD/.test(t) && /espalda/.test(t) && /moderada/.test(t)), 'y pasa a Bri para adaptar la clase');
+    check(prompts.length === ia1, 'sí / no / dolor propio: sin gastar IA');
+
+    await turn(conf.personal, 'no', ctxR.sessions[conf.personal]);
+    script = [{ accion: 'responder', respuesta: '', motivo_ausencia: 'salud' }]; // la IA se confunde: el enfermo es el hijo
+    r = await turn(conf.personal, 'mi hijo está enfermo y lo tengo que llevar al médico', ctxR.sessions[conf.personal]);
+    const [re1, re2] = C.nextClassDays(manIso);
+    check(/Deseo|Ánimo|resuelva/.test(r.reply) && r.reply.includes(agent.dateLabel(re1)) && r.reply.includes(agent.dateLabel(re2)), `personal: ánimo + día cerrado: "${r.reply.replace(/\n/g, ' / ')}"`);
+    r = await turn(conf.personal, `el ${dowName(re1)}`, ctxR.sessions[conf.personal]);
+    check(/A qué hora/.test(r.reply) && /6:00 a\. m\./.test(r.reply), 'luego la hora con los cupos de ese día');
+    r = await turn(conf.personal, '6', ctxR.sessions[conf.personal]);
+    const fab = store.getActiveBookingByJid(conf.personal);
+    check(fab.length === 1 && fab[0].id !== 'conf_personal' && /Listo/.test(r.reply), 'reprograma: queda solo la clase nueva');
+
+    console.log('\n10) Semana del sábado: "sí" agenda las mismas clases');
+    const camp = require('./services/pilatesCampaign');
+    const semJid = '573001110030@c.us';
+    store.upsertLocalClient(semJid, 'Gloria', semJid.split('@')[0], 8);
+    const sab = new Date(); sab.setDate(sab.getDate() + ((6 - sab.getDay() + 7) % 7));
+    const lunesEsta = new Date(sab.getFullYear(), sab.getMonth(), sab.getDate() - 5, 12);
+    const sesSem = store.findOrCreateSession('lunes', iso(lunesEsta), '07:00', '08:00');
+    store.saveBooking({ id: 'sem_1', jid: semJid, name: 'Gloria', day: 'lunes', timeLabel: '7:00', status: 'confirmada', sessionId: sesSem.id });
+    const plan = camp.nextWeekPlan(semJid, sab);
+    const msgSem = camp.buildWeekMessage('Gloria', plan);
+    check(plan.length === 1 && /mismas clases y horarios/.test(msgSem) && /7:00 a\. m\./.test(msgSem) && /\*sí\* o \*no\*/.test(msgSem), `pregunta cerrada: "${msgSem.replace(/\n/g, ' / ')}"`);
+    const sSem = { briAgent: { semana: { step: 'si_no', clases: plan } } };
+    r = await turn(semJid, 'si', sSem);
+    check(store.getActiveBookingByJid(semJid).some((b) => store.getSessionById(b.session_id).date_iso === plan[0].fecha) && /semana quedó así/.test(r.reply), 'agenda la clase de la semana siguiente');
+
+    console.log('\n11) Informe corto de la noche para Bri');
+    const informe = require('./services/pilatesNightlyReport').buildReport(new Date());
+    check(/cortesía/.test(informe) && /Laura/.test(informe), 'cortesías del día');
+    check(/Fabio reprogramó \(mi hijo está enfermo/.test(informe), 'quién reprogramó y por qué');
+    check(/🩺 Lucía: me duele mucho la espalda \(moderada\)/.test(informe), 'el caso de salud');
+    check(/Mañana/.test(informe) && /Rosa ✅/.test(informe), 'quién viene mañana y quién confirmó');
+    check(informe.split('\n').length <= 10, `conciso (${informe.split('\n').length} líneas)`);
+    console.log(informe.split('\n').map((l) => `     ${l}`).join('\n'));
 
     // ---------------------------------------------------------------------------------------------------------------
     console.log('\n8) Se enciende solo donde toca');

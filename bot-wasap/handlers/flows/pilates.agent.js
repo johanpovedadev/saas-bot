@@ -35,6 +35,7 @@ const businessCard = require('../../v2/businessCard');
 const escalationPolicy = require('../../services/escalationPolicy');
 const conversationStyle = require('../../services/conversationStyle');
 const G = require('../agent/grounding');
+const C = require('./pilates.closedFlows');
 
 const MODEL = process.env.PILATES_AGENT_MODEL || process.env.CART_AGENT_MODEL || 'models/gemini-3.1-flash-lite';
 const TIMEOUT_MS = Number(process.env.PILATES_AGENT_TIMEOUT_MS || 12000);
@@ -217,11 +218,15 @@ function buildPrompt(card) {
         '9. Si preguntan algo que NO está en la ficha: accion "no_sabe", con una respuesta tipo "Déjame confirmarlo con Bri y ya te cuento 🙏". Si no entiendes: accion "no_entendi" y pregunta más fácil.',
         '10. Si piden hablar con Bri o se nota molesta: accion "pasar_al_dueno" con motivo "pedido".',
         '11. Tú no escribes la confirmación de una cita: el sistema la escribe cuando de verdad queda guardada. En "respuesta" pon solo una frase corta de acompañamiento.',
+        '7h. PERSONA NUEVA (Bri, 3 dic 2026): por WhatsApp NUNCA se explica cómo funciona el servicio ni se dan detalles. Solo se agenda su cortesía con preguntas cerradas; si pide información: "Te agendo la cortesía y en la cortesía te cuento todo".',
+        '7i. Varias fechas en un mismo mensaje (clienta): pon todas en "citas" (lista de {"fecha","hora"}) con accion "agendar".',
+        '7j. Clienta que pide una hora que no está en CUPOS LIBRES: accion "agendar" con esa cita igual; el sistema le responde y la conecta con Bri.',
         '12. CORTO: máximo 2 o 3 líneas cortas, como un WhatsApp entre personas (nada de párrafos ni bienvenidas largas). *Negritas* solo para día y hora, máximo 1 emoji. No repitas tu mensaje anterior. Sigue el ESTILO DE LA CLIENTA.',
         '',
         'RESPONDE SOLO con este JSON:',
         '{"accion": "responder|agendar|reagendar|cancelar|ver_clases|no_sabe|no_entendi|pasar_al_dueno", "respuesta": "texto para la persona",',
-        ' "nombre": "solo si la persona dijo su nombre", "cita": {"fecha": "YYYY-MM-DD", "hora": "HH:MM"}, "reserva_id": "", "motivo": "venta|salud|agenda|pedido (solo con pasar_al_dueno)", "pregunta_sin_respuesta": ""}'
+        ' "nombre": "solo si la persona dijo su nombre", "cita": {"fecha": "YYYY-MM-DD", "hora": "HH:MM"}, "citas": [], "reserva_id": "", "motivo": "venta|salud|agenda|pedido (solo con pasar_al_dueno)", "pregunta_sin_respuesta": "",',
+        ' "si_no": "si|no (solo en conversación guiada)", "jornada": "manana|tarde", "motivo_ausencia": "salud|personal"}'
     ].join('\n');
 }
 
@@ -262,18 +267,26 @@ function validate(out, { sources, lastBot }) {
     if (!out) return { ok: false, reason: 'no vino en JSON' };
     const accion = ACTIONS.has(out.accion) ? out.accion : 'responder';
     const respuesta = String(out.respuesta || '').trim();
-    const needsText = !['agendar', 'reagendar', 'cancelar', 'ver_clases'].includes(accion);
+    const guided = ['si', 'no'].includes(out.si_no) || ['manana', 'tarde'].includes(out.jornada) || ['salud', 'personal'].includes(out.motivo_ausencia)
+        || !!(out.cita && out.cita.fecha) || !!cleanName(out.nombre);
+    const needsText = !['agendar', 'reagendar', 'cancelar', 'ver_clases'].includes(accion) && !guided;
     if (needsText && !respuesta) return { ok: false, reason: 'respuesta vacía' };
     if (respuesta.length > MAX_CHARS) return { ok: false, reason: 'muy larga' };
     if (/como te dec[ií]a|ya te dije|te lo repito|como ya te/i.test(respuesta)) return { ok: false, reason: 'tono de regaño' };
     const g = G.groundAnswerClaims(respuesta, sources);
     if (g.dropped.length) return { ok: false, reason: `cifras que no están en la ficha ni en la agenda: ${g.dropped.join(' | ').slice(0, 120)}` };
     if (needsText && lastBot && respuesta === String(lastBot).trim()) return { ok: false, reason: 'repite el mensaje anterior' };
-    const cita = out.cita && typeof out.cita === 'object' ? { fecha: String(out.cita.fecha || '').trim(), hora: normHour(out.cita.hora) } : null;
+    const toCita = (c) => (c && typeof c === 'object' ? { fecha: String(c.fecha || '').trim(), hora: normHour(c.hora) } : null);
+    const cita = toCita(out.cita);
+    const citas = (Array.isArray(out.citas) ? out.citas : []).map(toCita).filter((c) => c && c.fecha && c.hora).slice(0, 6);
     return {
         ok: true, accion, respuesta,
         nombre: cleanName(out.nombre),
-        cita: cita && cita.fecha && cita.hora ? cita : null,
+        cita: cita && cita.fecha && (cita.hora || out.si_no || out.jornada) ? cita : null,
+        citas,
+        siNo: ['si', 'no'].includes(out.si_no) ? out.si_no : '',
+        jornada: ['manana', 'tarde'].includes(out.jornada) ? out.jornada : '',
+        motivoAusencia: ['salud', 'personal'].includes(out.motivo_ausencia) ? out.motivo_ausencia : '',
         reservaId: String(out.reserva_id || '').trim(),
         motivo: ['venta', 'salud', 'agenda', 'pedido'].includes(String(out.motivo || '').trim()) ? String(out.motivo).trim() : '',
         pregunta: out.pregunta_sin_respuesta
@@ -358,6 +371,11 @@ async function toolAgendar(T, v) {
         return '¡Con gusto te aparto el cupo! 🙌 ¿Me regalas tu *nombre* para dejarlo a tu nombre?';
     }
     const found = findSlot(av, v.cita);
+    if (!found && profile.tipo === 'clienta') {
+        // Bri, 3 dic 2026: hora fuera del horario o sin cupo -> su frase y pasa a ella (las personalizadas las maneja Bri).
+        await pasarABri(T, `Pide clase el ${dateLabel(v.cita.fecha)} a las ${timeLabel(v.cita.hora)}, que no está disponible en la agenda.`, null, C.OUT_OF_SCHEDULE);
+        return null;
+    }
     if (!found) {
         const sug = slotsSuggestion(av);
         // Servicio exclusivo (Bri, 1 dic 2026): si quiere sí o sí una hora del horario del estudio que está llena, Bri
@@ -389,11 +407,37 @@ async function toolAgendar(T, v) {
     state.nombre = nombre;
     state.pending = null;
     T.booked = { fecha: v.cita.fecha, hora: v.cita.hora, cortesia };
+    try { d.store.recordEvent(cortesia ? 'cortesia' : 'agendo', { jid, name: nombre, detail: `${dateLabel(v.cita.fecha)} ${timeLabel(v.cita.hora)}` }); } catch (_) { /* best-effort */ }
     if (cortesia) {
         try { await d.notifyOwner(T.sock, T.ctx, `🎁 *Nueva clase de cortesía*: ${nombre}, ${dateLabel(v.cita.fecha)} ${timeLabel(v.cita.hora)}\n👉 ${wa(jid)}`); } catch (_) { /* best-effort */ }
     }
     const formulario = T.card && T.card.enlaces ? T.card.enlaces.formulario_inscripcion : '';
     return confirmText({ nombre, fecha: v.cita.fecha, hora: v.cita.hora, cortesia, credit: profile.credit, formulario });
+}
+
+/** Varias fechas en un mensaje (Bri, 3 dic 2026): se agendan todas las válidas; lo que no hay, pasa a Bri. */
+async function toolAgendarVarias(T, v) {
+    const { d, jid, profile } = T;
+    const nombre = v.nombre || profile.nombre;
+    const ok = [];
+    const fuera = [];
+    let remaining = profile.credit && profile.credit.allotment ? profile.credit.remaining : Infinity;
+    for (const cita of v.citas) {
+        const found = findSlot(T.av, cita);
+        const cuando = `${dateLabel(cita.fecha)} ${timeLabel(cita.hora)}`;
+        if (profile.proximas.some((x) => x.fecha === cita.fecha)) continue; // ya tiene clase ese día
+        if (!found || remaining <= 0) { fuera.push(cuando); continue; }
+        const res = await d.commitBooking(jid, nombre, String(jid).split('@')[0], dayKeyOf(cita.fecha), cita.fecha, found.slot, false);
+        if (res && res.ok) { ok.push(cuando); remaining--; T.av = availability(d); } else fuera.push(cuando);
+    }
+    if (ok.length) { try { d.store.recordEvent('agendo', { jid, name: nombre, detail: ok.join(' · ') }); } catch (_) { /* best-effort */ } T.booked = { varias: ok }; }
+    const lista = ok.length ? `¡Listo! ✅ Te agendé:\n${ok.map((x) => `• *${x}*`).join('\n')}` : '';
+    if (fuera.length) {
+        await pasarABri(T, `Pidió varias clases. Agendadas: ${ok.join(', ') || 'ninguna'}. Sin cupo o fuera de su paquete: ${fuera.join(', ')}.`, null,
+            `${lista ? `${lista}\n` : ''}Para *${fuera.join('*, *')}*: ${C.OUT_OF_SCHEDULE.charAt(0).toLowerCase()}${C.OUT_OF_SCHEDULE.slice(1)}`);
+        return null;
+    }
+    return lista || 'Ya tienes clase esos días 😊';
 }
 
 function pickBooking(profile, reservaId) {
@@ -414,6 +458,7 @@ async function toolCancelar(T, v) {
     d.store.cancelBooking(b.id);
     await d.releaseBooking(b.booking);
     state.lastCancelled = b.etiqueta;
+    try { d.store.recordEvent('cancelo', { jid: T.jid, name: profile.nombre, detail: b.etiqueta }); } catch (_) { /* best-effort */ }
     return `Listo, cancelé tu clase del *${b.etiqueta}* ✅ La puedes reprogramar en cualquier horario disponible; ¿te aparto otro día?`;
 }
 
@@ -430,8 +475,8 @@ async function toolReagendar(T, v) {
     }
     const found = findSlot(T.av, v.cita);
     if (!found) {
-        const sug = slotsSuggestion(T.av);
-        return `Ese horario no está disponible 😔${sug ? ` Estos sí:\n${sug}\n¿Cuál te sirve?` : ''}`;
+        await pasarABri(T, `Quiere mover su clase de ${b.etiqueta} al ${dateLabel(v.cita.fecha)} ${timeLabel(v.cita.hora)}, que no está disponible.`, null, C.OUT_OF_SCHEDULE);
+        return null;
     }
     const nombre = profile.nombre || b.booking.name || '';
     const res = await d.commitBooking(T.jid, nombre, String(T.jid).split('@')[0], dayKeyOf(v.cita.fecha), v.cita.fecha, found.slot, !!b.cortesia);
@@ -439,6 +484,7 @@ async function toolReagendar(T, v) {
     d.store.cancelBooking(b.id);
     await d.releaseBooking(b.booking);
     T.booked = { fecha: v.cita.fecha, hora: v.cita.hora, cortesia: !!b.cortesia };
+    try { d.store.recordEvent('reprogramo', { jid: T.jid, name: nombre, detail: `(${T.text.slice(0, 60)}) ${b.etiqueta} → ${dateLabel(v.cita.fecha)} ${timeLabel(v.cita.hora)}` }); } catch (_) { /* best-effort */ }
     return `¡Hecho! 🙌 Moví tu clase del *${b.etiqueta}* al *${dateLabel(v.cita.fecha)}* a las *${timeLabel(v.cita.hora)}*. La tarde anterior te la recuerdo 😉`;
 }
 
@@ -471,7 +517,7 @@ async function processMessage(sock, jid, text, userSession, ctx) {
     const past = history.filter((m) => !m.fromMe).slice(-6).map((m) => m.text).reverse();
     const profile = await profileOf(d, jid, userSession);
     const av = availability(d);
-    const T = { sock, jid, userSession, ctx, card, d, state, profile, av, customerTexts: [text, ...past], booked: null };
+    const T = { sock, jid, userSession, ctx, card, d, state, profile, av, text, customerTexts: [text, ...past], booked: null };
     const lastBot = (history.filter((m) => m.fromMe).slice(-1)[0] || {}).text || '';
     const style = conversationStyle.detectStyle(T.customerTexts);
     const record = (outcome) => { try { d.memory.recordTurn(process.env.BUSINESS_KEY, jid, { style, outcome }); } catch (_) { /* best-effort */ } };
@@ -485,6 +531,16 @@ async function processMessage(sock, jid, text, userSession, ctx) {
     const esc = escalationPolicy.shouldEscalate(T.customerTexts);
     if (esc.ok) { await pasarABri(T, 'lo pidió o se nota molesta', esc.reason); record('escalado'); return true; }
 
+    // 1b. Preguntas cerradas de Bri (cortesía, confirmación de la noche anterior, semana): lo obvio sin IA.
+    T.h = { send, pasarABri, confirmText, dateLabel, timeLabel, isoDate, dayKeyOf };
+    const closed = await C.handle(T, text);
+    if (closed && closed.done) {
+        if (userSession.phase !== PHASE.WAITING_HUMAN) userSession.phase = PHASE.PILC_MENU;
+        record(T.booked ? 'agendo' : 'conversando');
+        return true;
+    }
+    const guide = closed && closed.hint ? closed.hint : '';
+
     // 2. La IA lee la ficha, la agenda y a la persona, y decide.
     let memoryLine = '';
     try { memoryLine = d.memory.describeCustomer(process.env.BUSINESS_KEY, jid); } catch (_) { memoryLine = ''; }
@@ -494,7 +550,7 @@ async function processMessage(sock, jid, text, userSession, ctx) {
     try { learned = require('../../services/unansweredQuestionsStore').learnedAnswers(process.env.BUSINESS_KEY, 15); } catch (_) { learned = []; }
     const learnedText = learned.map((l) => `- "${l.pregunta}" -> ${l.respuesta}`).join('\n');
     let content = buildUserContent({ card, profile, av, history, text, style, memoryLine, pending: state.pending, today,
-        extra: learnedText ? `LO QUE BRI YA RESPONDIÓ (úsalo igual si preguntan lo mismo):\n${learnedText}` : '' });
+        extra: [learnedText ? `LO QUE BRI YA RESPONDIÓ (úsalo igual si preguntan lo mismo):\n${learnedText}` : '', guide].filter(Boolean).join('\n\n') });
     const sources = [businessCard.describe(card), describeProfile(profile), describeAvailability(av), text, learnedText,
         av.map((x) => x.horarios.map((h) => timeLabel(h.start)).join(' ')).join(' ')].join('\n');
     let v = null;
@@ -504,6 +560,7 @@ async function processMessage(sock, jid, text, userSession, ctx) {
             raw = await d.model(system, content);
         } catch (e) {
             logger.warn(`[pilates-agente] la IA no respondió: ${e.message}`);
+            if (guide && await C.onAiDown(T, text)) { record('conversando'); return true; }
             await d.notifyOwner(sock, ctx, `⚠️ La asistente no pudo responder (IA sin servicio). Atiende a esta persona: ${wa(jid)}\nDijo: "${text.slice(0, 200)}"`).catch(() => {});
             await send('Ya le paso tu mensaje a *Bri*, en un momento te responde 🙏', 'ia_caida');
             try { d.audit({ jid, phase: userSession.phase, customerText: text, replies: [], path: 'fallback-legacy' }); } catch (_) { /* best-effort */ }
@@ -516,6 +573,12 @@ async function processMessage(sock, jid, text, userSession, ctx) {
     }
     if (!v.ok) v = { ok: true, accion: 'no_entendi', respuesta: 'Perdón, no te entendí bien 🙏 ¿Me lo cuentas de otra forma? Por ejemplo: qué día quieres venir o qué quieres saber.' };
 
+    if (guide && await C.afterAi(T, v, text)) {
+        if (userSession.phase !== PHASE.WAITING_HUMAN) userSession.phase = PHASE.PILC_MENU;
+        record(T.booked ? 'agendo' : 'conversando');
+        return true;
+    }
+    if (v.cita && !v.cita.hora) v.cita = null;
     if (v.nombre) state.nombre = v.nombre;
     // Dijo su nombre y había una cita esperando ese dato: se agenda, aunque la IA no lo haya pedido.
     if (v.nombre && state.pending && v.accion === 'responder') { v.accion = 'agendar'; v.cita = state.pending; }
@@ -528,7 +591,8 @@ async function processMessage(sock, jid, text, userSession, ctx) {
     if (['agendar', 'reagendar', 'cancelar', 'ver_clases'].includes(v.accion)) {
         state.missStreak = 0;
         let msg;
-        if (v.accion === 'agendar') msg = v.cita ? await toolAgendar(T, v) : `¿Qué día te queda mejor? 😊 Estos son los cupos:\n${slotsSuggestion(av) || '(déjame revisar con Bri)'}`;
+        if (v.accion === 'agendar' && (v.citas || []).length > 1) msg = await toolAgendarVarias(T, v);
+        else if (v.accion === 'agendar') msg = v.cita || (v.citas || [])[0] ? await toolAgendar(T, { ...v, cita: v.cita || v.citas[0] }) : `¿Qué día te queda mejor? 😊 Estos son los cupos:\n${slotsSuggestion(av) || '(déjame revisar con Bri)'}`;
         else if (v.accion === 'reagendar') msg = await toolReagendar(T, v);
         else if (v.accion === 'cancelar') msg = await toolCancelar(T, v);
         else msg = toolVerClases(T);
