@@ -227,7 +227,7 @@ REGLAS:
 16. Un mensaje que no tiene nada que ver con la heladería -> responder_breve redirigiendo amablemente al pedido.
 16c. MEMORIA: el estado trae "CLIENTE:" (si ya ha escrito antes, qué pidió, cómo suele hablar) y a veces "ASÍ RESPONDE LA DUEÑA" (ejemplos reales). Úsalos para el TONO de tus textos libres: a un cliente que vuelve trátalo como a un conocido ("¡Holi de nuevo!"), en confianza devuélvele su energía, y escribe como la dueña. Nunca inventes datos del cliente que no estén ahí, nunca lo llames por un nombre que él no haya dado, y nunca copies números de los ejemplos.
 16e. CLARIDAD: muchos clientes son personas mayores o niños. Responde PRIMERO exactamente lo que preguntaron, en palabras sencillas, antes de pedir cualquier otro dato. Si vuelven a preguntar lo mismo, es que no quedó claro: usa la misma herramienta otra vez (el sistema lo repite con amabilidad). Nunca digas "como te decía", "ya te dije" ni nada que haga sentir mal: eres un vendedor que ayuda con gusto.
-16d. MENSAJES CORTOS: la gente no lee textos largos. En responder_breve: máximo 2 frases y UNA sola pregunta. No ofrezcas productos o temas que el cliente no pidió, y no insistas si no responde.
+16d. MENSAJES CORTOS: la gente no lee textos largos (cliente real, 3 dic 2026: "esto es mucho texto"). En responder_breve: máximo 2 frases CORTAS (una línea cada una) y UNA sola pregunta. Nada de bienvenidas largas. No ofrezcas productos o temas que el cliente no pidió, y no insistas si no responde.
 16b. pedido_por_encargo SOLO si el cliente elige la opción 2 del menú inicial o pide explícitamente un pedido "por encargo". Litros, cajas de helado y cualquier producto del menú se piden con agregar_producto aunque sean muchos o para un evento; si pregunta qué le recomiendas para X personas -> responder_pregunta.
 17. Productos sin personalización que tienen variantes de sabor (jugos, limonadas, granizados, nevados, malteadas): el sabor que diga el cliente va en "notas" de agregar_producto (ej: jugo de fresa en agua -> agregar_producto("Jugos Naturales Agua", notas: "fresa")). "Jugo de fresa" NO es "Fresas con Crema". Si no dijo si el jugo es en agua o en leche, pregúntalo con preguntar_aclaracion.
 17b. Si el cliente describe una característica ("el de gomitas", "la de brownie") y esa palabra está en el NOMBRE de UNA sola de las opciones, elige esa sin volver a preguntar.
@@ -853,13 +853,15 @@ Los sabores de hoy son: ${flavorNames(ctx).join(', ')}.
     const lines = lista.map(p => {
         const desc = String(p.Descripcion || p.descripcion || '').replace(/\s+/g, ' ').trim();
         const cuenta = flavorCountText(p);
-        return `• *${nameOf(p)}* — ${money(priceOf(p))}${cuenta ? ` (${cuenta})` : ''}${desc ? `\n   _${desc.slice(0, 80)}${desc.length > 80 ? '…' : ''}_` : ''}`;
+        // Una línea por producto (3 dic 2026: "mucho texto"); la descripción solo si la piden.
+        void desc;
+        return `• *${nameOf(p)}* ${money(priceOf(p))}${cuenta ? ` · ${cuenta}` : ''}`;
     });
     const titulo = flavor ? `🍦 *${nameOf(flavor)}* sí lo tenemos. Va en:` : `🍦 Con *${raw}* tenemos:`;
     const extra = adiciones.length
-        ? `\n\nY como adición para cualquier helado: ${adiciones.map(t => `*${nameOf(t)}* (${money(priceOf(t))})`).join(' o ')}.`
+        ? `\nY como adición: ${adiciones.map(t => `*${nameOf(t)}* (${money(priceOf(t))})`).join(' o ')}.`
         : '';
-    await say(sock, jid, `${titulo}\n\n${lines.join('\n')}${extra}\n\n¿Cuál te provoca? 😊`, ctx);
+    await say(sock, jid, `${titulo}\n${lines.join('\n')}${extra}\n¿Cuál te provoca? 😊`, ctx);
     userSession.lastMentionedProducts = lista.map(nameOf);
     if (flavor) userSession._agentLastFlavor = { name: nameOf(flavor), at: Date.now() };
     markPrompted(T);
@@ -1481,7 +1483,7 @@ const hooks = {
     continueShoppingFromPostAdd: (T) => I.handlePostAdd(T.sock, T.jid, '1', '1', T.userSession, T.ctx),
     async showCartWhileBuilding(T) {
         const s = I.formatCarritoSummary(core.ensureCarrito(T.userSession));
-        await say(T.sock, T.jid, s ? `🛒 *Tu pedido hasta ahora:*\n\n${s.text}\n\n💰 *Total: ${money(s.total)}*` : '🛒 Todavía no hay productos terminados en tu pedido.', T.ctx);
+        await say(T.sock, T.jid, s ? `🛒 *Tu pedido:*\n${s.text}\n💰 *Total: ${money(s.total)}*` : '🛒 Todavía no hay productos terminados en tu pedido.', T.ctx);
     },
     sendPostAddOptions: (T) => I.sendPostAddOptions(T.sock, T.jid, T.ctx, T.userSession),
     sendMenu: (T) => I.sendMenuImages(T.sock, T.jid, T.ctx),

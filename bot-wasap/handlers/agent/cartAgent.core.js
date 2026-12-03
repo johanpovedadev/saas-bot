@@ -1046,9 +1046,11 @@ const CORE_EXECUTORS = {
         // UNA sola pregunta por mensaje (lo que le gustó a la dueña de Mundo Helados: el bot le seguía el hilo con una
         // pregunta corta, no con varias). Se queda la primera.
         let asked = false;
-        const texto = G.sanitizeFreeText(args.texto, 300)
+        // Corto (3 dic 2026, cliente real de Mundo Helados: "esto es mucho texto"): máximo 2 frases.
+        const texto = G.sanitizeFreeText(args.texto, 220)
             .split(/(?<=[.!?])\s+/).filter(s => !claimsAction.test(s))
             .filter(s => { if (!/\?\s*\S{0,3}$/.test(s)) return true; if (asked) return false; asked = true; return true; })
+            .slice(0, 2)
             .join(' ').trim();
         if (!texto) return;
         await say(T.sock, T.jid, texto, T.ctx);

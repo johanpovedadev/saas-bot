@@ -195,17 +195,7 @@ async function handleEnterAddress(sock, jid, address, userSession, ctx, isInitia
         userSession.order.deliveryCost = userSession.order.deliveryCost || 0;
         const orderTotal = summary.total + (userSession.order.deliveryCost || 0);
 
-        const summaryText = `📝 *Resumen final del pedido*\n\n` +
-            `*Productos:*\n${summary.text}\n\n` +
-            `Subtotal: ${money(summary.total)}\n` +
-            `Domicilio: ${money(userSession.order.deliveryCost)}\n` +
-            `*Total a pagar: ${money(orderTotal)}*\n\n` +
-            `*Datos de entrega:*\n` +
-            `👤 Nombre: ${userSession.order.name}\n` +
-            `🏠 Dirección: ${userSession.order.address}\n` +
-            `📞 Teléfono: ${userSession.order.telefono}\n` +
-            `💳 Pago: ${userSession.order.paymentMethod}\n\n` +
-            `¿Está todo correcto?\nEscribe *confirmar* para finalizar o *editar* para cambiar algún dato.`;
+        const summaryText = compactSummary(summary, orderTotal, money(userSession.order.deliveryCost), userSession.order, true);
 
         await say(sock, jid, summaryText, ctx);
         logger.info(`[${jid}] -> Fase cambiada a ${userSession.phase}. Mostrando resumen (entrada única).`);
@@ -289,19 +279,21 @@ async function handleEnterPaymentMethod(sock, jid, input, userSession, ctx) {
     userSession.order.deliveryCost = 0;
     const orderTotal = summary.total + (userSession.order.deliveryCost || 0);
 
-    const summaryText = `📝 *Resumen final del pedido*\n\n` +
-        `*Productos:*\n${summary.text}\n\n` +
-        `Subtotal: ${money(summary.total)}\n` +
-        `Domicilio: ${money(userSession.order.deliveryCost)}\n` +
-        `*Total a pagar: ${money(orderTotal)}*\n\n` +
-        `*Datos de entrega:*\n` +
-        `👤 Nombre: ${userSession.order.name}\n` +
-        `🏠 Dirección: ${userSession.order.address}\n` +
-        `💳 Pago: ${userSession.order.paymentMethod}\n\n` +
-        `¿Está todo correcto?\nEscribe *confirmar* para finalizar o *editar* para cambiar algún dato.`;
+    const summaryText = compactSummary(summary, orderTotal, money(userSession.order.deliveryCost), userSession.order, false);
 
     await say(sock, jid, summaryText, ctx);
     logger.info(`[${jid}] -> Fase cambiada a ${userSession.phase}. Mostrando resumen.`);
+}
+
+/**
+ * Resumen final CORTO (3 dic 2026, cliente real: "esto es mucho texto"): productos sin renglones vacíos, total en una
+ * línea y los datos de entrega juntos. Las respuestas que acepta no cambian (confirmar / editar).
+ */
+function compactSummary(summary, orderTotal, deliveryText, order, withPhone) {
+    const datos = [`👤 ${order.name}`, `🏠 ${order.address}`, withPhone && order.telefono ? `📞 ${order.telefono}` : '', `💳 ${order.paymentMethod}`].filter(Boolean);
+    return `📝 *Resumen de tu pedido*\n${String(summary.text || '').replace(/\n{2,}/g, '\n')}\n` +
+        `🛵 Domicilio: ${deliveryText}\n💰 *Total: ${money(orderTotal)}*\n\n` +
+        `${datos.join('\n')}\n\n¿Está todo correcto?\nEscribe *confirmar* para finalizar o *editar* para cambiar algún dato.`;
 }
 
 async function handleFinalizeOrder(sock, jid, input, userSession, ctx) {

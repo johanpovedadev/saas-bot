@@ -248,14 +248,18 @@ function formatCarritoSummary(carrito) {
         const cant = Number(item.cantidad || 1) || 1;
         const itemTotal = precioNum * cant;
         total += itemTotal;
-        let text = `*${cant}x* ${item.nombre} - *${money(itemTotal)}*`;
+        // Compacto (3 dic 2026, cliente real: "esto es mucho texto"): el producto en una línea y sus detalles en otra,
+        // sin renglones vacíos entre productos.
+        let text = `*${cant}x* ${item.nombre} — *${money(itemTotal)}*`;
         const saboresArr = Array.isArray(item.sabores) ? item.sabores.map(s => (s && (s.NombreProducto || s.nombre)) || s) : [];
-        if (saboresArr.length) text += `\n  sabores: _${saboresArr.join(', ')}_`;
-        if (Array.isArray(item.toppings) && item.toppings.length) text += `\n  toppings: _${formatToppingsList(item.toppings)}_`;
-        if (item.observaciones) text += `\n  Obs: _${item.observaciones}_`;
+        const det = [];
+        if (saboresArr.length) det.push(saboresArr.join(', '));
+        if (Array.isArray(item.toppings) && item.toppings.length) det.push(`+ ${formatToppingsList(item.toppings)}`);
+        if (item.observaciones) det.push(item.observaciones);
+        if (det.length) text += `\n   _${det.join(' ')}_`;
         return text;
     });
-    return { text: lines.join('\n\n'), total };
+    return { text: lines.join('\n'), total };
 }
 
 /**
@@ -269,15 +273,14 @@ function sendPostAddOptions(sock, jid, ctx, userSession) {
     const carrito = userSession ? ensureCarrito(userSession) : null;
     const summary = formatCarritoSummary(carrito);
     const cartBlock = summary
-        ? `🛒 *Tu pedido hasta ahora:*\n\n${summary.text}\n\n💰 *Total: ${money(summary.total)}*\n\n`
+        ? `🛒 *Tu pedido:*\n${summary.text}\n💰 *Total: ${money(summary.total)}*\n\n`
         : '';
     return say(sock, jid,
         `${cartBlock}¿Qué deseas hacer ahora?\n\n` +
         `*1)* 🍦 Seguir comprando\n` +
         `*2)* 💳 Ir a pagar (confirmar o editar el pedido)\n` +
         `*3)* 📋 Ver menú principal\n\n` +
-        `Escribe el número de la opción.\n\n` +
-        `_Tip: cuando vayas a pagar, si quieres puedes enviar de una vez dirección, nombre, teléfono y método de pago juntos en un solo mensaje separados por comas (ej: Cra 23 #10-05, Juan Pérez, 3139848800, efectivo)._`, ctx);
+        `Escribe el número de la opción.`, ctx);
 }
 
 function formatList(items, prefix, dbFields) {
@@ -2969,13 +2972,15 @@ function buildLocalSummary(order) {
         const precio = Number(i.precio || 0) || 0;
         const cantidad = Number(i.cantidad) || 1;
         total += precio * cantidad;
-        let t = `*${cantidad}x* ${i.nombre || 'Producto'} - *${money(precio * cantidad)}*`;
-        if (i.sabores && i.sabores.length) t += `\n  sabores: _${i.sabores.map(s => (s && (s.NombreProducto || s.nombre)) ? (s.NombreProducto || s.nombre) : s).join(', ')}_`;
-        if (i.toppings && i.toppings.length) t += `\n  toppings: _${formatToppingsList(i.toppings)}_`;
-        if (i.observaciones) t += `\n  Observaciones: _${i.observaciones}_`;
+        let t = `*${cantidad}x* ${i.nombre || 'Producto'} — *${money(precio * cantidad)}*`;
+        const det = [];
+        if (i.sabores && i.sabores.length) det.push(i.sabores.map(s => (s && (s.NombreProducto || s.nombre)) ? (s.NombreProducto || s.nombre) : s).join(', '));
+        if (i.toppings && i.toppings.length) det.push(`+ ${formatToppingsList(i.toppings)}`);
+        if (i.observaciones) det.push(i.observaciones);
+        if (det.length) t += `\n   _${det.join(' ')}_`;
         return t;
     });
-    return { text: lines.join('\n\n'), total };
+    return { text: lines.join('\n'), total };
 }
 
 async function sendLocalFinalSummary(sock, jid, userSession, ctx) {
@@ -2986,16 +2991,11 @@ async function sendLocalFinalSummary(sock, jid, userSession, ctx) {
         : (userSession.order.deliveryCost && userSession.order.deliveryCost > 0)
             ? money(userSession.order.deliveryCost)
             : 'Por confirmar';
-    const summaryText = `📝 *Resumen final del pedido*\n\n` +
-        `*Productos:*\n${summary.text}\n\n` +
-        `Subtotal: ${money(summary.total)}\n` +
-        `Domicilio: ${deliveryText}\n` +
-        `*Total a pagar: ${money(orderTotal)}*\n\n` +
-        `*Datos de entrega:*\n` +
-        `👤 Nombre: ${userSession.order.name}\n` +
-        `🏠 Dirección: ${userSession.order.address}\n` +
-        `📞 Teléfono: ${userSession.order.telefono}\n` +
-        `💳 Pago: ${userSession.order.paymentMethod}\n\n` +
+    // Corto (3 dic 2026): productos juntos, total en una línea y los datos de entrega sin rótulos.
+    const o = userSession.order;
+    const summaryText = `📝 *Resumen de tu pedido*\n${summary.text}\n` +
+        `🛵 Domicilio: ${deliveryText}\n💰 *Total: ${money(orderTotal)}*\n\n` +
+        `👤 ${o.name}\n🏠 ${o.address}\n${o.telefono ? `📞 ${o.telefono}\n` : ''}💳 ${o.paymentMethod}\n\n` +
         `¿Está todo correcto?\nEscribe *1* para confirmar o *2* para editar.`;
     await say(sock, jid, summaryText, ctx);
     userSession.phase = PHASE.FINALIZE_ORDER;
