@@ -98,6 +98,15 @@ function getDb() {
         if (!sessionCols.includes('day_before_reminded')) {
             db.exec(`ALTER TABLE pilates_sessions ADD COLUMN day_before_reminded INTEGER NOT NULL DEFAULT 0`);
         }
+        // Migracion aditiva (3 dic 2026, Bri): la clienta confirma "sí" la noche anterior -> queda marcada.
+        const bookingCols2 = db.prepare(`PRAGMA table_info(pilates_bookings)`).all().map(c => c.name);
+        if (!bookingCols2.includes('attendance_confirmed')) {
+            db.exec(`ALTER TABLE pilates_bookings ADD COLUMN attendance_confirmed INTEGER NOT NULL DEFAULT 0`);
+        }
+        // Registro de lo que pasa en el día (cortesías, reprogramaciones con su motivo, confirmaciones) para el
+        // informe corto de la noche a Bri.
+        db.exec(`CREATE TABLE IF NOT EXISTS pilates_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, type TEXT NOT NULL, jid TEXT, name TEXT, detail TEXT)`);
         // Horario editable desde el panel (Fase 4): antes vivia quemado en
         // codigo (AVAILABLE_DAYS/SLOTS en pilates_clientas.flow.js). Si la
         // tabla esta vacia (primera vez), se siembra con esos MISMOS valores
@@ -654,7 +663,62 @@ function getLocalClients() {
     }
 }
 
+/** Marca que la clienta confirmó que asiste (respondió "sí" al aviso de la noche anterior). */
+function confirmAttendance(bookingId) {
+    const database = getDb();
+    if (!database) return false;
+    try { return database.prepare(`UPDATE pilates_bookings SET attendance_confirmed = 1 WHERE id = ?`).run(bookingId).changes > 0; } catch (err) { logger.error(`pilatesStore: confirmAttendance error: ${err.message}`); return false; }
+}
+
+/** Reservas activas de un día (con la hora de la clase), para el informe y el aviso de la noche anterior. */
+function getBookingsForDate(dateIso) {
+    const database = getDb();
+    if (!database) return [];
+    try {
+        return database.prepare(`SELECT b.*, s.start_time, s.date_iso FROM pilates_bookings b JOIN pilates_sessions s ON s.id = b.session_id
+            WHERE s.date_iso = ? AND b.status IN ('pendiente','confirmada') ORDER BY s.start_time, b.name`).all(dateIso);
+    } catch (err) { logger.error(`pilatesStore: getBookingsForDate error: ${err.message}`); return []; }
+}
+
+/** Reservas activas de una persona entre dos fechas (YYYY-MM-DD, inclusive), con fecha y hora. */
+function getBookingsForJidBetween(jid, fromIso, toIso) {
+    const database = getDb();
+    if (!database) return [];
+    try {
+        return database.prepare(`SELECT b.*, s.start_time, s.date_iso FROM pilates_bookings b JOIN pilates_sessions s ON s.id = b.session_id
+            WHERE b.jid = ? AND s.date_iso BETWEEN ? AND ? AND b.status IN ('pendiente','confirmada') ORDER BY s.date_iso, s.start_time`).all(jid, fromIso, toIso);
+    } catch (err) { logger.error(`pilatesStore: getBookingsForJidBetween error: ${err.message}`); return []; }
+}
+
+function recordEvent(type, { jid = null, name = null, detail = null } = {}, at = Date.now()) {
+    const database = getDb();
+    if (!database) return false;
+    try { database.prepare(`INSERT INTO pilates_events (at, type, jid, name, detail) VALUES (?, ?, ?, ?, ?)`).run(at, type, jid, name, detail ? String(detail).slice(0, 300) : null); return true; } catch (err) { logger.error(`pilatesStore: recordEvent error: ${err.message}`); return false; }
+}
+
+function getEventsSince(ts) {
+    const database = getDb();
+    if (!database) return [];
+    try { return database.prepare(`SELECT * FROM pilates_events WHERE at >= ? ORDER BY at`).all(ts); } catch (err) { return []; }
+}
+
+/**
+ * Cortesías con horario abierto (Bri, 3 dic 2026: "6, 7, 8, 9 o 10; yo después las muevo"): si la clase ya está llena,
+ * le abre un cupo más para que la cortesía quede guardada igual.
+ */
+function ensureRoom(day, dateISO, startTime, endTime) {
+    const session = findOrCreateSession(day, dateISO, startTime, endTime);
+    if (!session) return null;
+    if (session.booked_count < session.capacity) return session;
+    try {
+        getDb().prepare(`UPDATE pilates_sessions SET capacity = ?, status = 'activa' WHERE id = ?`).run(session.booked_count + 1, session.id);
+        return getDb().prepare(`SELECT * FROM pilates_sessions WHERE id = ?`).get(session.id);
+    } catch (err) { logger.error(`pilatesStore: ensureRoom error: ${err.message}`); return session; }
+}
+
 module.exports = {
+    ensureRoom,
+    confirmAttendance, getBookingsForDate, getBookingsForJidBetween, recordEvent, getEventsSince,
     saveBooking, markCalendarSynced, getBookingsByJid, getAllBookings, hasUsedCortesia,
     findOrCreateSession, setSessionCalendarEvent, incrementSessionCount, decrementSessionCount,
     getSessionAvailability, getActiveBookingByJid, getBookingById, rescheduleBooking,

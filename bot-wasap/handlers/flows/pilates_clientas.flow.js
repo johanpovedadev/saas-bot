@@ -922,6 +922,12 @@ module.exports = {
         // 30-45 min antes queda disponible con PILATES_REMINDER_30MIN=1.
         if (process.env.PILATES_REMINDER_30MIN === '1') require('../../services/pilatesReminders').startClassReminders(sock, ctx);
         require('../../services/pilatesDayBeforeReminders').startDayBeforeReminders(sock, ctx);
+        // Informe corto de la noche para Bri (3 dic 2026): cortesías, reprogramaciones con su motivo y quién viene mañana.
+        require('../../services/pilatesNightlyReport').startNightlyReport(sock, ctx, async (text) => {
+            const ns = require('../../services/notificationService');
+            const admins = [...new Set([...ns.getOrdersAdminJids(), ...ns.getBusinessAdminJids()])];
+            for (const a of admins) await say(sock, a, text, ctx);
+        });
     },
     getInitialPhase: () => PHASE.PILC_ASK_NAME,
     isFlowPhase: (phase) => PILC_PHASES.includes(phase),

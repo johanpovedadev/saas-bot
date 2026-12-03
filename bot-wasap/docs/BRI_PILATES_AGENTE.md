@@ -15,7 +15,10 @@ el Calendar); *grounding* = la IA solo dice datos que existen. Para recordarlo: 
 | Ficha del estudio (precios, horario, reglas) | `config/fichas/pilates_clientas.json` |
 | Agenda real (días, horas, cupos) | `services/pilatesStore.js`; se edita desde el panel |
 | Audios y comprobantes | `pilates_clientas.flow.js#handleMedia` (el audio transcrito llega al agente como texto) |
-| Aviso de la tarde anterior | `services/pilatesDayBeforeReminders.js` (5 a 7 p. m.) |
+| Preguntas cerradas (cortesía, confirmación, semana) | `handlers/flows/pilates.closedFlows.js` |
+| Confirmación de la noche anterior | `services/pilatesDayBeforeReminders.js` (7 p. m., `PILATES_CONFIRM_HOUR`) |
+| Semana del sábado | `services/pilatesCampaign.js` (9 a 10 a. m.) |
+| Informe de la noche para Bri | `services/pilatesNightlyReport.js` (9 p. m., `PILATES_REPORT_HOUR`) |
 | Encendido | `PILATES_AI_AGENT=1` con `BUSINESS_KEY=pilates_clientas`, o el interruptor de IA de Lion Platform |
 | Pruebas | `test_pilates_agente.js` (IA simulada, base temporal) |
 
@@ -23,17 +26,48 @@ Cada turno, la IA recibe la ficha, **quién escribe** (clienta con paquete, pers
 cortesía), sus próximas clases, los **cupos libres reales** de los próximos días y la conversación. Responde en JSON con
 una acción: `responder`, `agendar`, `reagendar`, `cancelar`, `ver_clases`, `no_sabe`, `no_entendi` o `pasar_al_dueno`.
 
-## Reglas que cumple
+## Reglas que cumple (ajustadas con Bri el 3 dic 2026)
 
-- **Persona nueva:** pide el nombre y agenda su clase de cortesía (una sola vez). A Bri le llega el aviso.
-- **Ya tomó la cortesía:** le cuenta el plan; si quiere seguir, pasa a Bri para confirmar el pago.
-- **Clienta:** agenda dentro de su paquete y le cuenta su avance ("Llevas 2 de 4 clases este mes 💪"). Si ya lo usó todo, pasa a Bri.
-- **Hora llena:** ofrece los cupos más cercanos y, si la quiere sí o sí, el **servicio exclusivo**. Bri valida el precio y la disponibilidad; el agente nunca da precio.
-- **Menos de 2 horas para la clase:** no cancela ni mueve solo; le avisa a Bri.
-- **Precios y cifras:** solo los de la ficha y la agenda. Si la IA inventa, la respuesta se descarta y se pide otra.
-- **Confirmaciones:** las escribe el programa con lo que de verdad quedó guardado.
-- **Nunca sin respuesta:** con la IA caída responde "ya le paso tu mensaje a Bri" y le avisa a ella. Si piden a Bri, si la persona está molesta o si no se entiende 2 veces seguidas, pasa el chat.
-- **Recordatorios:** solo la tarde anterior. El de 30-45 minutos antes quedó apagado (`PILATES_REMINDER_30MIN=1` lo prende).
+**Persona nueva: preguntas cortas y cerradas, una a la vez.**
+
+1. Saludo: "Bienvenida a *Bri Pilates – Movimiento Consciente*. ¿Te gustaría tener tu clase de cortesía? (sí/no)".
+2. Día: solo los **dos próximos** lunes, miércoles o viernes, con fecha (domingo → lun/mié; martes → mié/vie;
+   viernes → lun/mié).
+3. Jornada: mañana o tarde.
+4. Hora: en la mañana el horario es abierto para cortesías (6, 7, 8, 9 o 10 a. m.), aunque la clase esté llena; Bri
+   las mueve después. En la tarde, las horas de la agenda.
+5. Nombre y queda agendada, con el formulario. A Bri le llega el aviso.
+
+Por WhatsApp **no se explica el servicio**: si pregunta, "Te agendo la cortesía y en la cortesía te cuento todo". Si
+lo dice todo en un mensaje ("el lunes a las 8 de la mañana"), se salta lo que ya dijo. Lo obvio (sí, no, "el lunes",
+"en la mañana", "a las 7") se entiende **sin gastar IA**; lo demás lo interpreta la IA y el programa sigue el orden.
+
+**Clientas.**
+
+- **Noche anterior, 7 p. m.:** "Buenas noches… Paso para confirmar tu asistencia de mañana a las 6:00 a. m. Envíame un
+  sí para confirmar o un no para reprogramar."
+  - *Sí* → queda confirmada (✅ en el informe).
+  - *No* → siempre se pregunta el motivo.
+    - Salud propia (dolor, lesión) → qué tan fuerte y pasa a Bri para adaptar la clase.
+    - Personal (aunque el enfermo sea un familiar) → frase de ánimo y se reprograma: día (los dos próximos), luego hora.
+- **Sábado en la mañana:** "¿Te dejo las mismas clases y horarios de esta semana? sí/no". Sí → se agendan; no → qué
+  días quiere.
+- **Varias fechas en un mensaje:** se agendan todas las que tienen cupo.
+- **Hora fuera de la agenda o llena:** "En este momento no tenemos disponibilidad en ese horario. Sin embargo, deseamos
+  brindarte el mejor servicio, te conecto con la persona encargada" y pasa a Bri (las personalizadas las maneja ella).
+- Agenda dentro de su paquete ("Llevas 2 de 4 clases este mes 💪"); si ya lo usó todo, pasa a Bri.
+
+**Informe de la noche (9 p. m.), corto:** cortesías del día, quién reprogramó **y por qué**, salud, cancelaciones, y
+quién viene mañana con ✅ a quien confirmó.
+
+**Siempre:**
+
+- Precios y cifras solo de la ficha y la agenda; si la IA inventa, se descarta.
+- Las confirmaciones las escribe el programa con lo que de verdad quedó guardado.
+- Menos de 2 horas para la clase: no cancela ni mueve sola; avisa a Bri.
+- Nunca sin respuesta: con la IA caída avisa a Bri. Si piden a Bri, si se nota molesta o si no se entiende 2 veces
+  seguidas, pasa el chat.
+- Una pregunta cerrada sin responder vence: la de la noche a la hora de la clase, la del sábado a los 3 días.
 
 ## Horario cargado
 

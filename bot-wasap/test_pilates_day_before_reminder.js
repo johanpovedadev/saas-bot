@@ -32,8 +32,10 @@ function check(cond, msg) {
 }
 
 function isoDaysFromNow(n) {
-    const d = new Date(Date.now() + n * 86400000);
-    return d.toISOString().slice(0, 10);
+    // Fecha LOCAL (la del estudio): con toISOString, después de las 7 p. m. en Colombia "mañana" salía pasado mañana.
+    const now = new Date();
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + n, 12);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
 const testId = crypto.randomBytes(3).toString('hex');
@@ -82,6 +84,8 @@ function makeSock(sent) {
         // Asserts sobre MIS jids especificamente (robusto a que ademas haya
         // sesiones reales de mañana, que no controlo ni debo contar).
         check(sent.some(m => m.jid === jid1 && /mañana/i.test(m.text) && /3:33/.test(m.text)), 'jid1 recibe su aviso con "mañana" y la hora correcta');
+        check(sent.some(m => m.jid === jid1 && /Bri Pilates – Movimiento Consciente/.test(m.text) && /\*sí\*/.test(m.text) && /\*no\*/.test(m.text)), 'el aviso pide confirmar con sí o no, con el nombre del estudio');
+        check(ctx.sessions[jid1] && ctx.sessions[jid1].briAgent && ctx.sessions[jid1].briAgent.confirmar && ctx.sessions[jid1].briAgent.confirmar.bookingId === `bk_${testId}_1`, 'deja la pregunta abierta en el chat para que el agente entienda el sí/no');
         check(sent.some(m => m.jid === jid2 && /mañana/i.test(m.text)), 'jid2 también recibió su aviso');
         check(sent.filter(m => m.jid === jid1).length === 1, 'jid1 solo recibió UN mensaje (la sesión de HOY no generó un aviso extra)');
         check(!sent.some(m => m.jid === jid1 && /No es mañana/.test(m.text)), 'la sesión de HOY no se procesó');

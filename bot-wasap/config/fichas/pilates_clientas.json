@@ -1,6 +1,6 @@
 {
   "_nota": "Ficha PÚBLICA de Bri Pilates (el repo es público): los datos de pago y enlaces van en config/fichas/pilates_clientas.privado.json, solo en el servidor (v2/businessCard.js#withPrivate). Respuestas de Bri (2 dic 2026): mañana L-M-V abierto 6-10 a. m. (cupos 6 y 7); tarde L-V abierto 4-7 p. m. (cupos 5 y 6); fines de semana sin agenda (Bri programa a mano); fechas especiales según aforo; valoración en la clase de cortesía; enlace de Meet distinto por clase, en el Google Calendar de Bri. Los cupos reales salen de la agenda (panel).",
-  "negocio": "Bri Pilates",
+  "negocio": "Bri Pilates – Movimiento Consciente",
   "tipo": "Estudio de pilates: clases grupales semipersonalizadas virtuales (máximo 6 personas por clase)",
   "horario": "Mañanas de lunes, miércoles y viernes: horario abierto de 6:00 a 10:00 a. m., hoy con disponibilidad solo a las 6:00 y 7:00 a. m. Tardes de lunes a viernes: horario abierto de 4:00 a 7:00 p. m., hoy con disponibilidad solo a las 5:00 y 6:00 p. m. Cada clase dura 1 hora. Fines de semana no hay agenda disponible. En fechas especiales hay clase según el aforo.",
   "tono": "cálido, cercano, de tú, motivador sin presionar",
