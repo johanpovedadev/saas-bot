@@ -21,6 +21,13 @@ const path = require('path');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pilates-agente-'));
 process.env.PILATES_DB_PATH = path.join(tmp, 'pilates.db');
 process.env.BUSINESS_KEY = 'pilates_clientas';
+// Ficha de prueba = la ficha real + un .privado.json de mentira (en el repo público no van datos de pago reales).
+fs.copyFileSync(path.join(__dirname, 'config', 'fichas', 'pilates_clientas.json'), path.join(tmp, 'pilates_clientas.json'));
+fs.writeFileSync(path.join(tmp, 'pilates_clientas.privado.json'), JSON.stringify({
+    pagos: ['Bre-B (llave de prueba): @PRUEBA123'],
+    enlaces: { formulario_inscripcion: 'https://forms.gle/PRUEBA' }
+}));
+process.env.FICHA_PATH = path.join(tmp, 'pilates_clientas.json');
 process.env.NODE_ENV = 'test';
 process.env.LION_TEST = '1';
 delete process.env.GOOGLE_CALENDAR_ID;
@@ -99,16 +106,21 @@ function activeBookings(jid) { return store.getActiveBookingByJid(jid); }
     check(sCur.phase === PHASE.WAITING_HUMAN && owner.some((t) => /VENTA/.test(t)), 'pregunta de valores: pasa a Bri como venta');
     check(/FICHA DEL ESTUDIO/.test(prompts[0]) && /persona nueva/.test(prompts[0]), 'la IA recibe la ficha y sabe que es persona nueva');
     check(!/400\.000/.test(prompts[0]), 'la ficha no le da precios a la IA (los da Bri)');
+    check(/@PRUEBA123/.test(prompts[0]) && /forms\.gle\/PRUEBA/.test(prompts[0]), 'la IA ve los datos de pago y el formulario del archivo privado');
     const nueva = '573001110001@c.us';
     const sNueva = {};
     const cupos = cuposDe(prompts[0]);
     check(cupos.length >= 2 && cupos.every((c) => c.horas.every((h) => ['06:00', '07:00', '17:00', '18:00'].includes(h))), `la IA ve cupos reales: 6 y 7 a. m., 5 y 6 p. m. (${cupos.slice(0, 3).map((c) => c.etiqueta).join(', ')})`);
     check(cupos.some((c) => c.horas.includes('17:00')), 'incluye la tarde (5 p. m.)');
-    check(cupos.every((c) => /^(lunes|miércoles|viernes)/.test(c.etiqueta)), 'solo lunes, miércoles y viernes');
-
+    check(cupos.every((c) => !/^(sábado|domingo)/.test(c.etiqueta)), 'fines de semana sin agenda');
+    const martesJueves = cupos.filter((c) => /^(martes|jueves)/.test(c.etiqueta));
+    check(martesJueves.length > 0 && martesJueves.every((c) => !c.horas.includes('06:00') && !c.horas.includes('07:00')), 'martes y jueves solo tarde (la mañana es L-M-V)');
+    check(cupos.filter((c) => /^(lunes|miércoles|viernes)/.test(c.etiqueta)).some((c) => c.horas.includes('06:00')), 'lunes, miércoles y viernes tienen mañana');
+    
     // ---------------------------------------------------------------------------------------------------------------
     console.log('\n2) Persona nueva: pide el nombre, agenda la cortesía de verdad y avisa a Bri');
-    const dia1 = cupos[0];
+    const manana = cupos.filter((c) => c.horas.includes('06:00') && c.horas.includes('07:00')); // días con clase de la mañana
+    const dia1 = manana[0];
     script = [{ accion: 'agendar', respuesta: 'Dale', cita: { fecha: dia1.fecha, hora: '06:00' } }];
     r = await turn(nueva, `el ${dia1.etiqueta.split(' ')[0]} a las 6`, sNueva);
     check(/nombre/i.test(r.reply), 'sin nombre, lo pide antes de agendar');
@@ -125,9 +137,10 @@ function activeBookings(jid) { return store.getActiveBookingByJid(jid); }
     check(bNueva.length === 1 && bNueva[0].is_cortesia === 1 && bNueva[0].name === 'Laura Gómez', 'con el nombre, agenda la cortesía en la base');
     check(/clase de cortesía/i.test(r.reply) && /6:00 a\. m\./.test(r.reply), `confirma con fecha y hora reales: "${r.reply.split('\n')[0]}"`);
     check(owner.some((t) => /cortesía/i.test(t) && /Laura/.test(t)), 'a Bri le llega el aviso de la nueva cortesía');
+    check(/forms\.gle\/PRUEBA/.test(r.reply) && /valoración/.test(r.reply), 'la confirmación trae el formulario de inscripción y la valoración');
 
     console.log('\n3) La cortesía es una sola vez: la segunda pasa a Bri');
-    const otro = cupos[1];
+    const otro = manana[1];
     script = [{ accion: 'agendar', respuesta: 'Listo', cita: { fecha: otro.fecha, hora: '07:00' } }];
     owner.length = 0;
     r = await turn(nueva, `y el ${otro.etiqueta.split(' ')[0]} a las 7?`, sNueva);
@@ -174,7 +187,7 @@ function activeBookings(jid) { return store.getActiveBookingByJid(jid); }
     check(/no tengo cupo/.test(r.reply) && /6:00 a\. m\.|7:00 a\. m\./.test(r.reply), 'ofrece los cupos de la agenda');
 
     console.log('\n5b) Hora llena: ofrece otras y el servicio exclusivo; si acepta, pasa a Bri');
-    const dLleno = cupos[2];
+    const dLleno = manana[2];
     const sesLlena = store.findOrCreateSession(dLleno.etiqueta.split(' ')[0].normalize('NFD').replace(/[\u0300-\u036f]/g, ''), dLleno.fecha, '06:00', '07:00');
     while (store.incrementSessionCount(sesLlena.id)) { /* se llena la clase de las 6 */ }
     const sEx = {};
@@ -195,6 +208,14 @@ function activeBookings(jid) { return store.getActiveBookingByJid(jid); }
     r = await turn(emb, 'estoy embarazada, puedo hacer pilates?', sEmb);
     check(/valoración previa/.test(r.reply) && /Bri/.test(r.reply), 'explica la valoración previa y avisa que Bri le escribe');
     check(sEmb.phase === PHASE.WAITING_HUMAN && owner.some((t) => /SALUD/.test(t)), 'Bri recibe el caso de salud');
+
+    console.log('\n5d) Fin de semana: pasa la solicitud a Bri');
+    const finde = '573001110012@c.us';
+    const sFin = {};
+    owner.length = 0;
+    script = [{ accion: 'pasar_al_dueno', motivo: 'agenda', respuesta: 'Los fines de semana no hay agenda, pero le paso tu solicitud a Bri 💛' }];
+    r = await turn(finde, 'puedo el sabado?', sFin);
+    check(sFin.phase === PHASE.WAITING_HUMAN && owner.some((t) => /FIN DE SEMANA/.test(t)), 'sábado: Bri recibe la solicitud para programarla a mano');
 
     console.log('\n6) Paquete agotado: pasa a Bri');
     const llena = '573001110003@c.us';

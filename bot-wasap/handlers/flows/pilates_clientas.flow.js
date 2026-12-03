@@ -42,15 +42,15 @@ const PILC_PHASES = [
 // MUTAN en el mismo lugar en cada refresh — así los ~20 sitios de este
 // archivo que ya los leen directamente (AVAILABLE_DAYS[dia], SLOTS.map...)
 // siguen funcionando sin cambios, viendo siempre el valor más reciente.
-let AVAILABLE_DAYS = { lunes: 'Lunes', miercoles: 'Miércoles', viernes: 'Viernes' };
-let DAY_ORDER = ['lunes', 'miercoles', 'viernes'];
+let AVAILABLE_DAYS = { lunes: 'Lunes', martes: 'Martes', miercoles: 'Miércoles', jueves: 'Jueves', viernes: 'Viernes' };
+let DAY_ORDER = ['lunes', 'martes', 'miercoles', 'jueves', 'viernes'];
 let SLOTS = [
-    { start: '06:00', end: '07:00', label: '6:00 am', capacity: 6 },
-    { start: '07:00', end: '08:00', label: '7:00 am', capacity: 6 },
-    { start: '17:00', end: '18:00', label: '5:00 pm', capacity: 6 },
-    { start: '18:00', end: '19:00', label: '6:00 pm', capacity: 6 }
+    { start: '06:00', end: '07:00', label: '6:00 am', capacity: 6, dows: [1, 3, 5] },
+    { start: '07:00', end: '08:00', label: '7:00 am', capacity: 6, dows: [1, 3, 5] },
+    { start: '17:00', end: '18:00', label: '5:00 pm', capacity: 6, dows: [1, 2, 3, 4, 5] },
+    { start: '18:00', end: '19:00', label: '6:00 pm', capacity: 6, dows: [1, 2, 3, 4, 5] }
 ];
-let DAY_DOW = { lunes: 1, miercoles: 3, viernes: 5 }; // 0=domingo..6=sabado
+let DAY_DOW = { lunes: 1, martes: 2, miercoles: 3, jueves: 4, viernes: 5 }; // 0=domingo..6=sabado
 
 /** "05:00" -> "5:00 am" / "17:00" -> "5:00 pm" (formato usado en toda la conversación). */
 function formatTimeLabel(startTime) {
@@ -82,7 +82,10 @@ function refreshScheduleFromStore() {
     DAY_ORDER.push(...days.map(d => d.day_key));
 
     SLOTS.length = 0;
-    SLOTS.push(...slots.map(s => ({ start: s.start_time, end: s.end_time, label: formatTimeLabel(s.start_time), capacity: s.capacity })));
+    SLOTS.push(...slots.map(s => ({
+        start: s.start_time, end: s.end_time, label: formatTimeLabel(s.start_time), capacity: s.capacity,
+        dows: s.dows ? String(s.dows).split(',').filter(Boolean).map(Number) : null
+    })));
 }
 
 function stripAccents(s) {
@@ -151,7 +154,7 @@ function toLocalISODate(date) {
 // Convierte "lunes"/"miercoles"/"viernes" a la fecha ISO (YYYY-MM-DD) mas
 // proxima de ese dia de la semana (hoy incluido).
 function nextDateForDay(dayKey) {
-    const targetDow = { lunes: 1, miercoles: 3, viernes: 5 }[dayKey];
+    const targetDow = DAY_DOW[dayKey] !== undefined ? DAY_DOW[dayKey] : { lunes: 1, martes: 2, miercoles: 3, jueves: 4, viernes: 5 }[dayKey];
     const now = new Date();
     const diff = (targetDow - now.getDay() + 7) % 7;
     const target = new Date(now);
@@ -170,7 +173,9 @@ function slotDateTime(dateISO, startTime) {
 
 function getOfferedSlots(dateISO) {
     const availability = pilatesStore.getSessionAvailability(dateISO);
-    return SLOTS.map(slot => {
+    // Un horario puede valer solo ciertos días (Bri: mañana L-M-V, tarde L-V).
+    const dow = new Date(`${dateISO}T12:00:00`).getDay();
+    return SLOTS.filter(slot => !Array.isArray(slot.dows) || !slot.dows.length || slot.dows.includes(dow)).map(slot => {
         const session = availability[slot.start];
         const bookedCount = session ? session.booked_count : 0;
         const capacity = session ? session.capacity : slot.capacity;

@@ -1,8 +1,8 @@
 {
-  "_nota": "Ficha de Bri Pilates para el agente (handlers/flows/pilates.agent.js). Respuestas de Bri (2 dic 2026): 6 personas máx. por clase (semipersonalizado); horarios abiertos 6-10 a. m. y 4-7 p. m., cupos hoy 6 y 7 a. m. y 5 y 6 p. m.; embarazadas y lesiones sí, con valoración previa; cancelar ideal el día anterior, mínimo 2 h; Meet, enlace 5-10 min antes; cortesía con formulario de 2 min; valores, ventas y cambios de paquete los maneja Bri. Pendiente: enlace del formulario, datos de pago, días de la tarde, si el bot puede decir el valor del plan. Los cupos reales salen de la agenda (panel).",
+  "_nota": "Ficha PÚBLICA de Bri Pilates (el repo es público): los datos de pago y enlaces van en config/fichas/pilates_clientas.privado.json, solo en el servidor (v2/businessCard.js#withPrivate). Respuestas de Bri (2 dic 2026): mañana L-M-V abierto 6-10 a. m. (cupos 6 y 7); tarde L-V abierto 4-7 p. m. (cupos 5 y 6); fines de semana sin agenda (Bri programa a mano); fechas especiales según aforo; valoración en la clase de cortesía; enlace de Meet distinto por clase, en el Google Calendar de Bri. Los cupos reales salen de la agenda (panel).",
   "negocio": "Bri Pilates",
   "tipo": "Estudio de pilates: clases grupales semipersonalizadas virtuales (máximo 6 personas por clase)",
-  "horario": "Lunes, miércoles y viernes. Horarios abiertos al público: de 6:00 a 10:00 a. m. y de 4:00 a 7:00 p. m. Hoy hay disponibilidad (cupos) solo a las 6:00 y 7:00 a. m. y a las 5:00 y 6:00 p. m. Cada clase dura 1 hora.",
+  "horario": "Mañanas de lunes, miércoles y viernes: horario abierto de 6:00 a 10:00 a. m., hoy con disponibilidad solo a las 6:00 y 7:00 a. m. Tardes de lunes a viernes: horario abierto de 4:00 a 7:00 p. m., hoy con disponibilidad solo a las 5:00 y 6:00 p. m. Cada clase dura 1 hora. Fines de semana no hay agenda disponible. En fechas especiales hay clase según el aforo.",
   "tono": "cálido, cercano, de tú, motivador sin presionar",
   "domicilios": {
     "aplica": false
@@ -28,7 +28,7 @@
       "nombre": "Clase de cortesía",
       "precio": 0,
       "categoria": "Primera vez",
-      "nota": "gratis, una sola vez por persona; antes se llena un formulario de inscripción de 2 minutos y se agenda"
+      "nota": "gratis, una sola vez por persona; antes se llena un formulario de inscripción de 2 minutos (ver ENLACES) y se agenda; en esta clase Bri hace la valoración previa"
     }
   ],
   "preguntas_frecuentes": [
@@ -62,18 +62,23 @@
     },
     {
       "pregunta": "¿Cómo pago?",
-      "respuesta": "Los pagos se manejan directamente con Bri; si ya pagaste, envía aquí la foto del comprobante."
+      "respuesta": "Con los datos de PAGOS de la ficha (si están); después envía aquí la foto del comprobante y Bri lo confirma. El valor te lo da Bri."
+    },
+    {
+      "pregunta": "¿Hay clase el fin de semana?",
+      "respuesta": "Los fines de semana no hay agenda disponible; si lo necesitas, le paso tu solicitud a Bri y ella la programa manualmente."
     }
   ],
   "reglas": [
     "Eres la asistente virtual de Bri: dilo en tu primer mensaje a cada persona, para que sepa que habla con un asistente y sea concreta.",
-    "La clase de cortesía es una sola vez por persona, se agenda y antes se llena un formulario de inscripción de 2 minutos (Bri lo envía).",
-    "Valores, ventas, pagos y cambios de paquete los maneja Bri: no des precios; ofrece comunicar a la persona con Bri.",
+    "Clase de cortesía: una sola vez por persona; envía el formulario de inscripción (ENLACES) y agéndala. En esa clase Bri hace la valoración previa.",
+    "Valores, ventas y cambios de paquete los maneja Bri: no des precios; ofrece comunicar a la persona con Bri. Si preguntan cómo pagar, sí puedes dar los datos de PAGOS y pedir la foto del comprobante.",
     "Si la hora que quieren está llena, primero ofrece horarios cercanos con cupo (también en la tarde). Si quiere una clase solo para ella, existe el entrenamiento completamente personalizado con valor adicional: eso lo maneja Bri.",
     "Embarazo o lesiones: sí pueden, con valoración previa; explícalo con cariño y pásale el caso a Bri.",
     "Cancelar o reprogramar: ideal el día anterior, mínimo 2 horas antes; toda clase cancelada se puede reprogramar en los horarios disponibles.",
     "Los pagos los confirma Bri; la asistente nunca da un pago por recibido.",
-    "Si alguien empieza a contar temas personales, responde con calidez breve y vuelve a lo práctico (agendar, reprogramar, dudas de la clase)."
+    "Si alguien empieza a contar temas personales, responde con calidez breve y vuelve a lo práctico (agendar, reprogramar, dudas de la clase).",
+    "Fines de semana no hay agenda: si alguien lo pide, pásale la solicitud a Bri (ella la programa a mano)."
   ],
-  "extra": "Las clases son VIRTUALES por Google Meet: no hay sede. Bri envía el enlace de Meet 5 a 10 minutos antes de iniciar, para que la persona alcance a organizar su espacio. Pueden empezar personas sin experiencia. Embarazadas y personas con lesiones SÍ pueden tomar clase: antes de iniciar se hace una valoración previa para definir cuántas veces por semana entrena, con qué frecuencia y las recomendaciones médicas de cada persona. Al ser semipersonalizado, el acompañamiento en muchos casos ayuda a que el dolor disminuya o desaparezca, aunque no somos médicos ni reemplazamos una terapia o fisioterapia."
+  "extra": "Las clases son VIRTUALES por Google Meet: no hay sede. Bri envía el enlace de Meet (es distinto en cada clase) 5 a 10 minutos antes de iniciar, para que la persona alcance a organizar su espacio. Pueden empezar personas sin experiencia. Embarazadas y personas con lesiones SÍ pueden tomar clase: en la clase de cortesía se hace una valoración previa para definir cuántas veces por semana entrena, con qué frecuencia y las recomendaciones médicas de cada persona. Al ser semipersonalizado, el acompañamiento en muchos casos ayuda a que el dolor disminuya o desaparezca, aunque no somos médicos ni reemplazamos una terapia o fisioterapia."
 }

@@ -90,9 +90,26 @@ function hoursText(businessKey) {
  * Carga la ficha del negocio con los cambios del panel encima. Un negocio nuevo puede no tener archivo: si en el panel
  * ya tiene nombre y productos, la ficha se arma solo con eso.
  */
+/**
+ * Datos privados del negocio que NO van al repo (es público): datos de pago, correos, enlaces internos. Viven en el
+ * servidor en config/fichas/<negocio>.privado.json (ignorado por git) y se suman a la ficha: "pagos" y "enlaces" se
+ * agregan; "reglas" y "extra" se suman a los de la ficha. (2 dic 2026, datos de pago de Bri Pilates.)
+ */
+function withPrivate(card, full) {
+    if (!card) return card;
+    const priv = loadFile(full.replace(/\.json$/, '.privado.json'));
+    if (!priv) return card;
+    const out = { ...card };
+    if (Array.isArray(priv.pagos) && priv.pagos.length) out.pagos = priv.pagos;
+    if (priv.enlaces && typeof priv.enlaces === 'object') out.enlaces = { ...(card.enlaces || {}), ...priv.enlaces };
+    if (Array.isArray(priv.reglas)) out.reglas = [...(card.reglas || []), ...priv.reglas];
+    if (priv.extra) out.extra = [card.extra, priv.extra].filter(Boolean).join(' ');
+    return out;
+}
+
 function load(businessKey = process.env.BUSINESS_KEY, file = process.env.FICHA_PATH) {
     const full = file || path.join(DIR, `${businessKey}.json`);
-    const fromFile = loadFile(full);
+    const fromFile = withPrivate(loadFile(full), full);
     const saved = settingsStore().get(businessKey);
     if (!fromFile && !(saved && saved.business && saved.business.nombre && Array.isArray(saved.products) && saved.products.length)) return null;
     const card = withPanel(fromFile || {}, saved);
@@ -145,6 +162,10 @@ function describe(card) {
     const e = card.encargos || {};
     if (e.aplica === false) { /* no aplica */ } else if (e.acepta === false) lines.push('ENCARGOS: no recibe encargos por WhatsApp.');
     else lines.push(`ENCARGOS: sí${e.anticipacion ? `; con anticipación: ${e.anticipacion}` : ''}${e.nota ? `; ${e.nota}` : ''}`);
+    if (card.enlaces && typeof card.enlaces === 'object') {
+        const en = Object.entries(card.enlaces).filter(([, v]) => String(v || '').trim());
+        if (en.length) lines.push(`ENLACES: ${en.map(([k, v]) => `${k.replace(/_/g, ' ')}: ${v}`).join(' | ')}`);
+    }
     lines.push(card.titulo_productos ? `${card.titulo_productos} (nombre | precio | categoría | nota):` : 'PRODUCTOS (nombre | precio | categoría | nota):');
     for (const l of productLines(card)) lines.push(`- ${l}`);
     if (Array.isArray(card.preguntas_frecuentes) && card.preguntas_frecuentes.length) {

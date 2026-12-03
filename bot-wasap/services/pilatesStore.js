@@ -120,23 +120,31 @@ function getDb() {
                 created_at TEXT NOT NULL DEFAULT (datetime('now'))
             )
         `);
+        // Migracion aditiva (2 dic 2026): un horario puede valer solo ciertos días. Bri: la mañana es lunes, miércoles y
+        // viernes; la tarde, de lunes a viernes. dows = "1,3,5" (0=domingo..6=sábado); vacío = todos los días de clase.
+        const slotCols = db.prepare(`PRAGMA table_info(pilates_schedule_slots)`).all().map(c => c.name);
+        if (!slotCols.includes('dows')) {
+            db.exec(`ALTER TABLE pilates_schedule_slots ADD COLUMN dows TEXT`);
+        }
         const daysCount = db.prepare(`SELECT COUNT(*) n FROM pilates_schedule_days`).get().n;
         if (daysCount === 0) {
             const insertDay = db.prepare(`INSERT INTO pilates_schedule_days (id, day_key, day_label, dow) VALUES (?, ?, ?, ?)`);
             insertDay.run('day_lunes', 'lunes', 'Lunes', 1);
+            insertDay.run('day_martes', 'martes', 'Martes', 2);
             insertDay.run('day_miercoles', 'miercoles', 'Miércoles', 3);
+            insertDay.run('day_jueves', 'jueves', 'Jueves', 4);
             insertDay.run('day_viernes', 'viernes', 'Viernes', 5);
         }
         const slotsCount = db.prepare(`SELECT COUNT(*) n FROM pilates_schedule_slots`).get().n;
         if (slotsCount === 0) {
-            const insertSlot = db.prepare(`INSERT INTO pilates_schedule_slots (id, start_time, end_time, capacity) VALUES (?, ?, ?, ?)`);
-            // Horario real de Bri (1-2 dic 2026): lunes, miércoles y viernes; abierto de 6 a 10 a. m. (cupos 6 y 7) y de 4 a
-            // 7 p. m. (cupos 5 y 6). Se cambia desde el panel sin tocar código.
-            insertSlot.run('slot_0600', '06:00', '07:00', 6);
-            insertSlot.run('slot_0700', '07:00', '08:00', 6);
-            // Tarde (Bri, 2 dic 2026): abierto de 4 a 7 p. m.; hoy con cupos a las 5 y a las 6.
-            insertSlot.run('slot_1700', '17:00', '18:00', 6);
-            insertSlot.run('slot_1800', '18:00', '19:00', 6);
+            const insertSlot = db.prepare(`INSERT INTO pilates_schedule_slots (id, start_time, end_time, capacity, dows) VALUES (?, ?, ?, ?, ?)`);
+            // Horario real de Bri (1-2 dic 2026): mañana lunes, miércoles y viernes, abierto de 6 a 10 a. m. (cupos 6 y 7);
+            // tarde de lunes a viernes, abierto de 4 a 7 p. m. (cupos 5 y 6). Se cambia desde el panel sin tocar código.
+            insertSlot.run('slot_0600', '06:00', '07:00', 6, '1,3,5');
+            insertSlot.run('slot_0700', '07:00', '08:00', 6, '1,3,5');
+            // Tarde (Bri, 2 dic 2026): de lunes a viernes, abierto de 4 a 7 p. m.; hoy con cupos a las 5 y a las 6.
+            insertSlot.run('slot_1700', '17:00', '18:00', 6, '1,2,3,4,5');
+            insertSlot.run('slot_1800', '18:00', '19:00', 6, '1,2,3,4,5');
         }
         logger.info(`pilatesStore: DB opened at ${DB_PATH}`);
         return db;
@@ -605,15 +613,18 @@ function getScheduleSlots() {
 }
 
 /** Agrega un horario o edita uno existente (misma start_time = reemplaza). */
-function upsertScheduleSlot(startTime, endTime, capacity) {
+function upsertScheduleSlot(startTime, endTime, capacity, dows) {
     const database = getDb();
     if (!database) return null;
     try {
         const id = `slot_${startTime.replace(':', '')}`;
+        // dows: undefined = no cambia los días del horario; '' = todos los días de clase; '1,3,5' = solo esos.
+        const d = dows === undefined ? null : String(dows).replace(/[^0-6,]/g, '');
         database.prepare(`
-            INSERT INTO pilates_schedule_slots (id, start_time, end_time, capacity) VALUES (?, ?, ?, ?)
-            ON CONFLICT(start_time) DO UPDATE SET end_time = excluded.end_time, capacity = excluded.capacity
-        `).run(id, startTime, endTime, capacity);
+            INSERT INTO pilates_schedule_slots (id, start_time, end_time, capacity, dows) VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(start_time) DO UPDATE SET end_time = excluded.end_time, capacity = excluded.capacity,
+                dows = COALESCE(excluded.dows, pilates_schedule_slots.dows)
+        `).run(id, startTime, endTime, capacity, d);
         return id;
     } catch (err) {
         logger.error(`pilatesStore: upsertScheduleSlot error: ${err.message}`);
