@@ -122,24 +122,17 @@ function rewriteToppingsPrompt(text, answeredLater) {
 }
 
 function rewriteToppingsList(text) {
-    // El cliente PIDIÓ la lista: se muestra, sin códigos.
+    // El cliente PIDIÓ la lista: se muestra, sin códigos. Johan (3 dic 2026): la lista de toppings SÍ va completa,
+    // un topping por renglón (es lo único que no se acorta).
     const unidad = (text.match(/📍 \*Toppings disponibles \(unidad (\d+)\):\*/) || [])[1];
-    // Johan (5 nov 2026): lo que tiene que hacer el cliente va ARRIBA, antes de la lista.
-    // Johan (3 dic 2026, cliente real: "esto es mucho texto"): UNA línea por grupo ("🍬 trululu - $ 1.000 · osito - $
-    // 1.000") en vez de un renglón por topping: de ~30 renglones a ~6.
-    const title = `🍓 *¿Le agregamos toppings${unidad ? ` a la unidad ${unidad}` : ''}?* Son *opcionales* y tienen costo adicional.\n👉 Si no quieres, responde *no*.`;
-    const groups = [];
-    for (const l of text.split('\n')) {
-        if (/📍|¿Le agregamos/.test(l)) continue;
-        const header = l.match(/^\*([^*]+)\*$/);
-        if (header) { groups.push({ icon: (header[1].trim().split(/\s+/)[0] || '•'), items: [] }); continue; }
-        if (/^\*?T\d+\.?\*?\s/.test(l)) {
-            if (!groups.length) groups.push({ icon: '•', items: [] });
-            groups[groups.length - 1].items.push(l.replace(/^\*?T\d+\.?\*?\s+/, '').trim());
-        }
-    }
-    const lines = groups.filter(g => g.items.length).map(g => `${g.icon} ${g.items.join(' · ')}`);
-    return `${title}\n\n${lines.join('\n')}\n\nDime cuáles quieres 😊`;
+    // Johan (5 nov 2026): la lista es larga y el "o *no*" quedaba al final, donde muchos no llegan. Lo que tiene que
+    // hacer el cliente va ARRIBA, antes de la lista (y se repite al final).
+    const title = `🍓 *¿Le agregamos toppings${unidad ? ` a la unidad ${unidad}` : ''}?* Son *opcionales* y tienen un *costo adicional*.\n👉 Si no quieres, responde *no*. Si quieres, dime cuáles (el precio está al lado):`;
+    const lines = text.split('\n')
+        .filter(l => /^\*?T\d+\.?\*?\s/.test(l) || /^\*[^*]+\*$/.test(l))
+        .map(l => l.replace(/^\*?T\d+\.?\*?\s+/, '• '))
+        .filter(l => !/📍|¿Le agregamos/.test(l));
+    return `${title}\n\n${lines.join('\n')}\n\nDime cuáles quieres, o *no* si así está bien 😊`;
 }
 
 function rewriteUnitSaboresPrompt(text, answeredLater) {

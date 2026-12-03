@@ -1978,6 +1978,7 @@ _Escribe el número de la opción (1, 2 o 3)._`;
     // agregar al carrito un producto que no se puede armar sin personal.
 
     await sendMenuImages(sock, jid, ctx);
+    if (userSession) userSession._menuImagesAt = Date.now(); // el agente no las repite en este turno (sendMenuPhotosIfNeeded)
 
     // Bug real reportado por Johan: "Hola quiero un car con un jugo" solo
     // mostraba el menú y descartaba el pedido pegado al saludo - el cliente

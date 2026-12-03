@@ -1486,7 +1486,7 @@ const hooks = {
         await say(T.sock, T.jid, s ? `🛒 *Tu pedido:*\n${s.text}\n💰 *Total: ${money(s.total)}*` : '🛒 Todavía no hay productos terminados en tu pedido.', T.ctx);
     },
     sendPostAddOptions: (T) => I.sendPostAddOptions(T.sock, T.jid, T.ctx, T.userSession),
-    sendMenu: (T) => I.sendMenuImages(T.sock, T.jid, T.ctx),
+    sendMenu: async (T) => { await I.sendMenuImages(T.sock, T.jid, T.ctx); T.userSession._menuImagesAt = Date.now(); T.menuImagesSent = true; },
     addPlainItem: (userSession, r) => I.addPlainToCarrito(userSession, r),
     // Temperatura 0 en las llamadas de IA del agente (no solo en decideTurn):
     // el filtro de spam decide si el bot responde, y el texto de answerDoubt
@@ -1515,8 +1515,26 @@ const hooks = {
     // Un helado que quedó esperando la cantidad: 1 unidad, sin preguntar (ver autoAdvance).
     settleTurn: async (T) => {
         if (T.userSession.heladoFlow && T.userSession.phase === HP.HELADO_QUANTITY) await autoAdvance(T);
+        await sendMenuPhotosIfNeeded(T);
     }
 };
+
+/**
+ * Las 2 fotos del menú (Johan, 3 dic 2026): "siempre en Mundo Helados, cuando pidan cualquier cosa del menú o cuando
+ * pidan un pedido, les envía las dos fotos del menú". Van al final del turno, UNA vez por conversación (se repiten si
+ * pasan 6 horas, o siempre que pidan el menú con mostrar_menu). Así se ven sin llenar el chat de fotos repetidas.
+ */
+const MENU_PHOTO_TOOLS = new Set(['agregar_producto', 'productos_con_sabor', 'informar_precios', 'listar_sabores', 'responder_pregunta', 'repetir_ultimo_pedido']);
+const MENU_PHOTOS_EVERY_MS = 6 * 60 * 60 * 1000;
+async function sendMenuPhotosIfNeeded(T) {
+    const us = T.userSession;
+    if (!us || T.menuImagesSent) return;
+    if (!(T.callNames || []).some((n) => MENU_PHOTO_TOOLS.has(n))) return;
+    if (Date.now() - (Number(us._menuImagesAt) || 0) < MENU_PHOTOS_EVERY_MS) return;
+    await I.sendMenuImages(T.sock, T.jid, T.ctx);
+    us._menuImagesAt = Date.now();
+    T.menuImagesSent = true;
+}
 
 const texts = {
     escalated: '👨‍🍳 Ya le avisé a una persona del equipo para que te ayude con esto, en un momento te escriben por aquí. 🍦',
@@ -1599,6 +1617,7 @@ module.exports = {
         fastPathApplies,
         sanitizeFreeText: G.sanitizeFreeText,
         AGENT_PHASES,
-        buildUserContent: agent._internal.buildUserContent
+        buildUserContent: agent._internal.buildUserContent,
+        sendMenuPhotosIfNeeded
     }
 };

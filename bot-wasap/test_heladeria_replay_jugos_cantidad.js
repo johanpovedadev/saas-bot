@@ -226,7 +226,7 @@ async function pedidoInicial(t) {
             await say(t, 'un volcán todos de brownie', [{ name: 'agregar_producto', args: { producto: 'Volcán de Gomitas', sabores: ['Brownie', 'Brownie', 'Brownie'] } }]);
             const msg = t.sent.find((m) => /toppings/i.test(m) && /opcionales/.test(m)) || '';
             const iNo = msg.indexOf('responde *no*');
-            const iLista = msg.indexOf('$'); // primer precio de la lista (3 dic 2026: la lista va en una línea por grupo)
+            const iLista = msg.indexOf('• ');
             check(iNo >= 0 && iLista > iNo, `"Si no quieres, responde *no*" va antes de la lista de toppings (no=${iNo}, lista=${iLista})`);
         }
     } catch (e) {
