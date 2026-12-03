@@ -51,7 +51,17 @@ function getEditableConfig(ctx, key, fallback) {
 }
 
 function getEditableFaqs(ctx) {
-    return (ctx && Array.isArray(ctx.editableFaqs)) ? ctx.editableFaqs : [];
+    const base = (ctx && Array.isArray(ctx.editableFaqs)) ? ctx.editableFaqs : [];
+    // Lo que la dueña ya respondió (services/unansweredQuestionsStore#learnedAnswers, 3 dic 2026) se suma a las FAQs, así
+    // el agente lo usa para responder y para validar cifras. Las FAQs del panel ganan si la pregunta es la misma.
+    try {
+        const learned = require('./unansweredQuestionsStore').learnedAnswers(process.env.BUSINESS_KEY);
+        if (!learned.length) return base;
+        const seen = new Set(base.map((f) => String(f.Pregunta || f.pregunta || '').trim().toLowerCase()));
+        return [...base, ...learned.filter((l) => !seen.has(l.pregunta.trim().toLowerCase())).map((l) => ({ Pregunta: l.pregunta, Respuesta: l.respuesta, origen: 'dueña' }))];
+    } catch (_) {
+        return base;
+    }
 }
 
 async function loadEditableConfig(ctx) {

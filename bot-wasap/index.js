@@ -576,14 +576,16 @@ const startBot = async () => {
             if (!jid || /@g\.us$|status@broadcast/.test(jid)) return;
             const session = ctx.sessions && ctx.sessions[jid];
             const humanOwned = (session && session.phase === PHASE.WAITING_HUMAN) || (ctx.mutedChats && ctx.mutedChats.has(jid));
-            if (!humanOwned) return;
             const body = msg.body;
             setTimeout(() => {
                 try {
                     const sentByBot = require('./lion-chat-readonly').getRecentMessages(jid)
                         .some((m) => m.fromMe && String(m.text || '').trim() === body.trim());
                     if (sentByBot) return;
-                    if (require('./services/customerMemory').recordOwnerReply(BUSINESS_KEY, body)) logger.info('Memoria: guardé una respuesta de la dueña como ejemplo de tono');
+                    if (humanOwned && require('./services/customerMemory').recordOwnerReply(BUSINESS_KEY, body)) logger.info('Memoria: guardé una respuesta de la dueña como ejemplo de tono');
+                    // Aprender de la dueña (3 dic 2026): si este chat se le pasó por una pregunta que el bot no supo, su
+                    // respuesta queda como la respuesta de esa pregunta (unansweredQuestionsStore#answerFromOwnerChat).
+                    require('./services/unansweredQuestionsStore').answerFromOwnerChat(BUSINESS_KEY, jid, body);
                 } catch (e) { logger.debug(`Memoria: no se pudo guardar la respuesta de la dueña: ${e.message}`); }
             }, 4000);
         } catch (e) {

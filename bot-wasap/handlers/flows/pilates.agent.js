@@ -195,6 +195,7 @@ function buildPrompt(card) {
         `Eres la asistente por WhatsApp de ${card.negocio}, el estudio de pilates de Bri. Hablas como Bri: cálida, cercana, de tú, con energía bonita y sin presionar.`,
         'Escribes en español de Colombia, frases cortas, sin tecnicismos. Nunca haces sentir mal a nadie (nada de "como te decía" o "ya te dije").',
         '',
+        'LO MÁS IMPORTANTE: nunca perder una clienta y ahorrarle tiempo a Bri. Si no sabes o no entiendes algo, NO inventes: usa "no_sabe" (o "pasar_al_dueno") y Bri continúa; lo que ella responda lo aprendes.',
         'TU TRABAJO: responder dudas con los datos de la FICHA, agendar, mover y cancelar clases con los CUPOS REALES, y pasarle a Bri lo que no puedes resolver.',
         'REGLAS:',
         '1. Responde primero EXACTAMENTE lo que te preguntaron. Luego, si sirve, UNA pregunta corta para avanzar (por ejemplo, ofrecer agendar).',
@@ -489,8 +490,12 @@ async function processMessage(sock, jid, text, userSession, ctx) {
     try { memoryLine = d.memory.describeCustomer(process.env.BUSINESS_KEY, jid); } catch (_) { memoryLine = ''; }
     const system = buildPrompt(card);
     const today = d.now();
-    let content = buildUserContent({ card, profile, av, history, text, style, memoryLine, pending: state.pending, today });
-    const sources = [businessCard.describe(card), describeProfile(profile), describeAvailability(av), text,
+    let learned = [];
+    try { learned = require('../../services/unansweredQuestionsStore').learnedAnswers(process.env.BUSINESS_KEY, 15); } catch (_) { learned = []; }
+    const learnedText = learned.map((l) => `- "${l.pregunta}" -> ${l.respuesta}`).join('\n');
+    let content = buildUserContent({ card, profile, av, history, text, style, memoryLine, pending: state.pending, today,
+        extra: learnedText ? `LO QUE BRI YA RESPONDIÓ (úsalo igual si preguntan lo mismo):\n${learnedText}` : '' });
+    const sources = [businessCard.describe(card), describeProfile(profile), describeAvailability(av), text, learnedText,
         av.map((x) => x.horarios.map((h) => timeLabel(h.start)).join(' ')).join(' ')].join('\n');
     let v = null;
     for (let attempt = 1; attempt <= 2; attempt++) {
@@ -560,7 +565,8 @@ async function processMessage(sock, jid, text, userSession, ctx) {
         }
         if (v.accion === 'no_sabe') {
             try { d.recordUnanswered(jid, String(v.pregunta || text).slice(0, 300), 'No está en la ficha'); } catch (_) { /* best-effort */ }
-            await d.notifyOwner(sock, ctx, `❓ Te preguntaron algo que no está en la ficha: "${String(v.pregunta || text).slice(0, 200)}"\nRespóndele tú: ${wa(jid)}\n(Si me cuentas la respuesta, la agrego a la ficha.)`).catch(() => {});
+            const convo = T.customerTexts.slice(0, 3).reverse().map((t) => `"${String(t).slice(0, 120)}"`).join(' → ');
+            await d.notifyOwner(sock, ctx, `❓ *No supe responder esto*: "${String(v.pregunta || text).slice(0, 200)}"\nConversación: ${convo}\n👉 Respóndele tú aquí: ${wa(jid)}\n(Lo que le contestes en ese chat lo aprendo para la próxima.)`).catch(() => {});
         }
     } else {
         state.missStreak = 0;
