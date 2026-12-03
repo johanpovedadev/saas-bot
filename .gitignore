@@ -100,3 +100,6 @@ bot-wasap/escucha_lib/
 
 # Llaves del servidor de Oracle (nunca al repo)
 .oracle/
+
+# Datos privados de cada negocio (pagos, correos): solo en el servidor (v2/businessCard.js#withPrivate)
+bot-wasap/config/fichas/*.privado.json
