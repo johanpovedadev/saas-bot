@@ -122,7 +122,8 @@ function rewriteToppingsPrompt(text, answeredLater) {
 }
 
 function rewriteToppingsList(text) {
-    // El cliente PIDIÓ la lista: se muestra, sin códigos.
+    // El cliente PIDIÓ la lista: se muestra, sin códigos. Johan (3 dic 2026): la lista de toppings SÍ va completa,
+    // un topping por renglón (es lo único que no se acorta).
     const unidad = (text.match(/📍 \*Toppings disponibles \(unidad (\d+)\):\*/) || [])[1];
     // Johan (5 nov 2026): la lista es larga y el "o *no*" quedaba al final, donde muchos no llegan. Lo que tiene que
     // hacer el cliente va ARRIBA, antes de la lista (y se repite al final).

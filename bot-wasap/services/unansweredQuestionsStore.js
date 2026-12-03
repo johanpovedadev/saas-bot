@@ -128,6 +128,41 @@ function skip(businessKey, id, reason) {
     return true;
 }
 
+/**
+ * APRENDER DE LA DUEÑA (Johan, 3 dic 2026: "lo que no sepa, de una vez lo valide con el dueño … y lo dejamos en
+ * seguimiento para que empiece a aprender de cómo se contesta"). Cuando la dueña le responde A MANO a un cliente cuyo
+ * chat el bot le pasó por no saber algo, esa respuesta queda como la respuesta de esa pregunta. La próxima vez el
+ * agente ya la sabe (learnedAnswers -> FAQs del agente).
+ *
+ * EN FÁCIL: el bot anota la pregunta que no supo; cuando la dueña contesta en ese chat, el bot copia la respuesta en
+ * su cuaderno. TÉRMINO: "human-in-the-loop" (una persona dentro del ciclo que enseña al sistema).
+ * Solo se toma una respuesta con contenido (no "hola", "ya te atiendo", "un momento") y del mismo chat, en 24 h.
+ */
+const OWNER_FILLER = /^(hola|holi|buen[oa]s|ya te|un moment|dame un|claro|listo|ok|okay|dale|gracias|con gusto|ya (va|voy)|enseguida|si señor|sí señor|perfecto)\b/i;
+function answerFromOwnerChat(businessKey, jid, text, now = Date.now()) {
+    const answer = String(text || '').trim();
+    if (!businessKey || !jid || answer.length < 15 || OWNER_FILLER.test(answer) && answer.length < 40) return null;
+    const all = readAll();
+    const list = Array.isArray(all[businessKey]) ? all[businessKey] : [];
+    const entry = [...list].reverse().find((e) => e.status === 'pendiente' && e.jid === jid && now - (e.createdAt || 0) < 24 * 3600e3);
+    if (!entry) return null;
+    entry.status = 'respondida';
+    entry.answer = answer.slice(0, 600);
+    entry.answeredAt = now;
+    entry.answeredBy = 'chat';
+    writeAll(all);
+    logger.info(`[aprendizaje] ${businessKey}: la dueña respondió "${entry.question.slice(0, 60)}" en el chat; queda aprendido`);
+    return entry;
+}
+
+/** Lo aprendido de la dueña: [{ pregunta, respuesta }] de las preguntas que ella ya respondió (las más recientes). */
+function learnedAnswers(businessKey, n = 20) {
+    const list = Array.isArray(readAll()[businessKey]) ? readAll()[businessKey] : [];
+    return list.filter((e) => e.status === 'respondida' && e.answer && String(e.answer).trim())
+        .sort((a, b) => (b.answeredAt || 0) - (a.answeredAt || 0)).slice(0, n)
+        .map((e) => ({ pregunta: e.question, respuesta: String(e.answer).trim() }));
+}
+
 // Las operaciones que leen-modifican-escriben van con candado entre procesos
 // (varios bots comparten este archivo) - ver utils/sharedJsonFile.js.
 module.exports = sharedJsonFile.lockedExports(STORE_PATH, {
@@ -135,5 +170,7 @@ module.exports = sharedJsonFile.lockedExports(STORE_PATH, {
     getNextPending,
     markAnswered,
     skip,
-    isFaqCandidate
-}, ['recordUnanswered', 'markAnswered', 'skip']);
+    isFaqCandidate,
+    answerFromOwnerChat,
+    learnedAnswers
+}, ['recordUnanswered', 'markAnswered', 'skip', 'answerFromOwnerChat']);

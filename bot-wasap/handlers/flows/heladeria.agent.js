@@ -193,6 +193,7 @@ function buildCatalogText(ctx) {
 function buildSystemInstruction(ctx) {
     const businessName = envConfig.business.name || 'Mundo Helados';
     return `Eres la capa de COMPRENSIÓN del bot de WhatsApp de *${businessName}* (heladería en Riohacha, Colombia). ` +
+`LO MÁS IMPORTANTE: nunca perder un cliente y ahorrarle tiempo a la dueña. Si no sabes o no entiendes algo, NO inventes: usa responder_pregunta (si no hay dato, el sistema le pasa el chat a la dueña con la conversación) o preguntar_aclaracion; lo que ella responda queda aprendido en las PREGUNTAS FRECUENTES. ` +
 `En cada turno recibes el estado actual del pedido, el historial reciente y el último mensaje del cliente, y decides QUÉ HERRAMIENTAS de negocio llamar. ` +
 `Tú no le escribes al cliente directamente: cada herramienta ejecuta código real que responde, calcula precios y arma el pedido. NUNCA calcules ni menciones precios tú.
 
@@ -227,7 +228,7 @@ REGLAS:
 16. Un mensaje que no tiene nada que ver con la heladería -> responder_breve redirigiendo amablemente al pedido.
 16c. MEMORIA: el estado trae "CLIENTE:" (si ya ha escrito antes, qué pidió, cómo suele hablar) y a veces "ASÍ RESPONDE LA DUEÑA" (ejemplos reales). Úsalos para el TONO de tus textos libres: a un cliente que vuelve trátalo como a un conocido ("¡Holi de nuevo!"), en confianza devuélvele su energía, y escribe como la dueña. Nunca inventes datos del cliente que no estén ahí, nunca lo llames por un nombre que él no haya dado, y nunca copies números de los ejemplos.
 16e. CLARIDAD: muchos clientes son personas mayores o niños. Responde PRIMERO exactamente lo que preguntaron, en palabras sencillas, antes de pedir cualquier otro dato. Si vuelven a preguntar lo mismo, es que no quedó claro: usa la misma herramienta otra vez (el sistema lo repite con amabilidad). Nunca digas "como te decía", "ya te dije" ni nada que haga sentir mal: eres un vendedor que ayuda con gusto.
-16d. MENSAJES CORTOS: la gente no lee textos largos. En responder_breve: máximo 2 frases y UNA sola pregunta. No ofrezcas productos o temas que el cliente no pidió, y no insistas si no responde.
+16d. MENSAJES CORTOS: la gente no lee textos largos (cliente real, 3 dic 2026: "esto es mucho texto"). En responder_breve: máximo 2 frases CORTAS (una línea cada una) y UNA sola pregunta. Nada de bienvenidas largas. No ofrezcas productos o temas que el cliente no pidió, y no insistas si no responde.
 16b. pedido_por_encargo SOLO si el cliente elige la opción 2 del menú inicial o pide explícitamente un pedido "por encargo". Litros, cajas de helado y cualquier producto del menú se piden con agregar_producto aunque sean muchos o para un evento; si pregunta qué le recomiendas para X personas -> responder_pregunta.
 17. Productos sin personalización que tienen variantes de sabor (jugos, limonadas, granizados, nevados, malteadas): el sabor que diga el cliente va en "notas" de agregar_producto (ej: jugo de fresa en agua -> agregar_producto("Jugos Naturales Agua", notas: "fresa")). "Jugo de fresa" NO es "Fresas con Crema". Si no dijo si el jugo es en agua o en leche, pregúntalo con preguntar_aclaracion.
 17b. Si el cliente describe una característica ("el de gomitas", "la de brownie") y esa palabra está en el NOMBRE de UNA sola de las opciones, elige esa sin volver a preguntar.
@@ -853,13 +854,15 @@ Los sabores de hoy son: ${flavorNames(ctx).join(', ')}.
     const lines = lista.map(p => {
         const desc = String(p.Descripcion || p.descripcion || '').replace(/\s+/g, ' ').trim();
         const cuenta = flavorCountText(p);
-        return `• *${nameOf(p)}* — ${money(priceOf(p))}${cuenta ? ` (${cuenta})` : ''}${desc ? `\n   _${desc.slice(0, 80)}${desc.length > 80 ? '…' : ''}_` : ''}`;
+        // Una línea por producto (3 dic 2026: "mucho texto"); la descripción solo si la piden.
+        void desc;
+        return `• *${nameOf(p)}* ${money(priceOf(p))}${cuenta ? ` · ${cuenta}` : ''}`;
     });
     const titulo = flavor ? `🍦 *${nameOf(flavor)}* sí lo tenemos. Va en:` : `🍦 Con *${raw}* tenemos:`;
     const extra = adiciones.length
-        ? `\n\nY como adición para cualquier helado: ${adiciones.map(t => `*${nameOf(t)}* (${money(priceOf(t))})`).join(' o ')}.`
+        ? `\nY como adición: ${adiciones.map(t => `*${nameOf(t)}* (${money(priceOf(t))})`).join(' o ')}.`
         : '';
-    await say(sock, jid, `${titulo}\n\n${lines.join('\n')}${extra}\n\n¿Cuál te provoca? 😊`, ctx);
+    await say(sock, jid, `${titulo}\n${lines.join('\n')}${extra}\n¿Cuál te provoca? 😊`, ctx);
     userSession.lastMentionedProducts = lista.map(nameOf);
     if (flavor) userSession._agentLastFlavor = { name: nameOf(flavor), at: Date.now() };
     markPrompted(T);
@@ -1481,10 +1484,10 @@ const hooks = {
     continueShoppingFromPostAdd: (T) => I.handlePostAdd(T.sock, T.jid, '1', '1', T.userSession, T.ctx),
     async showCartWhileBuilding(T) {
         const s = I.formatCarritoSummary(core.ensureCarrito(T.userSession));
-        await say(T.sock, T.jid, s ? `🛒 *Tu pedido hasta ahora:*\n\n${s.text}\n\n💰 *Total: ${money(s.total)}*` : '🛒 Todavía no hay productos terminados en tu pedido.', T.ctx);
+        await say(T.sock, T.jid, s ? `🛒 *Tu pedido hasta ahora:*\n${s.text}\n💰 *Total: ${money(s.total)}*` : '🛒 Todavía no hay productos terminados en tu pedido.', T.ctx);
     },
     sendPostAddOptions: (T) => I.sendPostAddOptions(T.sock, T.jid, T.ctx, T.userSession),
-    sendMenu: (T) => I.sendMenuImages(T.sock, T.jid, T.ctx),
+    sendMenu: async (T) => { await I.sendMenuImages(T.sock, T.jid, T.ctx); T.userSession._menuImagesAt = Date.now(); T.menuImagesSent = true; },
     addPlainItem: (userSession, r) => I.addPlainToCarrito(userSession, r),
     // Temperatura 0 en las llamadas de IA del agente (no solo en decideTurn):
     // el filtro de spam decide si el bot responde, y el texto de answerDoubt
@@ -1507,14 +1510,47 @@ const hooks = {
     isBroadcast: (text) => heladeriaAi.isAutomatedBroadcast(text, { deterministic: true }),
     // Respuestas conversacionales (sin menús numerados ni códigos) - ver
     // heladeria.agent.presenter.js.
-    present: (messages, T) => presenter.present(messages, T),
+    // Las fotos del menú que se agregan al final del turno (sendMenuPhotosIfNeeded) se pasan ADELANTE: primero el menú
+    // y después la respuesta, así la pregunta del bot queda de última, a la vista (3 dic 2026).
+    present: (messages, T) => presenter.present(menuPhotosFirst(messages, T), T),
     // "Hola, quiero..." -> saludo corto, sin el menú de bienvenida.
     greetShort: (T) => say(T.sock, T.jid, `¡Holiii! ☺️`, T.ctx),
     // Un helado que quedó esperando la cantidad: 1 unidad, sin preguntar (ver autoAdvance).
     settleTurn: async (T) => {
         if (T.userSession.heladoFlow && T.userSession.phase === HP.HELADO_QUANTITY) await autoAdvance(T);
+        await sendMenuPhotosIfNeeded(T);
     }
 };
+
+/**
+ * Las 2 fotos del menú (Johan, 3 dic 2026): "siempre en Mundo Helados, cuando pidan cualquier cosa del menú o cuando
+ * pidan un pedido, les envía las dos fotos del menú". Van al final del turno, UNA vez por conversación (se repiten si
+ * pasan 6 horas, o siempre que pidan el menú con mostrar_menu). Así se ven sin llenar el chat de fotos repetidas.
+ */
+const MENU_PHOTO_TOOLS = new Set(['agregar_producto', 'productos_con_sabor', 'informar_precios', 'listar_sabores', 'responder_pregunta', 'repetir_ultimo_pedido']);
+const MENU_PHOTOS_EVERY_MS = 6 * 60 * 60 * 1000;
+async function sendMenuPhotosIfNeeded(T) {
+    const us = T.userSession;
+    if (!us || T.menuImagesSent) return;
+    if (!(T.callNames || []).some((n) => MENU_PHOTO_TOOLS.has(n))) return;
+    if (Date.now() - (Number(us._menuImagesAt) || 0) < MENU_PHOTOS_EVERY_MS) return;
+    await I.sendMenuImages(T.sock, T.jid, T.ctx);
+    us._menuImagesAt = Date.now();
+    T.menuImagesSent = true;
+    T.autoMenuPhotos = 2;
+}
+
+function menuPhotosFirst(messages, T) {
+    const n = T && T.autoMenuPhotos;
+    if (!n || !Array.isArray(messages)) return messages;
+    const idx = [];
+    for (let i = messages.length - 1; i >= 0 && idx.length < n; i--) {
+        if (messages[i] && typeof messages[i].content !== 'string') idx.unshift(i);
+    }
+    if (!idx.length) return messages;
+    const set = new Set(idx);
+    return [...idx.map((i) => messages[i]), ...messages.filter((_, i) => !set.has(i))];
+}
 
 const texts = {
     escalated: '👨‍🍳 Ya le avisé a una persona del equipo para que te ayude con esto, en un momento te escriben por aquí. 🍦',
@@ -1597,6 +1633,7 @@ module.exports = {
         fastPathApplies,
         sanitizeFreeText: G.sanitizeFreeText,
         AGENT_PHASES,
-        buildUserContent: agent._internal.buildUserContent
+        buildUserContent: agent._internal.buildUserContent,
+        sendMenuPhotosIfNeeded
     }
 };

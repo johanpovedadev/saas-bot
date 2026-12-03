@@ -127,7 +127,10 @@ function forbiddenIn(log) {
             ]);
             const first = log[0].sent.join('\n');
             check(forbiddenIn(log).length === 0, `1) ningún mensaje le pide al cliente leer menús, números ni códigos (${forbiddenIn(log).join(' | ') || 'ok'})`);
-            check(!/Ver nuestro menú y hacer un pedido|\[imagen\]/.test(first), '1) "hola + pedido": saludo corto, sin menú de bienvenida ni imágenes');
+            check(!/Ver nuestro menú y hacer un pedido/.test(first), '1) "hola + pedido": saludo corto, sin el menú de bienvenida numerado');
+            // Johan (3 dic 2026): cuando piden un pedido, SÍ van las 2 fotos del menú (una vez por conversación).
+            check((first.match(/\[imagen\]/g) || []).length === 2, '1) "hola + pedido": manda las 2 fotos del menú una vez');
+            check(!log.slice(1).some((t) => /\[imagen\]/.test(t.sent.join('\n'))), '1) en el resto de la conversación no repite las fotos');
             check(!/¿Le agregamos algún topping/.test(first), '1) no pregunta por toppings: el cliente ya dijo "con oreo"');
             check(/Toppings:[\s\S]*oreo/.test(first) && !/¿Cuántas unidades/.test(first), '1) confirma lo que entendió y NO pregunta la cantidad (es 1)');
             check(postedOrders === 1 && (s.carrito || []).length === 0, '1) el pedido se envió al negocio');

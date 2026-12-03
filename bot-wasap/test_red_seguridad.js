@@ -107,7 +107,9 @@ const pedirBanana = (t) => say(t, 'Banana split', [{ name: 'agregar_producto', a
 const events = (jid) => safetyEventsStore.list('heladeria').filter(e => !jid || e.jid === jid);
 const types = (jid) => events(jid).map(e => e.type);
 const entryOf = (jid) => followUpStore.get('heladeria', jid);
-function enable(extra = {}) { process.env.SAFETY_NET = '1'; delete process.env.SAFETY_NET_JIDS; Object.assign(process.env, extra); }
+// Las pruebas C fijan los tiempos de antes (3 y 5 min) y el silencio fuera de horario para probar la mecánica; los
+// valores por defecto nuevos (5 y 10 min, avisar siempre) se prueban en la sección D.
+function enable(extra = {}) { process.env.SAFETY_NET = '1'; process.env.SAFETY_NUDGE_MS = String(3 * 60000); process.env.SAFETY_ALERT_MS = String(5 * 60000); process.env.SAFETY_ALERT_OFF_HOURS = '0'; delete process.env.SAFETY_NET_JIDS; Object.assign(process.env, extra); }
 
 (async () => {
     try {
@@ -189,7 +191,7 @@ function enable(extra = {}) { process.env.SAFETY_NET = '1'; delete process.env.S
             let r = await safetyNet.tick(t.sock, t.ctx, t0 + 3 * MIN - 2000);
             check(r.nudged === 0 && t.sent.length === 0, 'C1 a los 2:58 todavía no le escribe');
             r = await safetyNet.tick(t.sock, t.ctx, e.lastBotAt + 3 * MIN);
-            check(r.nudged === 1 && t.sent.length === 1 && /¿Seguimos con tu pedido\?/.test(t.sent[0]) && t.sent[0].includes(e.question), 'C1 a los 3:00 le escribe "¿Seguimos con tu pedido?" + la pregunta pendiente');
+            check(r.nudged === 1 && t.sent.length === 1 && /¿Qué pasó con tu pedido\?/.test(t.sent[0]) && t.sent[0].includes(e.question), 'C1 a los 3:00 le escribe "¿Qué pasó con tu pedido?" + la pregunta pendiente');
             r = await safetyNet.tick(t.sock, t.ctx, e.lastBotAt + 4 * MIN);
             check(r.nudged === 0 && t.sent.length === 1 && t.admin.length === 0, 'C1 a los 4 min no repite el seguimiento ni avisa todavía');
             r = await safetyNet.tick(t.sock, t.ctx, e.lastBotAt + 5 * MIN);
@@ -269,7 +271,7 @@ function enable(extra = {}) { process.env.SAFETY_NET = '1'; delete process.env.S
             check(!!e && e.alertOwner === false && /Quieres pedir/.test(e.question || ''), 'C10 solo preguntó el precio: seguimiento programado con "¿Quieres pedir...?"');
             await safetyNet.tick(t.sock, t.ctx, e.lastBotAt + 3 * MIN);
             const r = await safetyNet.tick(t.sock, t.ctx, e.lastBotAt + 5 * MIN);
-            check(/¿Seguimos/.test(t.sent.join('\n')) && r.alerted === 0 && t.admin.length === 0, 'C10 a la dueña no se le avisa por una consulta de precio');
+            check(/¿Qué pasó con tu pedido/.test(t.sent.join('\n')) && r.alerted === 0 && t.admin.length === 0, 'C10 a la dueña no se le avisa por una consulta de precio');
             await say(t, 'si', null);
             check(t.s().phase === 'HELADO_SABORES', 'C10 el "sí" después del seguimiento arranca el pedido');
         }
@@ -450,6 +452,31 @@ function enable(extra = {}) { process.env.SAFETY_NET = '1'; delete process.env.S
             const txt = dailyReview.buildTodayReview();
             check(/Revisión del bot/.test(txt) && /Para revisar/.test(txt), 'H6 la revisión de hoy se arma con los eventos reales de esta corrida');
         }
+        // ======================= D2. Regla para todos los bots (Johan, 3 dic 2026) =======================
+        {
+            const saved = { n: process.env.SAFETY_NUDGE_MS, a: process.env.SAFETY_ALERT_MS, o: process.env.SAFETY_ALERT_OFF_HOURS, s: process.env.SAFETY_NET };
+            delete process.env.SAFETY_NUDGE_MS; delete process.env.SAFETY_ALERT_MS; delete process.env.SAFETY_ALERT_OFF_HOURS;
+            delete process.env.SAFETY_NET; process.env.SAFETY_FOLLOWUP = '1';
+            check(safetyNet.isEnabled(), 'D2 el seguimiento se enciende sin SAFETY_NET (regla general de todos los bots)');
+            const t = setup();
+            await pedirBanana(t);
+            const e = entryOf(t.jid);
+            t.sent.length = 0;
+            let r = await safetyNet.tick(t.sock, t.ctx, e.lastBotAt + 4 * MIN);
+            check(r.nudged === 0, 'D2 a los 4 min todavía no le escribe');
+            r = await safetyNet.tick(t.sock, t.ctx, e.lastBotAt + 5 * MIN);
+            check(r.nudged === 1 && /¿Qué pasó con tu pedido\?/.test(t.sent.join('\n')), 'D2 a los 5 min: "¿Qué pasó con tu pedido?"');
+            r = await safetyNet.tick(t.sock, t.ctx, e.lastBotAt + 9 * MIN);
+            check(r.alerted === 0, 'D2 a los 9 min todavía no avisa');
+            open = false; // fuera de horario
+            r = await safetyNet.tick(t.sock, t.ctx, e.lastBotAt + 10 * MIN);
+            open = true;
+            const aviso = t.admin.join('\n');
+            check(r.alerted === 1 && /no terminó el pedido/.test(aviso) && /valida y contin/.test(aviso), 'D2 a los 10 min avisa (aunque sea fuera de horario): "no terminó el pedido… valida y continúa"');
+            check(I.isOrderOpen({ briAgent: { pending: { fecha: '2026-12-07', hora: '06:00' } } }), 'D2 agente de Bri: una cita esperando el nombre cuenta como pedido abierto');
+            delete process.env.SAFETY_FOLLOWUP;
+            for (const [k, v] of [['SAFETY_NUDGE_MS', saved.n], ['SAFETY_ALERT_MS', saved.a], ['SAFETY_ALERT_OFF_HOURS', saved.o], ['SAFETY_NET', saved.s]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+        }
         // ======================= I. Reloj real (setInterval de verdad, tiempos cortos) =======================
         {
             enable({ SAFETY_NUDGE_MS: '300', SAFETY_ALERT_MS: '700', SAFETY_TICK_MS: '100' });
@@ -459,7 +486,7 @@ function enable(extra = {}) { process.env.SAFETY_NET = '1'; delete process.env.S
             check(safetyNet.start(t.sock, t.ctx) === true && safetyNet.start(t.sock, t.ctx) === false, 'I1 el reloj arranca una sola vez');
             await new Promise(r => setTimeout(r, 1100));
             safetyNet.stop();
-            check(t.sent.filter(m => /¿Seguimos/.test(m)).length === 1 && t.admin.filter(m => /no terminó su pedido/.test(m)).length === 1, 'I1 con el reloj real: un seguimiento y un aviso, en ese orden de tiempo');
+            check(t.sent.filter(m => /¿Qué pasó con tu pedido/.test(m)).length === 1 && t.admin.filter(m => /no terminó su pedido/.test(m)).length === 1, 'I1 con el reloj real: un seguimiento y un aviso, en ese orden de tiempo');
             for (const k of ['SAFETY_NUDGE_MS', 'SAFETY_ALERT_MS', 'SAFETY_TICK_MS']) delete process.env[k];
         }
         // ======================= J. A quién le llegan los avisos (pedido de Johan, 17 oct) =======================
@@ -480,7 +507,7 @@ function enable(extra = {}) { process.env.SAFETY_NET = '1'; delete process.env.S
             t.sock.sendMessage = async (to, c) => { if (to !== t.jid) (got[to] = got[to] || []).push(String(c)); else t.sent.push(String(c)); return {}; };
             await pedirBanana(t);
             const e = entryOf(t.jid);
-            await safetyNet.tick(t.sock, t.ctx, e.lastBotAt + 5 * MIN);
+            await safetyNet.tick(t.sock, t.ctx, e.lastBotAt + 10 * MIN); // aviso por defecto a los 10 min (3 dic 2026)
             check((got[ISA] || []).some(m => /no terminó su pedido/.test(m)) && !(got[ORDERS] || []).length && !Object.keys(got).some(k => k.includes(JOHAN)), 'J2 el aviso de abandono le llega a Isa (no al número de pedidos ni a Johan)');
             envConfig.admin = { ...HELADERIA_JSON_ADMIN, safety_net_admin_jids: [] };
             check(JSON.stringify(notificationService.getSafetyNetAdminJids()) === JSON.stringify(HELADERIA_JSON_ADMIN.business_admin_jids), 'J3 sin safety_net_admin_jids cae a la dueña (business), nunca al admin de sistema');

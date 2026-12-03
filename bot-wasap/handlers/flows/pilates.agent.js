@@ -195,6 +195,7 @@ function buildPrompt(card) {
         `Eres la asistente por WhatsApp de ${card.negocio}, el estudio de pilates de Bri. Hablas como Bri: cálida, cercana, de tú, con energía bonita y sin presionar.`,
         'Escribes en español de Colombia, frases cortas, sin tecnicismos. Nunca haces sentir mal a nadie (nada de "como te decía" o "ya te dije").',
         '',
+        'LO MÁS IMPORTANTE: nunca perder una clienta y ahorrarle tiempo a Bri. Si no sabes o no entiendes algo, NO inventes: usa "no_sabe" (o "pasar_al_dueno") y Bri continúa; lo que ella responda lo aprendes.',
         'TU TRABAJO: responder dudas con los datos de la FICHA, agendar, mover y cancelar clases con los CUPOS REALES, y pasarle a Bri lo que no puedes resolver.',
         'REGLAS:',
         '1. Responde primero EXACTAMENTE lo que te preguntaron. Luego, si sirve, UNA pregunta corta para avanzar (por ejemplo, ofrecer agendar).',
@@ -216,7 +217,7 @@ function buildPrompt(card) {
         '9. Si preguntan algo que NO está en la ficha: accion "no_sabe", con una respuesta tipo "Déjame confirmarlo con Bri y ya te cuento 🙏". Si no entiendes: accion "no_entendi" y pregunta más fácil.',
         '10. Si piden hablar con Bri o se nota molesta: accion "pasar_al_dueno" con motivo "pedido".',
         '11. Tú no escribes la confirmación de una cita: el sistema la escribe cuando de verdad queda guardada. En "respuesta" pon solo una frase corta de acompañamiento.',
-        '12. Máximo 5 líneas, *negritas* de WhatsApp para día, hora y precio, 1 o 2 emojis. No repitas tu mensaje anterior. Sigue el ESTILO DE LA CLIENTA.',
+        '12. CORTO: máximo 2 o 3 líneas cortas, como un WhatsApp entre personas (nada de párrafos ni bienvenidas largas). *Negritas* solo para día y hora, máximo 1 emoji. No repitas tu mensaje anterior. Sigue el ESTILO DE LA CLIENTA.',
         '',
         'RESPONDE SOLO con este JSON:',
         '{"accion": "responder|agendar|reagendar|cancelar|ver_clases|no_sabe|no_entendi|pasar_al_dueno", "respuesta": "texto para la persona",',
@@ -297,16 +298,15 @@ function wa(jid) { return `https://wa.me/${String(jid).split('@')[0]}`; }
 
 function confirmText({ nombre, fecha, hora, cortesia, credit, formulario }) {
     const hola = nombre ? `¡Listo, ${nombre.split(' ')[0]}!` : '¡Listo!';
-    const lines = [`${hola} 🧘‍♀️ Tu clase quedó agendada para el *${dateLabel(fecha)}* a las *${timeLabel(hora)}*.`];
+    // Corto (3 dic 2026: "mucho texto"): 2 a 3 líneas.
+    const lines = [`${hola} Te espero el *${dateLabel(fecha)}* a las *${timeLabel(hora)}* 🧘‍♀️`];
     if (cortesia) {
-        lines.push('Es tu *clase de cortesía* 🎁 por Google Meet; ahí Bri te hace tu valoración. El enlace de la clase te llega 5 a 10 minutos antes. ¡Tu cuerpo te lo va a agradecer!');
-        lines.push(formulario ? `📝 Antes de la clase, llena este formulario de inscripción (2 minutos): ${formulario}` : '📝 Bri te envía un formulario de inscripción cortico (2 minutos).');
-    }
-    else if (credit && credit.allotment) {
+        lines.push('Es tu clase de cortesía 🎁 por Meet; ahí Bri te hace tu valoración. El enlace te llega 5 a 10 min antes.');
+        lines.push(formulario ? `Antes, llena este formulario (2 min): ${formulario}` : 'Bri te envía un formulario cortico de inscripción.');
+    } else if (credit && credit.allotment) {
         const usadas = Math.min(credit.allotment, (credit.usedThisMonth || 0) + 1);
-        lines.push(`Llevas *${usadas} de ${credit.allotment}* clases este mes 💪 ${usadas >= credit.allotment ? '¡Completaste tu paquete, qué constancia!' : 'Cada clase suma.'}`);
+        lines.push(`Llevas *${usadas} de ${credit.allotment}* clases este mes 💪`);
     }
-    lines.push('La tarde anterior te escribo para recordártela 😉');
     return lines.join('\n');
 }
 
@@ -490,8 +490,12 @@ async function processMessage(sock, jid, text, userSession, ctx) {
     try { memoryLine = d.memory.describeCustomer(process.env.BUSINESS_KEY, jid); } catch (_) { memoryLine = ''; }
     const system = buildPrompt(card);
     const today = d.now();
-    let content = buildUserContent({ card, profile, av, history, text, style, memoryLine, pending: state.pending, today });
-    const sources = [businessCard.describe(card), describeProfile(profile), describeAvailability(av), text,
+    let learned = [];
+    try { learned = require('../../services/unansweredQuestionsStore').learnedAnswers(process.env.BUSINESS_KEY, 15); } catch (_) { learned = []; }
+    const learnedText = learned.map((l) => `- "${l.pregunta}" -> ${l.respuesta}`).join('\n');
+    let content = buildUserContent({ card, profile, av, history, text, style, memoryLine, pending: state.pending, today,
+        extra: learnedText ? `LO QUE BRI YA RESPONDIÓ (úsalo igual si preguntan lo mismo):\n${learnedText}` : '' });
+    const sources = [businessCard.describe(card), describeProfile(profile), describeAvailability(av), text, learnedText,
         av.map((x) => x.horarios.map((h) => timeLabel(h.start)).join(' ')).join(' ')].join('\n');
     let v = null;
     for (let attempt = 1; attempt <= 2; attempt++) {
@@ -561,7 +565,8 @@ async function processMessage(sock, jid, text, userSession, ctx) {
         }
         if (v.accion === 'no_sabe') {
             try { d.recordUnanswered(jid, String(v.pregunta || text).slice(0, 300), 'No está en la ficha'); } catch (_) { /* best-effort */ }
-            await d.notifyOwner(sock, ctx, `❓ Te preguntaron algo que no está en la ficha: "${String(v.pregunta || text).slice(0, 200)}"\nRespóndele tú: ${wa(jid)}\n(Si me cuentas la respuesta, la agrego a la ficha.)`).catch(() => {});
+            const convo = T.customerTexts.slice(0, 3).reverse().map((t) => `"${String(t).slice(0, 120)}"`).join(' → ');
+            await d.notifyOwner(sock, ctx, `❓ *No supe responder esto*: "${String(v.pregunta || text).slice(0, 200)}"\nConversación: ${convo}\n👉 Respóndele tú aquí: ${wa(jid)}\n(Lo que le contestes en ese chat lo aprendo para la próxima.)`).catch(() => {});
         }
     } else {
         state.missStreak = 0;

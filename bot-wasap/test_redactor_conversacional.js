@@ -114,7 +114,9 @@ const W = require('./services/conversationWriter');
             let seen = null;
             const writer = async (system, content) => { seen = { system, content }; return '¡Claro que sí! 😊 El litro vale *$ 24.000*, cualquier sabor el mismo precio. ¿Te lo preparo de ron con pasas?'; };
             const c = client('573333000001@c.us', writer);
-            const out = await c.say('cuanto vale un litro de ron con pasas', [C('informar_precios', { productos: ['Litros de Helado'], sabor: 'ron con pasas' })]);
+            const all = await c.say('cuanto vale un litro de ron con pasas', [C('informar_precios', { productos: ['Litros de Helado'], sabor: 'ron con pasas' })]);
+            // Las 2 fotos del menú (3 dic 2026) acompañan la primera pregunta de precios; aquí se mira el TEXTO.
+            const out = all.filter((m) => !/^\[imagen\]/.test(m));
             check(out.length === 1 && /cualquier sabor el mismo precio/.test(out[0]), `2) un solo mensaje escrito por la IA: "${out[0]}"`);
             check(seen && /DATOS DEL SISTEMA/.test(seen.content) && /\$\s?24\.000/.test(seen.content) && /Mundo Helados/.test(seen.system), '2) la IA recibe los datos verdaderos y la personalidad de la heladería');
         }
