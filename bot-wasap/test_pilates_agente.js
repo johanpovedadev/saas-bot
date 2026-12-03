@@ -98,11 +98,12 @@ function activeBookings(jid) { return store.getActiveBookingByJid(jid); }
     owner.length = 0;
     script = [
         { accion: 'responder', respuesta: 'El plan de 4 clases vale *$350.000* 😊' },  // inventado: se descarta
-        { accion: 'pasar_al_dueno', motivo: 'venta', respuesta: '¡Hola! Soy la asistente virtual de Bri 😊 Los valores te los da Bri según tu objetivo, y tu primera clase es de cortesía 🎁' }
+        { accion: 'pasar_al_dueno', motivo: 'venta', respuesta: '¡Hola! Qué gusto 😊 Los valores te los da Bri según tu objetivo, y tu primera clase es de cortesía 🎁' }
     ];
     let r = await turn(curiosa, 'hola cuanto vale el mes?', sCur);
     check(!/350/.test(r.reply), 'el precio inventado ($350.000) nunca le llega a la persona');
-    check(/asistente virtual/.test(r.reply), 'se presenta como asistente virtual (lo pidió Bri)');
+    check(!/asistente virtual/.test(r.reply), 'saludo natural, sin "asistente virtual"');
+    check(/NO te presentes como "asistente virtual"/.test(agent.buildPrompt({ negocio: 'Bri Pilates' })) && /nunca mientas/.test(agent.buildPrompt({ negocio: 'Bri Pilates' })), 'el prompt pide naturalidad sin mentir si preguntan si es un bot');
     check(sCur.phase === PHASE.WAITING_HUMAN && owner.some((t) => /VENTA/.test(t)), 'pregunta de valores: pasa a Bri como venta');
     check(/FICHA DEL ESTUDIO/.test(prompts[0]) && /persona nueva/.test(prompts[0]), 'la IA recibe la ficha y sabe que es persona nueva');
     check(!/400\.000/.test(prompts[0]), 'la ficha no le da precios a la IA (los da Bri)');
