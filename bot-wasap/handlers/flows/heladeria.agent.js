@@ -1510,7 +1510,9 @@ const hooks = {
     isBroadcast: (text) => heladeriaAi.isAutomatedBroadcast(text, { deterministic: true }),
     // Respuestas conversacionales (sin menús numerados ni códigos) - ver
     // heladeria.agent.presenter.js.
-    present: (messages, T) => presenter.present(messages, T),
+    // Las fotos del menú que se agregan al final del turno (sendMenuPhotosIfNeeded) se pasan ADELANTE: primero el menú
+    // y después la respuesta, así la pregunta del bot queda de última, a la vista (3 dic 2026).
+    present: (messages, T) => presenter.present(menuPhotosFirst(messages, T), T),
     // "Hola, quiero..." -> saludo corto, sin el menú de bienvenida.
     greetShort: (T) => say(T.sock, T.jid, `¡Holiii! ☺️`, T.ctx),
     // Un helado que quedó esperando la cantidad: 1 unidad, sin preguntar (ver autoAdvance).
@@ -1535,6 +1537,19 @@ async function sendMenuPhotosIfNeeded(T) {
     await I.sendMenuImages(T.sock, T.jid, T.ctx);
     us._menuImagesAt = Date.now();
     T.menuImagesSent = true;
+    T.autoMenuPhotos = 2;
+}
+
+function menuPhotosFirst(messages, T) {
+    const n = T && T.autoMenuPhotos;
+    if (!n || !Array.isArray(messages)) return messages;
+    const idx = [];
+    for (let i = messages.length - 1; i >= 0 && idx.length < n; i--) {
+        if (messages[i] && typeof messages[i].content !== 'string') idx.unshift(i);
+    }
+    if (!idx.length) return messages;
+    const set = new Set(idx);
+    return [...idx.map((i) => messages[i]), ...messages.filter((_, i) => !set.has(i))];
 }
 
 const texts = {
