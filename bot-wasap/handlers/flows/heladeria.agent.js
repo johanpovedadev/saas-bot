@@ -1484,7 +1484,7 @@ const hooks = {
     continueShoppingFromPostAdd: (T) => I.handlePostAdd(T.sock, T.jid, '1', '1', T.userSession, T.ctx),
     async showCartWhileBuilding(T) {
         const s = I.formatCarritoSummary(core.ensureCarrito(T.userSession));
-        await say(T.sock, T.jid, s ? `🛒 *Tu pedido:*\n${s.text}\n💰 *Total: ${money(s.total)}*` : '🛒 Todavía no hay productos terminados en tu pedido.', T.ctx);
+        await say(T.sock, T.jid, s ? `🛒 *Tu pedido hasta ahora:*\n${s.text}\n💰 *Total: ${money(s.total)}*` : '🛒 Todavía no hay productos terminados en tu pedido.', T.ctx);
     },
     sendPostAddOptions: (T) => I.sendPostAddOptions(T.sock, T.jid, T.ctx, T.userSession),
     sendMenu: async (T) => { await I.sendMenuImages(T.sock, T.jid, T.ctx); T.userSession._menuImagesAt = Date.now(); T.menuImagesSent = true; },

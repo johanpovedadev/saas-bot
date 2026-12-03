@@ -273,7 +273,7 @@ function sendPostAddOptions(sock, jid, ctx, userSession) {
     const carrito = userSession ? ensureCarrito(userSession) : null;
     const summary = formatCarritoSummary(carrito);
     const cartBlock = summary
-        ? `🛒 *Tu pedido:*\n${summary.text}\n💰 *Total: ${money(summary.total)}*\n\n`
+        ? `🛒 *Tu pedido hasta ahora:*\n${summary.text}\n💰 *Total: ${money(summary.total)}*\n\n`
         : '';
     return say(sock, jid,
         `${cartBlock}¿Qué deseas hacer ahora?\n\n` +

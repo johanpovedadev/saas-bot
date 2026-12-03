@@ -101,7 +101,7 @@ function client(jid) {
         {
             const c = client('573222000001@c.us');
             const out = (await c.say('qué tienen de lulo?', [C('productos_con_sabor', { sabor: 'lulo' })])).join('\n');
-            check(/\*Lulo\* sí lo tenemos/.test(out) && /Cono Sencillo\* — \$\s?5\.000 \(1 sabor\)/.test(out) && /Litros de Helado\* — \$\s?24\.000 \(2 sabores\)/.test(out), '1) "qué tienen de lulo": productos donde va, con precio y cuántos sabores');
+            check(/\*Lulo\* sí lo tenemos/.test(out) && /Cono Sencillo\* \$\s?5\.000 · 1 sabor/.test(out) && /Litros de Helado\* \$\s?24\.000 · 2 sabores/.test(out), '1) "qué tienen de lulo": productos donde va, con precio y cuántos sabores (una línea cada uno, 3 dic 2026)');
             check(/¿Cuál te provoca\?/.test(out) && !/elige \*\d/.test(out), '1) termina con una sola pregunta, sin arrancar un pedido');
         }
         // 2) Sabor que no hay -> claro, con los que sí hay

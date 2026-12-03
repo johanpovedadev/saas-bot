@@ -42,7 +42,7 @@ async function handle(text, s) {
 
         await handle('s1 s2', s);
         const out1 = await handle('1', s); // cantidad 1, sin toppings -> post add
-        check(/Tu pedido:/.test(out1), 'al terminar el PRIMER producto, ya muestra el carrito completo');
+        check(/Tu pedido hasta ahora/.test(out1), 'al terminar el PRIMER producto, ya muestra el carrito completo');
         check(/Copa Osito/.test(out1), 'el carrito muestra el producto recién agregado');
         check(/Total: \$/.test(out1), 'el carrito muestra el total');
 
