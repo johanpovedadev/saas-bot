@@ -1357,6 +1357,22 @@ async function processSocketMessage(sock, msg, messageData, ctx) {
         }
     }
 
+    // Freno bot contra bot (services/botLoopGuard.js, incidente de Bri Pilates dic 2026): si este chat parece otro
+    // bot (contesta al instante, repite, o escribe demasiado), no se le responde y la administración recibe un aviso.
+    if (messageData.from && !messageData.fromMe && !/@g\.us|status@broadcast|@newsletter/.test(messageData.from)) {
+        const loopGuard = require('../services/botLoopGuard');
+        let isAdmin = false;
+        try { isAdmin = require('../services/notificationService').getAdminJids().some((a) => String(a).split('@')[0] === String(messageData.from).split('@')[0]); } catch (_) { isAdmin = false; }
+        const verdict = loopGuard.onIncoming(ctx, messageData.from, messageData.text || messageData.mediaType || '', Date.now(), { isAdmin });
+        if (verdict.block) {
+            logger.warn(`[freno-bots] ${messageData.from} ignorado: ${verdict.reason}`);
+            if (verdict.justMuted && loopGuard.shouldAlertOnce(ctx, `chat:${messageData.from}:${Date.now()}`)) {
+                try { await require('../services/notificationService').notifyAdmin(sock, ctx, loopGuard.alertText(messageData.from, verdict.reason)); } catch (_) { /* best-effort */ }
+            }
+            return;
+        }
+    }
+
     // Handle audio/image messages BEFORE text validation (media may have no caption)
     if (messageData.mediaType === 'audio' || messageData.mediaType === 'image') {
         // Ignorar media de grupos/estados/boletines y propios (igual que shouldProcessMessage)
