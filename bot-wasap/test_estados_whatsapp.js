@@ -23,6 +23,8 @@ function fakeClient(fail = false) {
     return { sent, sendMessage: async (to, media, opts) => { if (fail) throw new Error('sin conexión'); sent.push({ to, file: path.basename(media.path), caption: opts.caption || '' }); } };
 }
 const config = { perDay: 3, gapMin: 5, gapMax: 10 };
+// En la prueba de ráfaga el plan diario va apagado: si no, a veces le tocaba una hora del mediodía y se cruzaba.
+const burstOnly = { ...config, perDay: 0 };
 const minutesOf = (ts) => { const d = new Date(ts); return d.getHours() * 60 + d.getMinutes(); };
 
 (async () => {
@@ -54,15 +56,15 @@ const minutesOf = (ts) => { const d = new Date(ts); return d.getHours() * 60 + d
     const state = {};
     fs.writeFileSync(d.trigger, '3');
     let now = new Date(2026, 11, 5, 12, 0, 0);
-    await S.tick(client, d, state, now, { config, deps: { wweb: fakeWweb } });
+    await S.tick(client, d, state, now, { config: burstOnly, deps: { wweb: fakeWweb } });
     check(client.sent.length === 1 && client.sent[0].to === 'status@broadcast', 'el primero sale de una, como estado');
     check(client.sent[0].file === '01_respira.jpg' && client.sent[0].caption === 'Respira profundo 🌿', 'en orden y con su texto del .txt');
     check(!fs.existsSync(d.trigger), 'la orden "publicar_ahora" se usa una sola vez');
     check(fs.readdirSync(d.done).some((f) => f.endsWith('01_respira.jpg')) && fs.readdirSync(d.done).some((f) => f.endsWith('01_respira.txt')), 'lo publicado pasa a "publicados" con su texto');
     now = new Date(now.getTime() + 4 * 60000);
-    await S.tick(client, d, state, now, { config, deps: { wweb: fakeWweb } });
+    await S.tick(client, d, state, now, { config: burstOnly, deps: { wweb: fakeWweb } });
     check(client.sent.length === 1, 'a los 4 minutos todavía no sale el segundo');
-    for (let m = 5; m <= 25; m++) await S.tick(client, d, state, new Date(new Date(2026, 11, 5, 12, 0, 0).getTime() + m * 60000), { config, deps: { wweb: fakeWweb } });
+    for (let m = 5; m <= 25; m++) await S.tick(client, d, state, new Date(new Date(2026, 11, 5, 12, 0, 0).getTime() + m * 60000), { config: burstOnly, deps: { wweb: fakeWweb } });
     check(client.sent.length === 3 && client.sent[1].caption === '' && client.sent[2].file === '03_cortesia.jpg', 'salen los 3 de la ráfaga, en orden');
 
     console.log('\n3) Plan diario en marcha');
