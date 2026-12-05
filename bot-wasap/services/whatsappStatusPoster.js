@@ -96,6 +96,24 @@ function writeLog(d, log) {
     fs.writeFileSync(d.log, JSON.stringify(log, null, 2));
 }
 
+/**
+ * whatsapp-web.js (1.34.7 y 1.34.8) llama WAWebStatusGatingUtils.canCheckStatusRankingPosterGating(), que la versión
+ * actual de WhatsApp Web ya no tiene: el estado falla con "is not a function" (5 dic 2026, primera prueba real). Se
+ * le pone una versión que responde "no" (el estado no entra al ranking de estados), solo si falta.
+ */
+async function ensureStatusShim(client) {
+    if (!client || !client.pupPage || typeof client.pupPage.evaluate !== 'function') return 'sin_pagina';
+    return client.pupPage.evaluate(() => {
+        try {
+            const m = window.require('WAWebStatusGatingUtils');
+            if (!m) return 'sin_modulo';
+            if (typeof m.canCheckStatusRankingPosterGating === 'function') return 'ya_existe';
+            m.canCheckStatusRankingPosterGating = () => false;
+            return typeof m.canCheckStatusRankingPosterGating === 'function' ? 'agregado' : 'no_se_pudo';
+        } catch (e) { return `error: ${e.message}`; }
+    });
+}
+
 /** Publica el siguiente estado. Devuelve { ok, file?, reason? }. Nunca lanza. */
 async function postNext(client, d, now, deps = {}) {
     const item = nextItem(d);
@@ -103,6 +121,8 @@ async function postNext(client, d, now, deps = {}) {
     try {
         const { MessageMedia } = deps.wweb || require('whatsapp-web.js');
         const media = MessageMedia.fromFilePath(item.full);
+        const shim = await ensureStatusShim(client);
+        if (shim !== 'ya_existe' && shim !== 'sin_pagina') logger.info(`[estados] ajuste de WhatsApp Web: ${shim}`);
         await client.sendMessage(STATUS_CHAT, media, item.caption ? { caption: item.caption } : {});
         moveToDone(d, item, now);
         const log = readLog(d);
@@ -167,4 +187,4 @@ function startStatusPoster(client, businessKey) {
     return timer;
 }
 
-module.exports = { startStatusPoster, tick, planDay, burstGaps, nextItem, dirs, ensureDirs, WINDOWS, STATUS_CHAT };
+module.exports = { startStatusPoster, ensureStatusShim, tick, planDay, burstGaps, nextItem, dirs, ensureDirs, WINDOWS, STATUS_CHAT };
