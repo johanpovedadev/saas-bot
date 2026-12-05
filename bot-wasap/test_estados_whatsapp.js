@@ -80,6 +80,13 @@ const minutesOf = (ts) => { const d = new Date(ts); return d.getHours() * 60 + d
     const r = await S.tick(fakeClient(true), d, {}, new Date(2026, 11, 7, 9), { config, deps: { wweb: fakeWweb } });
     check(r && r.ok === false && fs.existsSync(path.join(d.pending, '05_falla.jpg')), 'no se pierde el archivo: queda para el siguiente intento');
 
+    console.log('\n4b) Ajuste para WhatsApp Web actual');
+    const mod = {};
+    const page = { evaluate: async (fn) => { const w = global.window; global.window = { require: () => mod }; try { return fn(); } finally { global.window = w; } } };
+    check(await S.ensureStatusShim({ pupPage: page }) === 'agregado' && mod.canCheckStatusRankingPosterGating() === false, 'si falta la función de WhatsApp Web, se agrega y responde "no"');
+    check(await S.ensureStatusShim({ pupPage: page }) === 'ya_existe', 'si ya existe, no se toca');
+    check(await S.ensureStatusShim({}) === 'sin_pagina', 'sin navegador (pruebas) no hace nada');
+
     console.log('\n5) Apagado por defecto');
     delete process.env.STATUS_ENABLED;
     check(S.startStatusPoster(fakeClient(), 'x') === null, 'sin STATUS_ENABLED=1 no publica nada');
