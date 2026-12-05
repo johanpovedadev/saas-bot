@@ -158,6 +158,11 @@ async function checkPageHealth() {
 }
 
 async function checkDjango() {
+    // Negocios que no usan el backend de productos (ej. Bri Pilates) no deben recibir "DJANGO OFFLINE" (5 dic 2026).
+    if (process.env.HEALTH_DJANGO === '0') {
+        STATE.django = { status: 'N/A', lastCheck: new Date().toISOString(), lastError: null };
+        return;
+    }
     const baseUrl = envConfig.backend?.apiBase || 'http://127.0.0.1:8001/api';
     const hostMatch = baseUrl.match(/https?:\/\/([^:\/]+)(?::(\d+))?/);
     if (!hostMatch) {
