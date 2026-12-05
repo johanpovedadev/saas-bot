@@ -13,6 +13,7 @@ const PHASE = require('../utils/phases');
 const leadsTracker = require('../lion-leads-readonly');
 const chatHistory = require('../lion-chat-readonly');
 const messageButtons = require('../utils/messageButtons');
+const loopGuard = require('./botLoopGuard');
 
 // Validación y fallback para business.location
 if (!envConfig.business.location || typeof envConfig.business.location !== 'object') {
@@ -254,7 +255,29 @@ async function sendTypingIndicator(sock, jid) {
  * en canales sin botones se agregan al texto como opciones numeradas (ver utils/messageButtons.js).
  * Sin `options` se comporta igual que siempre.
  */
+function isAdminJid(jid) {
+    try {
+        const digits = String(jid || '').split('@')[0];
+        return require('./notificationService').getAdminJids().some((a) => String(a).split('@')[0] === digits);
+    } catch (_) { return false; }
+}
+
+/** Aviso del freno bot-contra-bot a la administración (una vez por chat silenciado / por pausa). */
+async function alertLoopGuard(sock, ctx, key, text) {
+    if (!loopGuard.shouldAlertOnce(ctx, key)) return;
+    try { await require('./notificationService').notifyAdmin(sock, ctx, text); } catch (e) { logger.error(`[freno-bots] no se pudo avisar: ${e.message}`); }
+}
+
 async function say(sock, jid, text, ctx, options) {
+    // Freno bot contra bot (services/botLoopGuard.js): un chat que parece otro bot, o demasiados mensajes seguidos,
+    // no recibe más respuestas. Los avisos a la administración siempre pasan.
+    const guard = loopGuard.beforeSend(ctx, jid, Date.now(), { isAdmin: isAdminJid(jid) });
+    if (!guard.allow) {
+        logger.warn(`[freno-bots] no se envía a ${jid}: ${guard.reason}`);
+        if (guard.justMuted) await alertLoopGuard(sock, ctx, `chat:${jid}:${Date.now()}`, loopGuard.alertText(jid, guard.reason));
+        if (guard.justPaused) await alertLoopGuard(sock, ctx, `pausa:${Math.floor(Date.now() / 60000)}`, `⚠️ *Freno de seguridad*: el bot se pausó 5 minutos porque mandó ${guard.reason}. Así evitamos un bloqueo de WhatsApp. Vuelve solo.`);
+        return null;
+    }
     const buttons = options && options.buttons ? messageButtons.normalizeButtons(options.buttons) : [];
     if (buttons.length > 0) {
         messageButtons.rememberButtons(ctx, jid, buttons);
