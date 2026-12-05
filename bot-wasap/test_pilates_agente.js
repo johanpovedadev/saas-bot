@@ -289,6 +289,7 @@ function activeBookings(jid) { return store.getActiveBookingByJid(jid); }
     for (const [k, jid] of Object.entries(conf)) {
         const nom = { si: 'Rosa', salud: 'Lucía', personal: 'Fabio' }[k];
         store.upsertLocalClient(jid, nom, jid.split('@')[0], 8);
+        store.incrementSessionCount(sesMan.id); // la sesión cuenta sus reservas (sin esto, un sábado no hay nada que recordar)
         store.saveBooking({ id: `conf_${k}`, jid, name: nom, day: 'lunes', timeLabel: '6:00', status: 'confirmada', sessionId: sesMan.id });
     }
     const ctxR = { sessions: {} };
