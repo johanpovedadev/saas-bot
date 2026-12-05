@@ -264,6 +264,7 @@ function activeBookings(jid) { return store.getActiveBookingByJid(jid); }
     check(!/cómoda/.test(r.reply) && r.reply.length <= 300, `la respuesta larga se descarta y sale la corta: "${r.reply}"`);
     const pr = agent.buildPrompt({ negocio: 'Bri Pilates' });
     check(/NO SUPONGAS QUE ES MUJER/.test(pr) && /UNA frase corta y sencilla de apoyo/.test(pr), 'el prompt pide no suponer el género y apoyo corto');
+    check(/cómo habla de sí misma la persona/.test(pr) && /estoy cansado/.test(pr) && /habla neutro/.test(pr), 'el género sale de cómo habla la persona; si no se sabe, neutro');
     check(!/Bienvenida/.test(require('./handlers/flows/pilates.closedFlows').NO_INFO + ' ' + r.reply), 'el saludo fijo es neutro');
 
     console.log('\n7) Nunca sin respuesta');
