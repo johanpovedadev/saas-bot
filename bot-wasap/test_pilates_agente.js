@@ -132,7 +132,7 @@ function activeBookings(jid) { return store.getActiveBookingByJid(jid); }
     ];
     r = await turn(curiosa, 'cuanto vale el mes y como funciona?', sCur);
     check(!/350/.test(r.reply), 'el precio inventado ($350.000) nunca le llega a la persona');
-    check(/en la cortesía te cuento todo/.test(r.reply) && /clase de cortesía/.test(r.reply) && /Bienvenida/.test(r.reply), `solo invita a la cortesía: "${r.reply.replace(/\n/g, ' / ')}"`);
+    check(/en la cortesía te cuento todo/.test(r.reply) && /clase de cortesía/.test(r.reply) && /Te saluda/.test(r.reply), `solo invita a la cortesía: "${r.reply.replace(/\n/g, ' / ')}"`);
     check(/NO te presentes como "asistente virtual"/.test(agent.buildPrompt({ negocio: 'Bri Pilates' })) && /NUNCA se explica cómo funciona/.test(agent.buildPrompt({ negocio: 'Bri Pilates' })), 'el prompt: natural y sin explicar el servicio');
     const p0 = prompts[prompts.length - 1];
     check(/FICHA DEL ESTUDIO/.test(p0) && /persona nueva/.test(p0) && /CONVERSACIÓN GUIADA/.test(p0), 'la IA recibe la ficha, sabe que es persona nueva y en qué pregunta va');
@@ -153,7 +153,7 @@ function activeBookings(jid) { return store.getActiveBookingByJid(jid); }
     const lleno = store.findOrCreateSession('lunes', op1, '08:00', '09:00');
     while (store.incrementSessionCount(lleno.id)) { /* se llena la clase de las 8 */ }
     r = await turn(rapida, `quiero mi cortesía el ${dowName(op1)} a las 8 de la mañana`, sRap);
-    check(/Bienvenida/.test(r.reply) && /nombre/.test(r.reply), 'entiende día, jornada y hora juntos; solo falta el nombre');
+    check(/Te saluda/.test(r.reply) && /nombre/.test(r.reply), 'entiende día, jornada y hora juntos; solo falta el nombre');
     r = await turn(rapida, 'Ana', sRap);
     check(activeBookings(rapida).length === 1, 'agenda aunque la clase de las 8 esté llena (horario abierto para cortesías)');
 
@@ -253,6 +253,19 @@ function activeBookings(jid) { return store.getActiveBookingByJid(jid); }
     check(/1 clases/.test(r.reply) && owner.some((t) => /clase extra|1 clases del mes/.test(t)), 'le explica y avisa a Bri');
 
     // ---------------------------------------------------------------------------------------------------------------
+    console.log('\n6b) Corto y sin suponer que es mujer (Johan, 5 dic 2026)');
+    const hombre = '573001110040@c.us';
+    store.upsertLocalClient(hombre, 'Johan', '573001110040', 4);
+    script = [
+        { accion: 'responder', respuesta: 'Te entiendo tanto, Johan. A veces el cuerpo siente lo que el corazón no puede decir. Aquí estamos para acompañarte con mucha suavidad y cariño en tu movimiento. ¿Quieres que mantengamos tus clases así o prefieres que movamos alguna para que te sientas más cómoda? 🙏 Estamos contigo en cada paso.' },
+        { accion: 'responder', respuesta: 'Te entiendo, Johan, ánimo 💛 ¿Dejamos tus clases así o movemos alguna?' }
+    ];
+    r = await turn(hombre, 'ha sido una semana muy dura', {});
+    check(!/cómoda/.test(r.reply) && r.reply.length <= 300, `la respuesta larga se descarta y sale la corta: "${r.reply}"`);
+    const pr = agent.buildPrompt({ negocio: 'Bri Pilates' });
+    check(/NO SUPONGAS QUE ES MUJER/.test(pr) && /UNA frase corta y sencilla de apoyo/.test(pr), 'el prompt pide no suponer el género y apoyo corto');
+    check(!/Bienvenida/.test(require('./handlers/flows/pilates.closedFlows').NO_INFO + ' ' + r.reply), 'el saludo fijo es neutro');
+
     console.log('\n7) Nunca sin respuesta');
     const p4 = '573001110004@c.us';
     store.upsertLocalClient(p4, 'Diana', '573001110004', 4);

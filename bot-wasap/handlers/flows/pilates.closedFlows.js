@@ -22,7 +22,8 @@ const CORTESIA_MORNING = String(process.env.PILATES_CORTESIA_HORAS || '06:00,07:
 const AFTERNOON_DEFAULT = ['17:00', '18:00'];
 const NOON = '12:00';
 const WEEK_QUESTION_TTL_MS = 3 * 24 * 60 * 60 * 1000;
-const HELLO = '¡Hola! 😊 Bienvenida a *Bri Pilates – Movimiento Consciente*.';
+// Neutro: todavía no sabemos si escribe un hombre o una mujer (Johan, 5 dic 2026).
+const HELLO = '¡Hola! 😊 Te saluda *Bri Pilates – Movimiento Consciente*.';
 const NO_INFO = 'Te agendo la cortesía y en la cortesía te cuento todo 😊';
 const OUT_OF_SCHEDULE = 'En este momento no tenemos disponibilidad en ese horario. Sin embargo, deseamos brindarte el mejor servicio, te conecto con la persona encargada 🙏';
 const EMPATHY = ['Deseo que puedas resolverlo pronto 💛', 'Deseo que te sientas mejor 💛', 'Ánimo, todo va a salir bien 💛', 'Gracias por avisarme, que todo se resuelva pronto 💛'];
