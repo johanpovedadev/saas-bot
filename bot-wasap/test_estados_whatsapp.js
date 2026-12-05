@@ -87,6 +87,18 @@ const minutesOf = (ts) => { const d = new Date(ts); return d.getHours() * 60 + d
     check(await S.ensureStatusShim({ pupPage: page }) === 'ya_existe', 'si ya existe, no se toca');
     check(await S.ensureStatusShim({}) === 'sin_pagina', 'sin navegador (pruebas) no hace nada');
 
+    console.log('\n4c) La librería falla después de publicar');
+    const mk = (posted) => {
+        let n = 2;
+        const page = { evaluate: async (fn) => { const w = global.window; global.window = { require: (m) => (m === 'WAWebCollections' ? { Status: { getMyStatus: () => ({ msgs: { length: n } }) } } : { canCheckStatusRankingPosterGating: () => false }) }; try { return fn(); } finally { global.window = w; } } };
+        return { pupPage: page, sendMessage: async () => { if (posted) n++; throw new Error("Cannot read properties of undefined (reading 'id')"); } };
+    };
+    fs.writeFileSync(path.join(d.pending, '06_ok.jpg'), 'x');
+    let r2 = await S.tick(mk(true), d, { burst: [0] }, new Date(2026, 11, 7, 9), { config, deps: { wweb: fakeWweb, verifyDelayMs: 0 } });
+    check(r2 && r2.ok === true && !fs.existsSync(path.join(d.pending, '05_falla.jpg')), 'si el estado sí quedó, cuenta como publicado (no se repite)');
+    r2 = await S.tick(mk(false), d, { burst: [0] }, new Date(2026, 11, 7, 9), { config, deps: { wweb: fakeWweb, verifyDelayMs: 0 } });
+    check(r2 && r2.ok === false && fs.existsSync(path.join(d.pending, '06_ok.jpg')), 'si no quedó, se reporta el error y la foto espera');
+
     console.log('\n5) Apagado por defecto');
     delete process.env.STATUS_ENABLED;
     check(S.startStatusPoster(fakeClient(), 'x') === null, 'sin STATUS_ENABLED=1 no publica nada');

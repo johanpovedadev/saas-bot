@@ -114,6 +114,19 @@ async function ensureStatusShim(client) {
     });
 }
 
+/** Cuántos estados propios tiene la cuenta ahora (null si no se puede saber). Sirve para confirmar si salió. */
+async function myStatusCount(client) {
+    if (!client || !client.pupPage || typeof client.pupPage.evaluate !== 'function') return null;
+    try {
+        return await client.pupPage.evaluate(() => {
+            const st = window.require('WAWebCollections').Status.getMyStatus();
+            if (!st) return 0;
+            const msgs = st.msgs && (st.msgs.length !== undefined ? st.msgs.length : (st.msgs.models || []).length);
+            return typeof msgs === 'number' ? msgs : (st.totalCount || 0);
+        });
+    } catch (_) { return null; }
+}
+
 /** Publica el siguiente estado. Devuelve { ok, file?, reason? }. Nunca lanza. */
 async function postNext(client, d, now, deps = {}) {
     const item = nextItem(d);
@@ -123,7 +136,17 @@ async function postNext(client, d, now, deps = {}) {
         const media = MessageMedia.fromFilePath(item.full);
         const shim = await ensureStatusShim(client);
         if (shim !== 'ya_existe' && shim !== 'sin_pagina') logger.info(`[estados] ajuste de WhatsApp Web: ${shim}`);
-        await client.sendMessage(STATUS_CHAT, media, item.caption ? { caption: item.caption } : {});
+        const before = await myStatusCount(client);
+        try {
+            await client.sendMessage(STATUS_CHAT, media, item.caption ? { caption: item.caption } : {});
+        } catch (sendErr) {
+            // La librería a veces falla DESPUÉS de publicar (al leer el mensaje enviado). Si el estado sí quedó, se
+            // cuenta como publicado para no repetir la misma foto.
+            await new Promise((r) => setTimeout(r, deps.verifyDelayMs === undefined ? 4000 : deps.verifyDelayMs));
+            const after = await myStatusCount(client);
+            if (before === null || after === null || after <= before) throw sendErr;
+            logger.warn(`[estados] la librería falló (${sendErr.message}) pero el estado sí quedó publicado`);
+        }
         moveToDone(d, item, now);
         const log = readLog(d);
         log.posts.push({ at: now.toISOString(), file: item.file });
@@ -187,4 +210,4 @@ function startStatusPoster(client, businessKey) {
     return timer;
 }
 
-module.exports = { startStatusPoster, ensureStatusShim, tick, planDay, burstGaps, nextItem, dirs, ensureDirs, WINDOWS, STATUS_CHAT };
+module.exports = { startStatusPoster, ensureStatusShim, myStatusCount, tick, planDay, burstGaps, nextItem, dirs, ensureDirs, WINDOWS, STATUS_CHAT };
