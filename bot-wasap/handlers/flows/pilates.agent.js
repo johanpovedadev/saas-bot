@@ -39,7 +39,9 @@ const C = require('./pilates.closedFlows');
 
 const MODEL = process.env.PILATES_AGENT_MODEL || process.env.CART_AGENT_MODEL || 'models/gemini-3.1-flash-lite';
 const TIMEOUT_MS = Number(process.env.PILATES_AGENT_TIMEOUT_MS || 12000);
-const MAX_CHARS = 900;
+// "Los mensajes muy largos" (3 y 5 dic 2026): dos o tres frases cortas de WhatsApp caben en 260 caracteres.
+const MAX_CHARS = 260;
+const MAX_SENTENCES = 3;
 const ACTIONS = new Set(['responder', 'agendar', 'reagendar', 'cancelar', 'ver_clases', 'no_sabe', 'no_entendi', 'pasar_al_dueno']);
 const DAYS_AHEAD = 14;     // cuántos días hacia adelante se miran cupos
 const MAX_CLASS_DAYS = 6;  // cuántos días de clase se le muestran a la IA
@@ -221,6 +223,8 @@ function buildPrompt(card) {
         '7h. PERSONA NUEVA (Bri, 3 dic 2026): por WhatsApp NUNCA se explica cómo funciona el servicio ni se dan detalles. Solo se agenda su cortesía con preguntas cerradas; si pide información: "Te agendo la cortesía y en la cortesía te cuento todo".',
         '7i. Varias fechas en un mismo mensaje (clienta): pon todas en "citas" (lista de {"fecha","hora"}) con accion "agendar".',
         '7j. Clienta que pide una hora que no está en CUPOS LIBRES: accion "agendar" con esa cita igual; el sistema le responde y la conecta con Bri.',
+        '12a. NO SUPONGAS QUE ES MUJER (Johan, 5 dic 2026: "soy hombre"). Si el nombre o lo que dice deja claro el género, háblale así ("cómodo" o "cómoda"). Si no, habla neutro: "que te sientas bien" en vez de "cómoda", "te damos la bienvenida" en vez de "bienvenida".',
+        '12b. EMOCIONES: si cuenta algo personal o difícil, UNA frase corta y sencilla de apoyo ("Te entiendo, ánimo 💛"), nada poético ni dramático, y sigue con lo práctico (su clase).',
         '12. CORTO: máximo 2 o 3 líneas cortas, como un WhatsApp entre personas (nada de párrafos ni bienvenidas largas). *Negritas* solo para día y hora, máximo 1 emoji. No repitas tu mensaje anterior. Sigue el ESTILO DE LA CLIENTA.',
         '',
         'RESPONDE SOLO con este JSON:',
@@ -271,7 +275,9 @@ function validate(out, { sources, lastBot }) {
         || !!(out.cita && out.cita.fecha) || !!cleanName(out.nombre);
     const needsText = !['agendar', 'reagendar', 'cancelar', 'ver_clases'].includes(accion) && !guided;
     if (needsText && !respuesta) return { ok: false, reason: 'respuesta vacía' };
-    if (respuesta.length > MAX_CHARS) return { ok: false, reason: 'muy larga' };
+    if (respuesta.length > MAX_CHARS) return { ok: false, reason: `muy larga (máximo ${MAX_CHARS} letras)` };
+    const sentences = respuesta.split(/(?<=[.!?¿¡…])\s+(?=[¿¡A-ZÁÉÍÓÚÑ])/).filter((x) => x.trim()).length;
+    if (sentences > MAX_SENTENCES) return { ok: false, reason: `muy larga (${sentences} frases; máximo ${MAX_SENTENCES} cortas)` };
     if (/como te dec[ií]a|ya te dije|te lo repito|como ya te/i.test(respuesta)) return { ok: false, reason: 'tono de regaño' };
     const g = G.groundAnswerClaims(respuesta, sources);
     if (g.dropped.length) return { ok: false, reason: `cifras que no están en la ficha ni en la agenda: ${g.dropped.join(' | ').slice(0, 120)}` };
@@ -569,7 +575,7 @@ async function processMessage(sock, jid, text, userSession, ctx) {
         v = validate(parse(raw), { sources, lastBot });
         if (v.ok) break;
         logger.warn(`[pilates-agente] respuesta descartada (${v.reason})${attempt === 1 ? ', se pide otra' : ''}`);
-        content += `\n\nOJO: tu respuesta anterior se descartó (${v.reason}). Usa SOLO datos de la ficha y de la agenda, y responde en el JSON pedido.`;
+        content += `\n\nOJO: tu respuesta anterior se descartó (${v.reason}). Usa SOLO datos de la ficha y de la agenda, sé breve (2 o 3 frases cortas) y responde en el JSON pedido.`;
     }
     if (!v.ok) v = { ok: true, accion: 'no_entendi', respuesta: 'Perdón, no te entendí bien 🙏 ¿Me lo cuentas de otra forma? Por ejemplo: qué día quieres venir o qué quieres saber.' };
 
