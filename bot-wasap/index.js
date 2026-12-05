@@ -682,6 +682,13 @@ const startBot = async () => {
             console.warn('Jobs programados no disponibles:', e.message);
         }
 
+        // Estados de WhatsApp automáticos (solo con STATUS_ENABLED=1 en .env.<negocio>): 3 al día a horas al azar.
+        try {
+            require('./services/whatsappStatusPoster').startStatusPoster(sock, BUSINESS_KEY);
+        } catch (e) {
+            console.warn('Estados automáticos no disponibles:', e.message);
+        }
+
         // Resumen diario automatico + preguntas graduales de conocimiento
         // (issue "reporte diario + aprendizaje") - generico para cualquier
         // bot de WhatsApp multi-tenant (heladeria/pescaderia/pilates), no
