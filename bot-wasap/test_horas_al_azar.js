@@ -1,8 +1,8 @@
 'use strict';
 /**
  * Hora al azar cada día (services/randomDailyTime.js). Johan, 5 dic 2026: "todo es aleatorio... todos los días
- * cambiar". La confirmación de la noche sale entre 8:00 y 8:30 p. m., el informe entre 9:00 y 9:30 p. m. y la
- * pregunta del sábado entre 9:00 y 10:00 a. m., una sola vez al día y a una hora distinta cada día. Reloj falso.
+ * cambiar". La confirmación de la noche sale entre 7:00 y 7:30 p. m., el informe entre 8:00 y 8:30 p. m. y la
+ * pregunta del sábado entre 8:00 y 10:00 a. m., una sola vez al día y a una hora distinta cada día. Reloj falso.
  * Uso: node test_horas_al_azar.js
  */
 const D = require('./services/randomDailyTime');
@@ -24,29 +24,29 @@ const horas = [];
 let veces = 0;
 for (let i = 0; i < 20; i++) {
     const day = new Date(2026, 11, 7 + i);
-    const t = firstDue(ctx, 'confirmacion', day, '20:00', '20:30');
+    const t = firstDue(ctx, 'confirmacion', day, '19:00', '19:30');
     if (t) horas.push(t.getHours() * 60 + t.getMinutes());
-    for (let m = 0; m < 24 * 60; m++) if (D.isDue(ctx, 'confirmacion', new Date(2026, 11, 7 + i, 0, m), '20:00', '20:30')) veces++;
+    for (let m = 0; m < 24 * 60; m++) if (D.isDue(ctx, 'confirmacion', new Date(2026, 11, 7 + i, 0, m), '19:00', '19:30')) veces++;
 }
-check(horas.length === 20 && horas.every((h) => h >= 20 * 60 && h <= 20 * 60 + 31), 'la confirmación sale todos los días entre 8:00 y 8:30 p. m.');
+check(horas.length === 20 && horas.every((h) => h >= 19 * 60 && h <= 19 * 60 + 31), 'la confirmación sale todos los días entre 7:00 y 7:30 p. m.');
 check(new Set(horas).size >= 10, `cambia de un día a otro (${[...new Set(horas)].slice(0, 6).map((h) => `${Math.floor(h / 60)}:${String(h % 60).padStart(2, '0')}`).join(', ')}…)`);
 check(veces === 0, 'una sola vez al día');
 
 const ctx2 = {};
-const r = firstDue(ctx2, 'informe', new Date(2026, 11, 7), '21:00', '21:30');
-check(r && r.getHours() === 21 && r.getMinutes() <= 30, `el informe sale entre 9:00 y 9:30 p. m. (${r && r.toTimeString().slice(0, 5)})`);
+const r = firstDue(ctx2, 'informe', new Date(2026, 11, 7), '20:00', '20:30');
+check(r && r.getHours() === 20 && r.getMinutes() <= 30, `el informe sale entre 8:00 y 8:30 p. m. (${r && r.toTimeString().slice(0, 5)})`);
 
 const ctx3 = {};
-check(firstDue(ctx3, 'sabado', new Date(2026, 11, 7), '09:00', '10:00', { days: [6] }) === null, 'la pregunta del sábado no sale un lunes');
-const sab = firstDue(ctx3, 'sabado', new Date(2026, 11, 12), '09:00', '10:00', { days: [6] });
-check(sab && sab.getHours() === 9, `el sábado sale entre 9 y 10 a. m. (${sab && sab.toTimeString().slice(0, 5)})`);
+check(firstDue(ctx3, 'sabado', new Date(2026, 11, 7), '08:00', '10:00', { days: [6] }) === null, 'la pregunta del sábado no sale un lunes');
+const sab = firstDue(ctx3, 'sabado', new Date(2026, 11, 12), '08:00', '10:00', { days: [6] });
+check(sab && sab.getHours() >= 8 && sab.getHours() < 10, `el sábado sale entre 8 y 10 a. m. (${sab && sab.toTimeString().slice(0, 5)})`);
 
 const ctx4 = {};
 const tarde = new Date(2026, 11, 7, 23, 50);
-check(!D.isDue(ctx4, 'confirmacion', tarde, '20:00', '20:30'), 'si el bot arranca muy tarde (11:50 p. m.) no manda la confirmación a deshoras');
+check(!D.isDue(ctx4, 'confirmacion', tarde, '19:00', '19:30'), 'si el bot arranca muy tarde (11:50 p. m.) no manda la confirmación a deshoras');
 const reinicio = {};
-D.todaysTime(reinicio, 'confirmacion', new Date(2026, 11, 7, 12), 20 * 60, 20 * 60 + 30, () => 0.5);
-check(D.isDue(reinicio, 'confirmacion', new Date(2026, 11, 7, 21, 0), '20:00', '20:30'), 'si el bot se reinició a las 8:15 y vuelve a las 9:00, igual la manda (margen de 1 hora)');
+D.todaysTime(reinicio, 'confirmacion', new Date(2026, 11, 7, 12), 19 * 60, 19 * 60 + 30, () => 0.5);
+check(D.isDue(reinicio, 'confirmacion', new Date(2026, 11, 7, 20, 0), '19:00', '19:30'), 'si el bot se reinició a las 7:15 y vuelve a las 8:00, igual la manda (margen de 1 hora)');
 
 console.log(`\n${passed} pasaron, ${failed} fallaron`);
 process.exit(failed ? 1 : 0);

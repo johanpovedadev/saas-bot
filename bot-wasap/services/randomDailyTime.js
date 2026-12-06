@@ -4,8 +4,8 @@
  * Hora al azar cada día (Johan, 5 dic 2026: "todo es aleatorio... todos los días cambiar").
  *
  * En fácil: los mensajes programados (confirmación de la noche, informe, pregunta del sábado) no salen siempre a la
- * misma hora en punto, como un robot. Cada día se sortea una hora dentro de una franja (por ejemplo, entre 8:00 y
- * 8:30 p. m.), con minutos y segundos distintos, y el mensaje sale una sola vez ese día.
+ * misma hora en punto, como un robot. Cada día se sortea una hora dentro de una franja (por ejemplo, entre 7:00 y
+ * 7:30 p. m.), con minutos y segundos distintos, y el mensaje sale una sola vez ese día.
  *
  * Técnico: "jitter" diario. Para recordarlo: jitter = temblor; la hora "tiembla" un poco cada día.
  * El sorteo se guarda en ctx (un proceso por negocio, regla multitenant).

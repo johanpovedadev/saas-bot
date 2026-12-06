@@ -3,7 +3,7 @@
 /**
  * Informe de la noche para Bri (3 dic 2026: "que sea muy conciso y que me diga, si alguien reprogramó, por qué").
  *
- * En fácil: entre 9:00 y 9:30 p. m., a una hora distinta cada día (PILATES_REPORT_FROM / _TO), le llega a Bri un solo mensaje corto con lo que pasó en el día
+ * En fácil: entre 8:00 y 8:30 p. m., a una hora distinta cada día (PILATES_REPORT_FROM / _TO), le llega a Bri un solo mensaje corto con lo que pasó en el día
  * (cortesías nuevas, quién reprogramó y por qué, temas de salud, cancelaciones) y quién viene mañana, con ✅ a quien
  * ya confirmó. Sale de la tabla pilates_events y de las reservas de mañana (services/pilatesStore.js).
  */
@@ -12,8 +12,8 @@ const { logger } = require('../utils/logger');
 const pilatesStore = require('./pilatesStore');
 
 const daily = require('./randomDailyTime');
-const REPORT_FROM = process.env.PILATES_REPORT_FROM || '21:00';
-const REPORT_TO = process.env.PILATES_REPORT_TO || '21:30';
+const REPORT_FROM = process.env.PILATES_REPORT_FROM || '20:00';
+const REPORT_TO = process.env.PILATES_REPORT_TO || '20:30';
 const DOW = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
 const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 

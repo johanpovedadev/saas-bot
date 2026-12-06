@@ -143,13 +143,13 @@ async function runWeekConfirmation(sock, ctx, opts = {}) {
  * (ver el hook en index.js).
  */
 function startSaturdayCampaign(sock, ctx) {
-    // Sábados, a una hora distinta cada semana entre 9:00 y 10:00 a. m. (Johan, 5 dic 2026: "todo es aleatorio").
+    // Sábados, a una hora distinta cada semana entre 8:00 y 10:00 a. m. (Johan, 5 dic 2026: "todo es aleatorio").
     const daily = require('./randomDailyTime');
     setInterval(() => {
-        if (!daily.isDue(ctx, 'pilates-sabado', new Date(), '09:00', '10:00', { days: [6] })) return;
+        if (!daily.isDue(ctx, 'pilates-sabado', new Date(), '08:00', '10:00', { days: [6] })) return;
         runSaturdayCampaign(sock, ctx).catch(e => logger.error(`pilatesCampaign: error corriendo la campana: ${e.message}`));
     }, 60 * 1000);
-    logger.info('pilatesCampaign: sábados a una hora al azar entre 9:00 y 10:00 a. m.');
+    logger.info('pilatesCampaign: sábados a una hora al azar entre 8:00 y 10:00 a. m.');
 }
 
 module.exports = { runSaturdayCampaign, startSaturdayCampaign, buildCampaignMessage, buildWeekMessage, nextWeekPlan, runWeekConfirmation };
