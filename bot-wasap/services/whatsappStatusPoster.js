@@ -14,6 +14,8 @@
  * Técnico: whatsapp-web.js publica un estado enviando el mensaje a 'status@broadcast' (la "dirección" de los
  * estados). No es una función oficial de WhatsApp: por eso pocos al día, horas al azar y nunca dos en el mismo minuto.
  *
+ * Motor: whatsapp-web.js (el del bot) o Evolution API (evolutionStatusSender, dic 2026), que es el que sí publica.
+ *
  * Encendido por negocio: STATUS_ENABLED=1 en .env.<negocio>. STATUS_PER_DAY (3), STATUS_BURST_GAP_MIN/MAX (5/10 min).
  */
 
@@ -121,11 +123,16 @@ async function postNext(client, d, now, deps = {}) {
     const item = nextItem(d);
     if (!item) return { ok: false, reason: 'sin_contenido' };
     try {
-        const { MessageMedia } = deps.wweb || require('whatsapp-web.js');
-        const media = MessageMedia.fromFilePath(item.full);
-        const shim = await ensureStatusShim(client);
-        if (shim !== 'ya_existe' && shim !== 'sin_pagina') logger.info(`[estados] ajuste de WhatsApp Web: ${shim}`);
-        await client.sendMessage(STATUS_CHAT, media, item.caption ? { caption: item.caption } : {});
+        if (client && typeof client.postStatus === 'function') {
+            // Evolution API (dic 2026): whatsapp-web.js ya no logra publicar estados ("reading 'id'").
+            await client.postStatus(item);
+        } else {
+            const { MessageMedia } = deps.wweb || require('whatsapp-web.js');
+            const media = MessageMedia.fromFilePath(item.full);
+            const shim = await ensureStatusShim(client);
+            if (shim !== 'ya_existe' && shim !== 'sin_pagina') logger.info(`[estados] ajuste de WhatsApp Web: ${shim}`);
+            await client.sendMessage(STATUS_CHAT, media, item.caption ? { caption: item.caption } : {});
+        }
         moveToDone(d, item, now);
         const log = readLog(d);
         log.posts.push({ at: now.toISOString(), file: item.file });
@@ -172,6 +179,24 @@ async function tick(client, d, state, now, opts = {}) {
     return null;
 }
 
+/**
+ * "Publicador" por Evolution API: arma la lista de invitados (contactos de WhatsApp que son personas + `extraJids`,
+ * por ejemplo las clientas del negocio) y sube el estado con ella. Se usa como `client` de startStatusPoster.
+ * `extraJids` puede ser una función (se vuelve a leer en cada estado, así entran las clientas nuevas).
+ */
+function evolutionStatusSender(evo, extraJids = []) {
+    const { statusAudience } = require('./evolutionClient');
+    return {
+        async postStatus(item) {
+            const extra = typeof extraJids === 'function' ? await extraJids() : extraJids;
+            const jids = statusAudience(await evo.findContacts(), extra || []);
+            const t0 = Date.now();
+            await evo.sendStatus({ file: item.full, caption: item.caption, jids });
+            logger.info(`[estados] ${item.file} a ${jids.length} contactos en ${Math.round((Date.now() - t0) / 1000)} s (Evolution ${evo.instance})`);
+        }
+    };
+}
+
 function startStatusPoster(client, businessKey) {
     const c = cfg();
     if (!c.enabled) return null;
@@ -189,4 +214,4 @@ function startStatusPoster(client, businessKey) {
     return timer;
 }
 
-module.exports = { startStatusPoster, ensureStatusShim, tick, planDay, burstGaps, nextItem, dirs, ensureDirs, WINDOWS, STATUS_CHAT };
+module.exports = { startStatusPoster, evolutionStatusSender, ensureStatusShim, tick, planDay, burstGaps, nextItem, dirs, ensureDirs, WINDOWS, STATUS_CHAT };

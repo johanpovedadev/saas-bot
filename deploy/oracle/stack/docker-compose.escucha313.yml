@@ -1,0 +1,36 @@
+# ESCUCHA del 313 de Johan (Service Store VIP) por Evolution API (dic 2026). Solo lectura: llena el CRM de Lion
+# Platform con sus chats. Sin Chrome: el WhatsApp lo mantiene vinculado Evolution (contenedor lion-evolution,
+# instancia johan313) y le avisa a este proceso por webhook. Opcional: estados automáticos (STATUS_ENABLED).
+#
+# Proyecto aparte (-p lion-escucha313): no toca la heladería, Bri ni Lion Platform. Misma imagen y código (./saas-bot).
+# Lo arranca deploy/oracle/escucha_313.sh. Variables en ~/lion-stack/.env (se crean solas, nunca en el repo):
+# ESCUCHA_313_TOKEN, ESCUCHA_313_KEY, ESCUCHA_313_WEBHOOK, EVOLUTION_APIKEY, ESTADOS_313 (0/1).
+
+services:
+  escucha-313:
+    image: lion-stack-heladeria-bot
+    network_mode: host
+    restart: unless-stopped
+    working_dir: /app/bot-wasap
+    volumes: [./saas-bot:/app]
+    command: ["node", "lion-escucha-evolution.js"]
+    environment:
+      NODE_ENV: production
+      LION_READONLY_BOT_NAME: "Service Store VIP (solo lectura)"
+      LION_READONLY_STATUS_PORT: "8099"
+      LION_READONLY_HOST: "127.0.0.1"
+      LION_READONLY_STATUS_TOKEN: ${ESCUCHA_313_TOKEN}
+      LION_READONLY_ENCRYPTION_KEY: ${ESCUCHA_313_KEY}
+      LION_READONLY_WEBHOOK_TOKEN: ${ESCUCHA_313_WEBHOOK}
+      LION_READONLY_DB_PATH: data/escucha_313.db
+      LION_READONLY_RETENTION_DAYS: "90"
+      EVOLUTION_URL: http://127.0.0.1:8090
+      EVOLUTION_APIKEY: ${EVOLUTION_APIKEY}
+      EVOLUTION_INSTANCE: johan313
+      STATUS_ENABLED: ${ESTADOS_313:-0}
+      STATUS_KEY: service_store_vip
+      TZ: America/Bogota
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }

@@ -37,8 +37,11 @@ check(pairPhone({ LION_READONLY_PAIR_PHONE: '12345' }) === null && pairPhone({})
 check(formatCode('abcd1234') === 'ABCD-1234' && formatCode('X') === 'X', '3) el código se muestra como en WhatsApp: ABCD-1234');
 
 // 4. El escucha nunca envía: /send sigue bloqueado en el código
-const src = require('fs').readFileSync(path.join(__dirname, 'lion-readonly-bot.js'), 'utf8');
-check(/read_only_bot_cannot_send/.test(src) && !/client\.sendMessage|sendMessage\(/.test(src), '4) el escucha no tiene cómo enviar mensajes');
+// (dic 2026: el control-plane se sacó a lion-readonly-server.js y hay un segundo motor, lion-escucha-evolution.js)
+const read = (f) => require('fs').readFileSync(path.join(__dirname, f), 'utf8');
+const server = read('lion-readonly-server.js');
+const motores = ['lion-readonly-bot.js', 'lion-escucha-evolution.js'].map(read);
+check(/read_only_bot_cannot_send/.test(server) && motores.every((s) => !/sendMessage|sendText|\/message\/send(?!Status)/.test(s)), '4) el escucha no tiene cómo enviar mensajes');
 
 console.log(failures ? `\n❌ ${failures} falla(s)` : '\n✅ Escucha configurable por negocio (Bri Pilates en Oracle): OK');
 process.exit(failures ? 1 : 0);

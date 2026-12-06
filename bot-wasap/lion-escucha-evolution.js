@@ -1,0 +1,122 @@
+'use strict';
+
+/**
+ * ESCUCHA por Evolution API (dic 2026): el mismo escucha de solo lectura de siempre (llena el CRM de Lion Platform con
+ * los chats), pero sin Chrome ni whatsapp-web.js. Pensado para el 313 de Johan (Service Store VIP) en Oracle.
+ *
+ * En fácil: Evolution ya tiene el WhatsApp vinculado (instancia EVOLUTION_INSTANCE). Cada mensaje que entra o sale, él
+ * le avisa a este programa (webhook) y este programa lo anota en el historial cifrado y en los leads. Lion Platform le
+ * pregunta a este programa igual que antes (/status, /leads, /messages): no nota el cambio.
+ *
+ * Nunca contesta chats: no hay ningún código que mande mensajes a un chat (/send responde 403). Lo único que puede
+ * publicar son ESTADOS, y solo si STATUS_ENABLED=1 (3 al día en franjas al azar, services/whatsappStatusPoster.js).
+ *
+ * Variables (en el servidor, nunca en el repo):
+ *   LION_READONLY_STATUS_PORT / _TOKEN / _BOT_NAME / _ENCRYPTION_KEY  (igual que el escucha de siempre)
+ *   LION_READONLY_WEBHOOK_TOKEN  clave del aviso de Evolution (va en la ruta: /evolution/<clave>)
+ *   LION_READONLY_HOST           por defecto 127.0.0.1 (solo el mismo servidor)
+ *   EVOLUTION_URL / EVOLUTION_APIKEY / EVOLUTION_INSTANCE
+ *   STATUS_ENABLED=1, STATUS_KEY (carpeta data/estados/<STATUS_KEY>, por defecto service_store_vip)
+ */
+
+const leadsTracker = require('./lion-leads-readonly');
+const chatHistory = require('./lion-chat-readonly');
+const { openStore, retentionDays } = require('./lion-readonly-store');
+const { readonlyConfig } = require('./lion-readonly-config');
+const { startReadOnlyStatusServer, sendJson } = require('./lion-readonly-server');
+const { mapEvolutionEvent } = require('./lion-readonly-evolution-map');
+const { evolutionConfig, createEvolutionClient } = require('./services/evolutionClient');
+
+const MAX_BODY = 5 * 1024 * 1024;
+
+/** Aplica las acciones del webhook al historial y a los leads. Separado para probarlo sin servidor. */
+function applyActions(actions, deps = { leadsTracker, chatHistory }) {
+    for (const a of actions) {
+        if (a.kind === 'message') {
+            const extra = { autor: a.fromMe ? 'propio_desconocido' : 'cliente', marcas: ['evolution'], msgId: a.id };
+            if (a.fromMe) {
+                deps.leadsTracker.recordOutboundMessage(a.phone, a.id || String(Date.now()));
+                deps.chatHistory.recordMessage(a.phone, true, a.text, extra);
+            } else {
+                deps.leadsTracker.recordInboundMessage(a.phone, a.text, {});
+                deps.chatHistory.recordMessage(a.phone, false, a.text, extra);
+            }
+        } else if (a.kind === 'ack') {
+            deps.leadsTracker.recordOutboundStatusUpdate(a.phone, a.id, a.status);
+        }
+    }
+    return actions.length;
+}
+
+/** Ruta extra del control-plane: POST /evolution/<clave> (el aviso de Evolution). */
+function webhookRoute(webhookToken, onActions) {
+    return (req, res, url) => {
+        if (!url.pathname.startsWith('/evolution/')) return false;
+        if (req.method !== 'POST' || !webhookToken || url.pathname !== `/evolution/${webhookToken}`) {
+            sendJson(res, 401, { ok: false, error: 'unauthorized' });
+            return true;
+        }
+        let size = 0;
+        const chunks = [];
+        req.on('data', (c) => { size += c.length; if (size <= MAX_BODY) chunks.push(c); });
+        req.on('end', () => {
+            if (size > MAX_BODY) return sendJson(res, 413, { ok: false, error: 'too_large' });
+            let body;
+            try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch (_) { return sendJson(res, 400, { ok: false, error: 'bad_json' }); }
+            let n = 0;
+            try { n = onActions(mapEvolutionEvent(body), body); } catch (e) { console.error('[escucha-evolution] error al anotar:', e.message); }
+            sendJson(res, 200, { ok: true, recorded: n });
+        });
+        return true;
+    };
+}
+
+function main(env = process.env) {
+    const cfg = readonlyConfig(env);
+    cfg.qrPath = null; // con Evolution se vincula con código, desde Evolution
+    const webhookToken = String(env.LION_READONLY_WEBHOOK_TOKEN || '').trim();
+    if (!cfg.token || !webhookToken) {
+        console.error('Faltan LION_READONLY_STATUS_TOKEN o LION_READONLY_WEBHOOK_TOKEN — no arranco (fail-closed).');
+        process.exit(1);
+    }
+    const evo = createEvolutionClient(evolutionConfig(env));
+
+    let store = null;
+    try { store = openStore(); } catch (err) { console.error('[escucha-evolution] no se pudo abrir el historial guardado:', err.message); }
+    if (store) {
+        chatHistory.enablePersistence(store);
+        const purge = () => { try { store.purge(); } catch (e) { console.error('[escucha-evolution] barrido falló:', e.message); } };
+        purge();
+        setInterval(purge, 24 * 60 * 60 * 1000).unref();
+        console.log(`[escucha-evolution] historial guardado y cifrado (retención ${retentionDays()} días)`);
+    } else {
+        console.warn('[escucha-evolution] sin LION_READONLY_ENCRYPTION_KEY: el historial queda solo en RAM');
+    }
+
+    let connected = false;
+    const check = async () => {
+        try { connected = await evo.isConnected(); } catch (e) { connected = false; console.error('[escucha-evolution] Evolution no responde:', e.message); }
+    };
+    check();
+    setInterval(check, 60 * 1000).unref();
+
+    startReadOnlyStatusServer({
+        cfg,
+        state: () => ({ connected, pairing: null }),
+        leads: () => leadsTracker.getAllLeads(),
+        messages: (phone) => chatHistory.getRecentMessages(phone),
+        extra: webhookRoute(webhookToken, (actions) => applyActions(actions))
+    }, { host: env.LION_READONLY_HOST || '127.0.0.1' });
+
+    if (env.STATUS_ENABLED === '1') {
+        const { startStatusPoster, evolutionStatusSender } = require('./services/whatsappStatusPoster');
+        startStatusPoster(evolutionStatusSender(evo), env.STATUS_KEY || 'service_store_vip');
+    }
+    console.log(`[escucha-evolution] ${cfg.botName}: escuchando la instancia ${evo.instance} — solo lectura.`);
+}
+
+process.on('unhandledRejection', (r) => console.error('[escucha-evolution] promesa rechazada:', r && r.stack ? r.stack : r));
+
+if (require.main === module) main();
+
+module.exports = { applyActions, webhookRoute, main };
