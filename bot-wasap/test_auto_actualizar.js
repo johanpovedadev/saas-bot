@@ -41,7 +41,13 @@ const server = http.createServer((req, res) => {
 const BIN = path.join(T, 'bin');
 const CALLS = path.join(T, 'calls.log');
 const HEALTH = path.join(T, 'heladeria_viva');
-w(path.join(BIN, 'docker'), `#!/bin/bash\necho "docker $*" >> ${CALLS}\nif [[ "$*" == *"ps --status running"* ]]; then [ -f ${HEALTH} ] && echo abc123; fi\nexit 0\n`);
+const NAMES = path.join(T, 'contenedores');   // los demás bots que comparten el código (Bri, escuchas)
+const DEAD = path.join(T, 'muerto');          // nombre de un contenedor que no arranca
+w(path.join(BIN, 'docker'), `#!/bin/bash\necho "docker $*" >> ${CALLS}
+if [[ "$*" == *"ps --status running"* ]]; then [ -f ${HEALTH} ] && echo abc123; exit 0; fi
+if [ "$1" = ps ] && [[ "$*" == *"--format"* ]]; then [ -f ${NAMES} ] && cat ${NAMES}; exit 0; fi
+if [ "$1" = inspect ]; then if [ -f ${DEAD} ] && grep -qx "\${@: -1}" ${DEAD}; then echo false; else echo true; fi; exit 0; fi
+exit 0\n`);
 w(path.join(BIN, 'pm2'), `#!/bin/bash\necho "pm2 $*" >> ${CALLS}\nif [ "$1" = jlist ]; then echo '[{"name":"bot-finance-telegram","pm2_env":{"status":"online"}}]'; fi\nexit 0\n`);
 fs.chmodSync(path.join(BIN, 'docker'), 0o755); fs.chmodSync(path.join(BIN, 'pm2'), 0o755);
 
@@ -86,6 +92,7 @@ server.listen(0, '127.0.0.1', async () => {
     try {
         // 1. Versión nueva normal: se aplica en heladería y Leo, sin tocar .env, datos ni node_modules.
         fs.writeFileSync(HEALTH, '1');
+        fs.writeFileSync(NAMES, 'lion-bri-bri-bot-1\nlion-escucha313-escucha-313-1\nlion-stack-postgres-1\n');
         makeVersion(repo.sha, {
             'bot-wasap/index.js': 'console.log("v1");\n', 'bot-wasap/package-lock.json': '{"v":1}', 'bot-wasap/package.json': PKG,
             'bot-wasap/services/nuevo.js': 'module.exports = 2;\n', 'run_wsgi.py': 'print(1)\n'
@@ -99,6 +106,7 @@ server.listen(0, '127.0.0.1', async () => {
         let calls = r(CALLS) || '';
         check(/docker compose .* restart heladeria-bot/.test(calls) && /pm2 restart bot-finance-telegram/.test(calls), '1) reinicia el bot de la heladería y Leo');
         check(/restart heladeria-django/.test(calls), '1) si cambió Python, también reinicia Django');
+        check(/docker restart lion-bri-bri-bot-1/.test(calls) && /docker restart lion-escucha313-escucha-313-1/.test(calls) && !/restart lion-stack-postgres/.test(calls), '1) también reinicia Bri y el escucha del 313 (mismo código), y nada más');
         check(r(path.join(STACK, 'auto/estado/saas-bot')).trim() === repo.sha, '1) guarda la huella de la versión aplicada');
 
         // 2. Sin cambios en GitHub: no hace nada.
@@ -149,6 +157,15 @@ server.listen(0, '127.0.0.1', async () => {
         check(r(path.join(HEL, 'bot-wasap/index.js')).includes('v3c'), '5) si el bot no arranca, vuelve solo a la versión anterior (y un pedido de hace 30 min ya no frena la actualización)');
         check((r(CALLS) || '').match(/restart heladeria-bot/g).length === 2, '5) y lo reinicia otra vez con la versión buena');
         check(r(path.join(LEO, 'bot-wasap/index.js')).includes('v4'), '5) Leo (que sí arrancó) se queda con la nueva');
+
+        // 6. La heladería arranca, pero Bri no: el código es compartido, así que vuelve atrás para todos.
+        fs.writeFileSync(HEALTH, '1');
+        fs.writeFileSync(DEAD, 'lion-bri-bri-bot-1\n');
+        repo.sha = '9'.repeat(40);
+        makeVersion(repo.sha, { 'bot-wasap/index.js': 'console.log("v5");\n', 'bot-wasap/package-lock.json': '{"v":1}', 'bot-wasap/package.json': PKG });
+        out = await run(); if (process.env.KEEP) console.log(out.stdout, out.stderr);
+        check(r(path.join(HEL, 'bot-wasap/index.js')).includes('v3c'), '6) si Bri no arranca con la nueva, vuelve a la anterior para todos (código compartido)');
+        check(/no arrancó bien en lion-bri-bri-bot-1/.test(r(path.join(STACK, 'auto/estado/ultimo_aviso.txt')) || ''), '6) y el aviso dice cuál falló');
     } catch (e) {
         failures++;
         console.error('Error en la prueba:', e.stack || e.message);

@@ -24,13 +24,18 @@ fs.writeFileSync(path.join(home, 'lion-stack', '.env.evolution'), 'AUTHENTICATIO
 const fake = (name, body) => fs.writeFileSync(path.join(bin, name), `#!/bin/bash\necho "${name} $*" >> ${calls}\n${body}\n`, { mode: 0o755 });
 fake('sudo', 'if [ "$1" = grep ]; then shift; exec grep "$@"; fi\n"$@"');
 fake('docker', `case "$1" in
- ps) if [ "$2" = "-aq" ]; then echo a1; else echo lion-evolution; echo lion-bri-bri-bot-1; fi;;
+ ps) if [ "$2" = "-aq" ]; then echo a1; else echo lion-evolution; echo lion-bri-bri-bot-1; echo lion-stack-postgres-1; fi;;
+ exec) printf 'Bri Pilates (agente)|http://localhost:8098|tok-bri\nService Store VIP|http://localhost:8099|tok-313\n';;
  inspect) echo "/lion-bri-bri-bot-1|2|running|2026-12-06T05:00:00"; echo "/lion-evolution|0|running|2026-12-05T01:00:00";;
  stats) echo "lion-bri-bri-bot-1|300MiB / 1GiB|29%|1%";;
- logs) echo "linea normal"; echo "LION_STATUS_TOKEN=secreto123"; echo "otra linea";;
+ logs) echo "linea normal"; echo "LION_STATUS_TOKEN=secreto123"; echo "[freno-bots] chat 57300 silenciado 12 h: x"; echo "[estados] publicado 01.jpg";;
  restart) echo "$2";;
 esac`);
-fake('curl', 'echo \'[{"name":"johan313","connectionStatus":"open","ownerJid":"573138777115@s.whatsapp.net"}]\'');
+fake('curl', `case "$*" in
+ *8098/leads*) echo '{"ok":true,"leads":[{"lastActivityAt":"'$(date -u +%Y-%m-%dT%H:%M:%SZ)'","intentionLevel":"HIGH"},{"lastActivityAt":"2020-01-01T00:00:00Z"}]}';;
+ *8099/leads*) echo 'no json';;
+ *) echo '[{"name":"johan313","connectionStatus":"open","ownerJid":"573138777115@s.whatsapp.net"}]';;
+esac`);
 fake('pm2', 'echo \'[{"name":"bot-finance-telegram","pm2_env":{"status":"online","restart_time":3}},{"name":"agentvents-ventas","pm2_env":{"status":"stopped","cron_restart":"10 8 * * 1","exit_code":0}}]\'');
 
 function run(...args) {
@@ -58,6 +63,16 @@ r = run('logs', 'bri', '9999');
 check(/linea normal/.test(r.out) && !/secreto123/.test(r.out), 'logs: muestra el registro sin secretos');
 r = run('vincular', 'a;b', 'qr');
 check(r.code !== 0 && /instancia inválida/.test(r.out), 'vincular: nombre de instancia raro rechazado');
+
+fs.writeFileSync(calls, '');
+r = run('resumen');
+let res = {};
+try { res = JSON.parse(r.out.trim().split('\n').pop()); } catch (_) {}
+const bri = (res.bots || []).find((b) => /Bri/.test(b.bot)) || {};
+check(bri.chats_24h === 1 && bri.interes_alto === 1 && bri.total === 2, 'resumen: cuenta solo los chats de las últimas 24 h por bot');
+check(((res.bots || []).find((b) => /Service/.test(b.bot)) || {}).error === 'no respondió', 'resumen: un bot que no responde no tumba el parte');
+check(res.frenos_bot_contra_bot >= 1 && res.estados_publicados >= 1, 'resumen: cuenta frenos bot contra bot y estados publicados');
+check(!/tok-bri|tok-313/.test(r.out), 'resumen: nunca imprime los tokens de los bots');
 
 console.log(`\n${passed} pasaron, ${failed} fallaron`);
 process.exit(failed ? 1 : 0);

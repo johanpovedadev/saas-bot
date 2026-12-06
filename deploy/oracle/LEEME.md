@@ -81,3 +81,11 @@ Jarvis (Hermes, el bot de Telegram) entra por SSH y solo puede pedir lo que est�
 | `vincular <instancia> qr` / `codigo <número>` | QR o código de 8 letras de Evolution, para que Jarvis lo mande al instante por Telegram |
 
 Cualquier otra cosa responde `orden no permitida`. Prueba: `bot-wasap/test_lion_ctl.js` (docker/pm2/curl falsos).
+
+Órdenes nuevas (6 dic 2026): `actualizar` (corre ya el actualizador; solo baja lo que pasó las pruebas de GitHub) y
+`resumen` (JSON del parte diario de Jarvis: chats de las últimas 24 h por bot, frenos bot contra bot y estados
+publicados; los tokens de cada bot se leen de Lion Platform y nunca se imprimen). `estado` trae además la versión
+desplegada y el último aviso del actualizador.
+
+El actualizador ahora también reinicia **Bri y los escuchas** (comparten el código de `~/lion-stack/saas-bot`): antes
+seguían con la versión vieja en memoria. Si alguno no arranca con la versión nueva, vuelve atrás para todos.
