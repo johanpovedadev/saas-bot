@@ -57,7 +57,10 @@ fi
 grep -q '^PUBLIC_HOST=' .env && sed -i "s/^PUBLIC_HOST=.*/PUBLIC_HOST=$HOST/" .env || echo "PUBLIC_HOST=$HOST" >> .env
 chmod 600 .env lion-api/lion-api.env
 . ./.env
-sed -e "s/{{HOST}}/$HOST/" -e "s/{{QR_TOKEN}}/$QR_TOKEN/" Caddyfile.plantilla > Caddyfile
+grep -q '^MEDIA_TOKEN=' .env || echo "MEDIA_TOKEN=media-$(openssl rand -hex 12)" >> .env
+MEDIA_TOKEN="$(grep -h '^MEDIA_TOKEN=' .env | cut -d= -f2-)"
+mkdir -p "$HOME/agentvents/data/publicar/pendientes"
+sed -e "s/{{HOST}}/$HOST/" -e "s/{{QR_TOKEN}}/$QR_TOKEN/" -e "s/{{MEDIA_TOKEN}}/$MEDIA_TOKEN/" Caddyfile.plantilla > Caddyfile
 
 echo "== Imagenes"
 sudo docker compose build

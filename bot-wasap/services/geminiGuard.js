@@ -20,6 +20,8 @@
  *     principal sea un test (test_*.js, *.test.js) o corra con NODE_ENV=test
  *     queda bloqueado, tenga la clave que tenga. Gastar tokens reales en una
  *     prueba es una decisión de Johan: exige ALLOW_REAL_AI=1 explícito.
+ *  6) Costo (dic 2026): suma los tokens de cada respuesta y su costo estimado en US$ (logs/ai-usage-*.json y el
+ *     historial de 31 días), para el parte diario de Jarvis.
  *  5) Tope diario duro (AI_DAILY_MAX, 5000 por defecto): si algo entra en bucle
  *     -una prueba, un reintento infinito- se corta solo en vez de gastar el
  *     saldo entero (el 30 sept 2026 una sola corrida gastó ~7.500 llamadas).
@@ -40,12 +42,62 @@ const DAILY_MAX = parseInt(process.env.AI_DAILY_MAX || '5000', 10);
 let sdkGuardInstalled = false;
 let blockedUntil = 0;
 let blockReason = '';
-let counted = { day: '', calls: 0, errors: 0, warned: false };
+let counted = { day: '', calls: 0, errors: 0, warned: false, tokensIn: 0, tokensOut: 0, costUsd: 0 };
 let lastPersist = 0;
 let ownerAlert = { pending: '', day: '' };
 
 function today() {
     return new Date().toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });
+}
+
+/**
+ * Precio aproximado por millón de tokens (US$), de la página de precios de Gemini (dic 2026). Sirve para el parte diario
+ * de Jarvis ("ayer la heladería gastó US$0,40"): es un estimado, la factura real la manda Google.
+ * Modelo desconocido -> el precio más alto de la tabla, para no quedarse corto.
+ */
+const PRICES = [
+    [/flash-lite/, { in: 0.25, out: 1.5 }],
+    [/2\.5-flash/, { in: 0.30, out: 2.5 }],
+    [/flash/, { in: 0.75, out: 3.75 }]
+];
+const PRICE_UNKNOWN = { in: 0.75, out: 3.75 };
+
+function priceFor(model) {
+    const m = String(model || '');
+    const hit = PRICES.find(([re]) => re.test(m));
+    return hit ? hit[1] : PRICE_UNKNOWN;
+}
+
+/** Suma los tokens de una respuesta (usageMetadata del SDK) y su costo estimado. */
+function noteUsage(model, usage) {
+    if (!usage) return;
+    const tin = Number(usage.promptTokenCount) || 0;
+    const tout = (Number(usage.candidatesTokenCount) || 0) + (Number(usage.thoughtsTokenCount) || 0);
+    const p = priceFor(model);
+    rollDay();
+    counted.tokensIn = (counted.tokensIn || 0) + tin;
+    counted.tokensOut = (counted.tokensOut || 0) + tout;
+    counted.costUsd = Math.round(((counted.costUsd || 0) + (tin * p.in + tout * p.out) / 1e6) * 1e6) / 1e6;
+    persist();
+}
+
+function historyFile() {
+    return path.join(__dirname, '..', 'logs', `ai-usage-historial-${process.env.BUSINESS_KEY || 'default'}.json`);
+}
+
+/** Al cambiar de día, el día que terminó pasa al historial (últimos 31 días) para el parte de la mañana. */
+function rollDay() {
+    const d = today();
+    if (counted.day === d) return;
+    if (counted.day && !isTestProcess() && !isDisabledByEnv()) {
+        try {
+            let hist = [];
+            try { hist = JSON.parse(fs.readFileSync(historyFile(), 'utf8')); } catch (_) { hist = []; }
+            hist = hist.filter((x) => x.day !== counted.day).concat([{ day: counted.day, calls: counted.calls, errors: counted.errors, tokensIn: counted.tokensIn || 0, tokensOut: counted.tokensOut || 0, costUsd: counted.costUsd || 0 }]).slice(-31);
+            fs.writeFileSync(historyFile(), JSON.stringify(hist));
+        } catch (_) { /* best-effort */ }
+    }
+    counted = { day: d, calls: 0, errors: 0, warned: false, tokensIn: 0, tokensOut: 0, costUsd: 0 };
 }
 
 function usageFile() {
@@ -97,7 +149,7 @@ function status() {
 }
 
 function persist() {
-    if (isDisabledByEnv()) return;
+    if (isDisabledByEnv() || isTestProcess()) return; // las pruebas no ensucian el conteo real
     const now = Date.now();
     if (now - lastPersist < 30000) return; // como mucho cada 30 s
     lastPersist = now;
@@ -111,8 +163,7 @@ function noteCall() {
 }
 
 function countCall() {
-    const d = today();
-    if (counted.day !== d) counted = { day: d, calls: 0, errors: 0, warned: false };
+    rollDay();
     counted.calls++;
     if (!counted.warned && counted.calls >= DAILY_WARN) {
         counted.warned = true;
@@ -183,7 +234,12 @@ function installSdkGuard() {
             const why = blockReasonNow(true);
             if (why) return Promise.reject(new Error(`GEMINI_BLOQUEADO: ${why}`));
             countCall();
-            return original.apply(this, args);
+            const result = original.apply(this, args);
+            const model = this.model;
+            if (method === 'generateContent' && result && typeof result.then === 'function') {
+                result.then((r) => { try { noteUsage(model, r && r.response && r.response.usageMetadata); } catch (_) { /* nunca rompe la respuesta */ } }, () => {});
+            }
+            return result;
         };
     }
     sdkGuardInstalled = true;
@@ -199,9 +255,9 @@ function loadTodayCount() {
 }
 
 /** Solo para pruebas. */
-function _reset() { blockedUntil = 0; blockReason = ''; counted = { day: '', calls: 0, errors: 0, warned: false }; ownerAlert = { pending: '', day: '' }; }
+function _reset() { blockedUntil = 0; blockReason = ''; counted = { day: '', calls: 0, errors: 0, warned: false, tokensIn: 0, tokensOut: 0, costUsd: 0 }; ownerAlert = { pending: '', day: '' }; }
 
 loadTodayCount();
 installSdkGuard();
 
-module.exports = { isBlocked, blockReasonNow, isTestProcess, noteCall, noteError, status, isDailyQuotaError, isBillingError, takeOwnerAlert, installSdkGuard, _reset };
+module.exports = { noteUsage, priceFor, isBlocked, blockReasonNow, isTestProcess, noteCall, noteError, status, isDailyQuotaError, isBillingError, takeOwnerAlert, installSdkGuard, _reset };

@@ -39,4 +39,25 @@ for linea in os.environ.get("LOGS", "").splitlines():
         frenos += int(partes[1] or 0)
         estados += int(partes[2] or 0)
 
-print(json.dumps({"ok": True, "bots": bots, "frenos_bot_contra_bot": frenos, "estados_publicados": estados}, ensure_ascii=False))
+# Costo de la IA (dic 2026): historial que deja services/geminiGuard.js por negocio (logs/ai-usage-historial-*.json).
+import glob
+ayer = (datetime.datetime.now() - datetime.timedelta(days=1)).strftime("%Y-%m-%d")
+mes = ayer[:7]
+ia = {}
+for carpeta in filter(None, os.environ.get("IA_DIRS", "").split(":")):
+    for f in glob.glob(os.path.join(carpeta, "ai-usage-historial-*.json")):
+        negocio = os.path.basename(f)[len("ai-usage-historial-"):-len(".json")]
+        try:
+            hist = json.load(open(f))
+        except (ValueError, OSError):
+            continue
+        d = ia.setdefault(negocio, {"negocio": negocio, "ayer_usd": 0.0, "ayer_llamadas": 0, "mes_usd": 0.0})
+        for h in hist:
+            if h.get("day") == ayer:
+                d["ayer_usd"] += float(h.get("costUsd") or 0)
+                d["ayer_llamadas"] += int(h.get("calls") or 0)
+            if str(h.get("day", "")).startswith(mes):
+                d["mes_usd"] += float(h.get("costUsd") or 0)
+ia_lista = sorted(({**v, "ayer_usd": round(v["ayer_usd"], 4), "mes_usd": round(v["mes_usd"], 4)} for v in ia.values()), key=lambda x: -x["mes_usd"])
+
+print(json.dumps({"ok": True, "bots": bots, "frenos_bot_contra_bot": frenos, "estados_publicados": estados, "ia": ia_lista}, ensure_ascii=False))

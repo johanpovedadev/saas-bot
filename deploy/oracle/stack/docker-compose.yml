@@ -95,6 +95,7 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./web:/srv/web:ro
       - ./saas-bot/bot-wasap/assets/heladeria:/srv/qr:ro
+      - ../agentvents/data/publicar/pendientes:/srv/media:ro
       - caddy_data:/data
     depends_on: [lion-api]
     mem_limit: 128m

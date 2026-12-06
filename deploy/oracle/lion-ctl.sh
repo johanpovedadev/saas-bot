@@ -10,7 +10,9 @@
 #   lion-ctl.sh vincular <instancia> qr         -> JSON con el QR (png en base64) de un WhatsApp de Evolution
 #   lion-ctl.sh vincular <instancia> codigo <n> -> JSON con el código de 8 letras para el número n
 #   lion-ctl.sh actualizar                      -> corre YA el actualizador (solo baja lo que pasó las pruebas de GitHub)
-#   lion-ctl.sh resumen                         -> JSON del día (parte diario): chats por bot, frenos y estados
+#   lion-ctl.sh resumen                         -> JSON del día (parte diario): chats por bot, frenos, estados y costo de IA
+#   lion-ctl.sh publicaciones [lista|publicar <archivo> [redes]|descartar <archivo>] -> bandeja de AgentVents
+#   lion-ctl.sh competencia                     -> prueba de competencia en YouTube (a pedido, no programada)
 #
 # Servicios: heladeria, django, bri, escucha-bri, escucha-313, evolution, lion-api, caddy, postgres, leo.
 # Técnico: "lista blanca" (allowlist). Para recordarlo: como el portero de una fiesta, solo entra quien está en la lista.
@@ -152,11 +154,30 @@ cmd_resumen() {
   for c in $(sudo docker ps --format '{{.Names}}' | grep -E 'bot|escucha'); do
     LOGS+="$c"$'\t'"$(sudo docker logs --since 24h "$c" 2>&1 | grep -cE '\[freno-bots\].*silenciado|PAUSA GENERAL')"$'\t'"$(sudo docker logs --since 24h "$c" 2>&1 | grep -c '\[estados\] publicado')"$'\n'
   done
-  LEADS="$LEADS" LOGS="$LOGS" python3 "$(dirname "$0")/lion-ctl-resumen.py"
+  LEADS="$LEADS" LOGS="$LOGS" IA_DIRS="$STACK/saas-bot/bot-wasap/logs:$HOME/saas-bot/bot-wasap/logs" \
+    python3 "$(dirname "$0")/lion-ctl-resumen.py"
 }
+
+# Bandeja de publicaciones y prueba de competencia de AgentVents (dic 2026). Solo nombres de archivo simples.
+AV="$HOME/agentvents"
+archivo_ok() { [[ "$1" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]{0,120}$ ]] && [[ "$1" != *..* ]]; }
+cmd_publicaciones() {
+  local orden="${1:-lista}" archivo="${2:-}" redes="${3:-}"
+  case "$orden" in
+    lista) (cd "$AV" && node scripts/publicar.js lista) ;;
+    publicar|descartar)
+      archivo_ok "$archivo" || falla "nombre de archivo inválido"
+      if [ -n "$redes" ]; then [[ "$redes" =~ ^(instagram|facebook|linkedin)(,(instagram|facebook|linkedin))*$ ]] || falla "redes inválidas"; fi
+      (cd "$AV" && node scripts/publicar.js "$orden" "$archivo" ${redes:+"$redes"}) ;;
+    *) falla "orden no permitida" ;;
+  esac
+}
+cmd_competencia() { (cd "$AV" && timeout 300 node scripts/competencia.js); }
 
 case "${1:-}" in
   estado) cmd_estado ;;
+  publicaciones) cmd_publicaciones "${2:-lista}" "${3:-}" "${4:-}" ;;
+  competencia) cmd_competencia ;;
   actualizar) cmd_actualizar ;;
   resumen) cmd_resumen ;;
   reiniciar) cmd_reiniciar "${2:-}" ;;
