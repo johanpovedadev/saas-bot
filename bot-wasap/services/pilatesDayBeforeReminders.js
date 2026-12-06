@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Confirmación de la NOCHE ANTERIOR a la clase de Bri Pilates: a las 7 p. m. cada clienta agendada para mañana recibe
+ * Confirmación de la NOCHE ANTERIOR a la clase de Bri Pilates: entre 8:00 y 8:30 p. m. (hora al azar cada día) cada clienta agendada para mañana recibe
  * "Paso para confirmar tu asistencia de mañana a las 6:00 a. m.", y responde sí o no. Lo que responda lo atiende el
  * agente (handlers/flows/pilates.closedFlows.js): "sí" confirma; "no" pregunta el motivo y reprograma o pasa a Bri.
  * Separado del recordatorio de 30-45 min antes (pilatesReminders.js, apagado por defecto).
@@ -12,9 +12,12 @@ const { logger } = require('../utils/logger');
 const pilatesStore = require('./pilatesStore');
 const sessionService = require('./sessionService');
 const { sendStaggered, pickRandom } = require('./humanBroadcast');
-const CONFIRM_HOUR = Number(process.env.PILATES_CONFIRM_HOUR || 19);
+const daily = require('./randomDailyTime');
+const CONFIRM_FROM = process.env.PILATES_CONFIRM_FROM || '20:00';
+const CONFIRM_TO = process.env.PILATES_CONFIRM_TO || '20:30';
+const CHECK_EVERY_MS = 60 * 1000;
 
-// Bri, 3 dic 2026: a las 7 p. m., con el nombre del estudio y respuesta cerrada sí/no. Unas pocas variantes del saludo
+// Bri, 3 dic 2026: en la noche (hoy entre 8:00 y 8:30 p. m.), con el nombre del estudio y respuesta cerrada sí/no. Unas pocas variantes del saludo
 // para que no salga el mismo texto idéntico a todas (WhatsApp marca como spam los envíos masivos iguales).
 const BUSINESS_NAME = 'Bri Pilates – Movimiento Consciente';
 const GREETINGS = [
@@ -78,16 +81,16 @@ async function checkAndSendDayBeforeReminders(sock, ctx, opts = {}) {
 }
 
 /**
- * A las 7 p. m. (Bri, 3 dic 2026; PILATES_CONFIRM_HOUR lo cambia): revisa cada 20 minutos si la hora actual cae en
- * esa hora; el dedup por sesion en pilatesStore evita repetir el aviso en el siguiente chequeo.
+ * Entre 8:00 y 8:30 p. m., a una hora distinta cada día (PILATES_CONFIRM_FROM / PILATES_CONFIRM_TO). Revisa cada
+ * minuto; sale una vez al día y el dedup por sesión en pilatesStore evita repetir el aviso.
  */
 function startDayBeforeReminders(sock, ctx) {
-    const CHECK_INTERVAL_MS = 20 * 60 * 1000;
+    // Cada día a una hora distinta dentro de la franja (Johan, 5 dic 2026: "de 8 a 8 y media").
     setInterval(() => {
-        if (new Date().getHours() !== CONFIRM_HOUR) return;
+        if (!daily.isDue(ctx, 'pilates-confirmacion', new Date(), CONFIRM_FROM, CONFIRM_TO)) return;
         checkAndSendDayBeforeReminders(sock, ctx).catch(e => logger.error(`pilatesDayBeforeReminders: error corriendo el chequeo: ${e.message}`));
-    }, CHECK_INTERVAL_MS);
-    logger.info(`pilatesDayBeforeReminders: scheduler iniciado (a las ${CONFIRM_HOUR}:00, revisa cada 20 min)`);
+    }, CHECK_EVERY_MS);
+    logger.info(`pilatesDayBeforeReminders: confirmación cada día a una hora al azar entre ${CONFIRM_FROM} y ${CONFIRM_TO}`);
 }
 
 module.exports = { checkAndSendDayBeforeReminders, startDayBeforeReminders, buildDayBeforeMessage, timeLabelOf };

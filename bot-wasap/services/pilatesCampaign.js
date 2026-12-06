@@ -143,17 +143,13 @@ async function runWeekConfirmation(sock, ctx, opts = {}) {
  * (ver el hook en index.js).
  */
 function startSaturdayCampaign(sock, ctx) {
-    const CHECK_INTERVAL_MS = 15 * 60 * 1000;
+    // Sábados, a una hora distinta cada semana entre 9:00 y 10:00 a. m. (Johan, 5 dic 2026: "todo es aleatorio").
+    const daily = require('./randomDailyTime');
     setInterval(() => {
-        const now = new Date();
-        if (now.getDay() !== 6) return; // solo sabados
-        if (now.getHours() < 9 || now.getHours() >= 10) return; // ventana 9-10am
-        const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-        if (ctx._pilatesCampaignLastRun === todayKey) return; // ya se envio hoy
-        ctx._pilatesCampaignLastRun = todayKey;
+        if (!daily.isDue(ctx, 'pilates-sabado', new Date(), '09:00', '10:00', { days: [6] })) return;
         runSaturdayCampaign(sock, ctx).catch(e => logger.error(`pilatesCampaign: error corriendo la campana: ${e.message}`));
-    }, CHECK_INTERVAL_MS);
-    logger.info('pilatesCampaign: scheduler de sabados iniciado (ventana 9-10am, revisa cada 15 min)');
+    }, 60 * 1000);
+    logger.info('pilatesCampaign: sábados a una hora al azar entre 9:00 y 10:00 a. m.');
 }
 
 module.exports = { runSaturdayCampaign, startSaturdayCampaign, buildCampaignMessage, buildWeekMessage, nextWeekPlan, runWeekConfirmation };

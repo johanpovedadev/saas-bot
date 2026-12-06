@@ -26,7 +26,9 @@ const MEDIA_EXT = /\.(jpe?g|png|webp|mp4)$/i;
 const CHECK_EVERY_MS = 30 * 1000;
 const MINUTE = 60 * 1000;
 // Franjas del día [desde, hasta] en minutos desde la medianoche. Cada día se sortea un momento dentro de cada una.
-const WINDOWS = [[7 * 60 + 20, 10 * 60 + 40], [11 * 60 + 40, 14 * 60 + 10], [16 * 60 + 20, 19 * 60 + 40]];
+// Johan, 5 dic 2026: uno a las 6 de la mañana, uno a mediodía (la gente sale a almorzar) y uno a las 6 de la tarde,
+// siempre con minutos y segundos al azar.
+const WINDOWS = [[6 * 60, 6 * 60 + 30], [12 * 60, 13 * 60], [18 * 60, 18 * 60 + 30]];
 
 function cfg() {
     return {
