@@ -68,3 +68,16 @@ GitHub · *tarball* = el código de una versión en un solo archivo · *rollback
 - Registro: `~/lion-stack/auto/auto.log` · Huellas aplicadas: `~/lion-stack/auto/estado/`
 - Ver cuándo corre: `systemctl list-timers auto-actualizar.timer` · Apagarlo: `sudo systemctl disable --now auto-actualizar.timer`
 - Prueba sin internet ni servidor: `node bot-wasap/test_auto_actualizar.js`
+
+## lion-ctl.sh: las manos de Jarvis (dic 2026)
+
+Jarvis (Hermes, el bot de Telegram) entra por SSH y solo puede pedir lo que está en `lion-ctl.sh` (lista blanca):
+
+| Orden | Qué hace |
+|---|---|
+| `estado` | JSON con contenedores (estado, reinicios, RAM), Leo (PM2), WhatsApp de Evolution, RAM y disco |
+| `reiniciar <servicio>` | Reinicia UN servicio: heladeria, django, bri, escucha-bri, escucha-313, evolution, lion-api, caddy, postgres, leo |
+| `logs <servicio> [n]` | Últimas n líneas (máx. 80) sin secretos |
+| `vincular <instancia> qr` / `codigo <número>` | QR o código de 8 letras de Evolution, para que Jarvis lo mande al instante por Telegram |
+
+Cualquier otra cosa responde `orden no permitida`. Prueba: `bot-wasap/test_lion_ctl.js` (docker/pm2/curl falsos).
