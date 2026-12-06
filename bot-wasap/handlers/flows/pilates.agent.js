@@ -267,6 +267,27 @@ function parse(raw) {
 }
 
 /** Revisa la respuesta de la IA: JSON, tono, cifras ancladas a la ficha y la agenda, que no se repita. */
+const splitSentences = (t) => String(t || '').split(/(?<=[.!?¿¡…])\s+(?=[¿¡A-ZÁÉÍÓÚÑ])/).filter((x) => x.trim());
+
+/**
+ * Deja una respuesta larga en lo esencial: las primeras frases que quepan, y si la pregunta para avanzar (la que
+ * cierra con "?") quedó por fuera, se agrega al final. Así una respuesta buena pero larga NUNCA termina en
+ * "no te entendí" (5 dic 2026: Johan preguntó algo y el bot contestó "no te entendí" porque la IA escribió 4 frases).
+ */
+function shorten(text) {
+    const parts = splitSentences(text);
+    const question = [...parts].reverse().find((p) => /\?\s*\S{0,3}$/.test(p.trim()));
+    const out = [];
+    for (const p of parts) {
+        const room = MAX_SENTENCES - (question && !out.includes(question) && p !== question ? 1 : 0);
+        if (out.length >= room) break;
+        if ([...out, p].join(' ').length > MAX_CHARS) break;
+        out.push(p);
+    }
+    if (question && !out.includes(question) && [...out, question].join(' ').length <= MAX_CHARS) out.push(question);
+    return out.join(' ').trim() || String(text).slice(0, MAX_CHARS);
+}
+
 function validate(out, { sources, lastBot }) {
     if (!out) return { ok: false, reason: 'no vino en JSON' };
     const accion = ACTIONS.has(out.accion) ? out.accion : 'responder';
@@ -275,9 +296,6 @@ function validate(out, { sources, lastBot }) {
         || !!(out.cita && out.cita.fecha) || !!cleanName(out.nombre);
     const needsText = !['agendar', 'reagendar', 'cancelar', 'ver_clases'].includes(accion) && !guided;
     if (needsText && !respuesta) return { ok: false, reason: 'respuesta vacía' };
-    if (respuesta.length > MAX_CHARS) return { ok: false, reason: `muy larga (máximo ${MAX_CHARS} letras)` };
-    const sentences = respuesta.split(/(?<=[.!?¿¡…])\s+(?=[¿¡A-ZÁÉÍÓÚÑ])/).filter((x) => x.trim()).length;
-    if (sentences > MAX_SENTENCES) return { ok: false, reason: `muy larga (${sentences} frases; máximo ${MAX_SENTENCES} cortas)` };
     if (/como te dec[ií]a|ya te dije|te lo repito|como ya te/i.test(respuesta)) return { ok: false, reason: 'tono de regaño' };
     const g = G.groundAnswerClaims(respuesta, sources);
     if (g.dropped.length) return { ok: false, reason: `cifras que no están en la ficha ni en la agenda: ${g.dropped.join(' | ').slice(0, 120)}` };
@@ -285,7 +303,7 @@ function validate(out, { sources, lastBot }) {
     const toCita = (c) => (c && typeof c === 'object' ? { fecha: String(c.fecha || '').trim(), hora: normHour(c.hora) } : null);
     const cita = toCita(out.cita);
     const citas = (Array.isArray(out.citas) ? out.citas : []).map(toCita).filter((c) => c && c.fecha && c.hora).slice(0, 6);
-    return {
+    const v = {
         ok: true, accion, respuesta,
         nombre: cleanName(out.nombre),
         cita: cita && cita.fecha && (cita.hora || out.si_no || out.jornada) ? cita : null,
@@ -297,6 +315,14 @@ function validate(out, { sources, lastBot }) {
         motivo: ['venta', 'salud', 'agenda', 'pedido'].includes(String(out.motivo || '').trim()) ? String(out.motivo).trim() : '',
         pregunta: out.pregunta_sin_respuesta
     };
+    // Lo largo se revisa al final: la respuesta ya pasó todo lo demás (datos reales, tono), solo sobra texto.
+    // Se pide una más corta; si la segunda también es larga, se recorta (nunca se cambia por "no te entendí").
+    const sentences = splitSentences(respuesta).length;
+    if (respuesta.length > MAX_CHARS || sentences > MAX_SENTENCES) {
+        return { ok: false, tooLong: true, short: { ...v, respuesta: shorten(respuesta) },
+            reason: respuesta.length > MAX_CHARS ? `muy larga (máximo ${MAX_CHARS} letras)` : `muy larga (${sentences} frases; máximo ${MAX_SENTENCES} cortas)` };
+    }
+    return v;
 }
 
 function normHour(h) {
@@ -574,6 +600,7 @@ async function processMessage(sock, jid, text, userSession, ctx) {
         }
         v = validate(parse(raw), { sources, lastBot });
         if (v.ok) break;
+        if (v.tooLong && attempt === 2) { logger.info('[pilates-agente] segunda respuesta también larga: se recorta'); v = v.short; break; }
         logger.warn(`[pilates-agente] respuesta descartada (${v.reason})${attempt === 1 ? ', se pide otra' : ''}`);
         content += `\n\nOJO: tu respuesta anterior se descartó (${v.reason}). Usa SOLO datos de la ficha y de la agenda, sé breve (2 o 3 frases cortas) y responde en el JSON pedido.`;
     }
@@ -649,6 +676,7 @@ async function processMessage(sock, jid, text, userSession, ctx) {
 }
 
 module.exports = {
+    shorten,
     processMessage, buildPrompt, buildUserContent, validate, parse, availability, describeAvailability, profileOf,
     describeProfile, confirmText, dateLabel, timeLabel, _setDeps, MODEL,
     // Sin reglas fijas: el agente atiende siempre (fastpath y presentador son de los negocios con carrito).

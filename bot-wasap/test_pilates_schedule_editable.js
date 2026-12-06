@@ -68,7 +68,11 @@ const TEST_SLOT_START = '23:33'; // hora imposible, no choca con horarios reales
             pilatesStore.upsertScheduleSlot('06:00', realSlot.end_time, 2);
             refreshScheduleFromStore();
             // fecha muy lejana: garantizado sin sesion existente para ese dia/hora
-            const farDateISO = new Date(Date.now() + 300 * 86400000).toISOString().slice(0, 10);
+            // Un LUNES lejano: las 6:00 solo existen lunes, miércoles y viernes (columna dows). Con "hoy + 300 días" a
+            // secas, la prueba fallaba los días en que esa fecha caía sábado o domingo (CI, 6 dic 2026).
+            const far = new Date(Date.now() + 300 * 86400000);
+            far.setUTCDate(far.getUTCDate() + ((8 - far.getUTCDay()) % 7));
+            const farDateISO = far.toISOString().slice(0, 10);
             const offered = getOfferedSlots(farDateISO);
             const slot0500 = offered.find(s => s.start === '06:00');
             check(!!slot0500 && slot0500.free === 2, `getOfferedSlots refleja el cupo editado (2) para 06:00 sin sesión previa (got: ${slot0500 && slot0500.free})`);

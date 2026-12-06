@@ -267,6 +267,16 @@ function activeBookings(jid) { return store.getActiveBookingByJid(jid); }
     check(/cómo habla de sí misma la persona/.test(pr) && /estoy cansado/.test(pr) && /habla neutro/.test(pr), 'el género sale de cómo habla la persona; si no se sabe, neutro');
     check(!/Bienvenida/.test(require('./handlers/flows/pilates.closedFlows').NO_INFO + ' ' + r.reply), 'el saludo fijo es neutro');
 
+    console.log('\n6c) Dos respuestas largas seguidas: se recorta, nunca "no te entendí" (caso real 5 dic)');
+    const largo2 = '573001110041@c.us';
+    store.upsertLocalClient(largo2, 'Pedro', '573001110041', 4);
+    const larga = 'Claro que sí, Pedro. Las clases son virtuales y duran una hora. Te conectas desde tu casa por Meet. Bri te acompaña en cada movimiento. ¿Quieres que te agende la próxima?';
+    script = [{ accion: 'responder', respuesta: larga }, { accion: 'responder', respuesta: larga }];
+    r = await turn(largo2, 'como son las clases?', {});
+    check(!/no te entendí/i.test(r.reply), 'no responde "no te entendí"');
+    check(/virtuales/.test(r.reply) && /agende/.test(r.reply) && r.reply.length <= 260, `queda lo esencial y la pregunta para avanzar: "${r.reply}"`);
+    check(agent.shorten('Uno. Dos. Tres. Cuatro. ¿Cinco?') === 'Uno. Dos. ¿Cinco?', 'el recorte deja 2 frases y la pregunta');
+
     console.log('\n7) Nunca sin respuesta');
     const p4 = '573001110004@c.us';
     store.upsertLocalClient(p4, 'Diana', '573001110004', 4);
