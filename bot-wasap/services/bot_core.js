@@ -398,7 +398,7 @@ async function askGemini(ctx, question) {
     }
 
     const genAI = new GoogleGenerativeAI(key);
-    const model = genAI.getGenerativeModel({ model: "models/gemini-2.5-flash", generationConfig: { responseMimeType: "application/json" } });
+    const model = genAI.getGenerativeModel({ model: "models/gemini-3.1-flash-lite", generationConfig: { responseMimeType: "application/json" } });
 
     // Usar configuración genérica desde .env
     const businessName = envConfig.business.name || 'Mundo Helados';

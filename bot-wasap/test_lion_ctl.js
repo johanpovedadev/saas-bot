@@ -64,6 +64,9 @@ check(/linea normal/.test(r.out) && !/secreto123/.test(r.out), 'logs: muestra el
 r = run('vincular', 'a;b', 'qr');
 check(r.code !== 0 && /instancia inválida/.test(r.out), 'vincular: nombre de instancia raro rechazado');
 
+const ayer = new Date(Date.now() - 864e5); const dia = `${ayer.getFullYear()}-${String(ayer.getMonth() + 1).padStart(2, '0')}-${String(ayer.getDate()).padStart(2, '0')}`;
+fs.mkdirSync(path.join(home, 'lion-stack/saas-bot/bot-wasap/logs'), { recursive: true });
+fs.writeFileSync(path.join(home, 'lion-stack/saas-bot/bot-wasap/logs/ai-usage-historial-heladeria.json'), JSON.stringify([{ day: dia, calls: 120, costUsd: 0.21 }]));
 fs.writeFileSync(calls, '');
 r = run('resumen');
 let res = {};
@@ -73,6 +76,20 @@ check(bri.chats_24h === 1 && bri.interes_alto === 1 && bri.total === 2, 'resumen
 check(((res.bots || []).find((b) => /Service/.test(b.bot)) || {}).error === 'no respondió', 'resumen: un bot que no responde no tumba el parte');
 check(res.frenos_bot_contra_bot >= 1 && res.estados_publicados >= 1, 'resumen: cuenta frenos bot contra bot y estados publicados');
 check(!/tok-bri|tok-313/.test(r.out), 'resumen: nunca imprime los tokens de los bots');
+const hel = (res.ia || []).find((x) => x.negocio === 'heladeria') || {};
+check(hel.ayer_usd === 0.21 && hel.ayer_llamadas === 120, 'resumen: costo de IA de ayer por negocio (del historial de geminiGuard)');
+
+// Bandeja de publicaciones de AgentVents: solo nombres simples y redes de la lista.
+fs.mkdirSync(path.join(home, 'agentvents/scripts'), { recursive: true });
+fs.writeFileSync(path.join(home, 'agentvents/scripts/publicar.js'), 'console.log(JSON.stringify({ ok: true, args: process.argv.slice(2) }));');
+r = run('publicaciones', 'lista');
+check(/"args":\["lista"\]/.test(r.out), 'publicaciones: lista la bandeja de AgentVents');
+r = run('publicaciones', 'publicar', '01_caso_bri.jpg', 'instagram,linkedin');
+check(/"args":\["publicar","01_caso_bri.jpg","instagram,linkedin"\]/.test(r.out), 'publicaciones: publica en las redes pedidas');
+r = run('publicaciones', 'publicar', '../../.env');
+check(r.code !== 0 && /nombre de archivo inválido/.test(r.out), 'publicaciones: no deja pedir archivos fuera de la bandeja (../../.env)');
+r = run('publicaciones', 'publicar', 'a.jpg', 'tiktok;rm');
+check(r.code !== 0 && /redes inválidas/.test(r.out), 'publicaciones: redes fuera de la lista, rechazadas');
 
 console.log(`\n${passed} pasaron, ${failed} fallaron`);
 process.exit(failed ? 1 : 0);

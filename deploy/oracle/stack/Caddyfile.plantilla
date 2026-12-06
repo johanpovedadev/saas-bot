@@ -5,6 +5,12 @@
     root * /srv/qr
     file_server
   }
+  # Fotos y videos de la bandeja de publicaciones de AgentVents (ruta secreta): Instagram y Facebook los descargan
+  # de aquí al publicar. Solo lo que está "pendiente": al publicarse pasa a otra carpeta y el enlace deja de existir.
+  handle_path /{{MEDIA_TOKEN}}/* {
+    root * /srv/media
+    file_server
+  }
   handle /api/* {
     reverse_proxy 127.0.0.1:8081
   }
