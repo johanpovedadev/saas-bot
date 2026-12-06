@@ -3,7 +3,7 @@
 /**
  * Informe de la noche para Bri (3 dic 2026: "que sea muy conciso y que me diga, si alguien reprogramó, por qué").
  *
- * En fácil: a las 9 p. m. (PILATES_REPORT_HOUR) le llega a Bri un solo mensaje corto con lo que pasó en el día
+ * En fácil: entre 8:00 y 8:30 p. m., a una hora distinta cada día (PILATES_REPORT_FROM / _TO), le llega a Bri un solo mensaje corto con lo que pasó en el día
  * (cortesías nuevas, quién reprogramó y por qué, temas de salud, cancelaciones) y quién viene mañana, con ✅ a quien
  * ya confirmó. Sale de la tabla pilates_events y de las reservas de mañana (services/pilatesStore.js).
  */
@@ -11,7 +11,9 @@
 const { logger } = require('../utils/logger');
 const pilatesStore = require('./pilatesStore');
 
-const REPORT_HOUR = Number(process.env.PILATES_REPORT_HOUR || 21);
+const daily = require('./randomDailyTime');
+const REPORT_FROM = process.env.PILATES_REPORT_FROM || '20:00';
+const REPORT_TO = process.env.PILATES_REPORT_TO || '20:30';
 const DOW = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
 const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 
@@ -64,16 +66,13 @@ function buildReport(now = new Date()) {
 
 /** Envía el informe una vez por día a la hora configurada. `notify(text)` le escribe a Bri (los admins del bot). */
 function startNightlyReport(sock, ctx, notify) {
-    const CHECK_INTERVAL_MS = 15 * 60 * 1000;
+    // Cada día a una hora distinta dentro de la franja (Johan, 5 dic 2026: "todo es aleatorio").
     setInterval(() => {
         const now = new Date();
-        if (now.getHours() !== REPORT_HOUR) return;
-        const key = isoOf(now);
-        if (ctx._pilatesReportLastRun === key) return;
-        ctx._pilatesReportLastRun = key;
+        if (!daily.isDue(ctx, 'pilates-informe', now, REPORT_FROM, REPORT_TO)) return;
         Promise.resolve(notify(buildReport(now))).catch((e) => logger.error(`pilatesNightlyReport: no se pudo enviar: ${e.message}`));
-    }, CHECK_INTERVAL_MS);
-    logger.info(`pilatesNightlyReport: informe diario a las ${REPORT_HOUR}:00`);
+    }, 60 * 1000);
+    logger.info(`pilatesNightlyReport: informe cada día a una hora al azar entre ${REPORT_FROM} y ${REPORT_TO}`);
 }
 
 module.exports = { buildReport, startNightlyReport };

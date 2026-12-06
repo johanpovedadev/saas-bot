@@ -15,7 +15,7 @@ que no se note que es un bot.
 | Varios seguidos ya (pruebas) | crear `data/estados/<negocio>/publicar_ahora` con el número (ej. `3`): salen cada 5 a 10 min (`STATUS_BURST_GAP_MIN/MAX`) |
 | Pruebas | `test_estados_whatsapp.js` (sin WhatsApp real) |
 
-Franjas: 7:20 a 10:40 a. m., 11:40 a. m. a 2:10 p. m. y 4:20 a 7:40 p. m.
+Franjas: 6:00 a 6:30 a. m., 12:00 a 1:00 p. m. (salen a almorzar) y 6:00 a 6:30 p. m.
 
 **Técnico:** whatsapp-web.js publica un estado enviando el mensaje a `status@broadcast`. No es una función oficial de
 WhatsApp: por eso pocos al día, horas al azar y primero varios días de prueba en el número de pruebas.

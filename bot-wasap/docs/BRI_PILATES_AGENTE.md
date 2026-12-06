@@ -16,9 +16,10 @@ el Calendar); *grounding* = la IA solo dice datos que existen. Para recordarlo: 
 | Agenda real (días, horas, cupos) | `services/pilatesStore.js`; se edita desde el panel |
 | Audios y comprobantes | `pilates_clientas.flow.js#handleMedia` (el audio transcrito llega al agente como texto) |
 | Preguntas cerradas (cortesía, confirmación, semana) | `handlers/flows/pilates.closedFlows.js` |
-| Confirmación de la noche anterior | `services/pilatesDayBeforeReminders.js` (7 p. m., `PILATES_CONFIRM_HOUR`) |
-| Semana del sábado | `services/pilatesCampaign.js` (9 a 10 a. m.) |
-| Informe de la noche para Bri | `services/pilatesNightlyReport.js` (9 p. m., `PILATES_REPORT_HOUR`) |
+| Confirmación de la noche anterior | `services/pilatesDayBeforeReminders.js` (7:00 a 7:30 p. m., hora al azar cada día; `PILATES_CONFIRM_FROM/_TO`) |
+| Semana del sábado | `services/pilatesCampaign.js` (8 a 10 a. m., hora al azar) |
+| Hora al azar de todo lo programado | `services/randomDailyTime.js` |
+| Informe de la noche para Bri | `services/pilatesNightlyReport.js` (8:00 a 8:30 p. m., hora al azar cada día; `PILATES_REPORT_FROM/_TO`) |
 | Encendido | `PILATES_AI_AGENT=1` con `BUSINESS_KEY=pilates_clientas`, o el interruptor de IA de Lion Platform |
 | Pruebas | `test_pilates_agente.js` (IA simulada, base temporal) |
 
@@ -44,7 +45,7 @@ lo dice todo en un mensaje ("el lunes a las 8 de la mañana"), se salta lo que y
 
 **Clientas.**
 
-- **Noche anterior, 7 p. m.:** "Buenas noches… Paso para confirmar tu asistencia de mañana a las 6:00 a. m. Envíame un
+- **Noche anterior, entre 7:00 y 7:30 p. m. (cada día a una hora distinta):** "Buenas noches… Paso para confirmar tu asistencia de mañana a las 6:00 a. m. Envíame un
   sí para confirmar o un no para reprogramar."
   - *Sí* → queda confirmada (✅ en el informe).
   - *No* → siempre se pregunta el motivo.
@@ -57,7 +58,7 @@ lo dice todo en un mensaje ("el lunes a las 8 de la mañana"), se salta lo que y
   brindarte el mejor servicio, te conecto con la persona encargada" y pasa a Bri (las personalizadas las maneja ella).
 - Agenda dentro de su paquete ("Llevas 2 de 4 clases este mes 💪"); si ya lo usó todo, pasa a Bri.
 
-**Informe de la noche (9 p. m.), corto:** cortesías del día, quién reprogramó **y por qué**, salud, cancelaciones, y
+**Informe de la noche (entre 8:00 y 8:30 p. m., hora al azar), corto:** cortesías del día, quién reprogramó **y por qué**, salud, cancelaciones, y
 quién viene mañana con ✅ a quien confirmó.
 
 **Siempre:**
