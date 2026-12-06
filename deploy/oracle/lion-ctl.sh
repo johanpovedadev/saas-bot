@@ -65,8 +65,11 @@ evoj = j(os.environ.get("EVOJ", "[]"), [])
 for x in evoj if isinstance(evoj, list) else []:
     evo.append({"instancia": x.get("name") or x.get("instanceName"), "estado": x.get("connectionStatus"),
                 "numero": str(x.get("ownerJid") or "").split("@")[0][-4:]})
+# Las tareas con horario (cron, como AgentVents) quedan "stopped" entre corridas: eso es normal.
 pm2 = [{"nombre": a.get("name"), "estado": (a.get("pm2_env") or {}).get("status"),
-        "reinicios": (a.get("pm2_env") or {}).get("restart_time", 0)} for a in j(os.environ.get("PM2J", "[]"), [])]
+        "reinicios": (a.get("pm2_env") or {}).get("restart_time", 0),
+        "horario": (a.get("pm2_env") or {}).get("cron_restart") or None,
+        "salida": (a.get("pm2_env") or {}).get("exit_code")} for a in j(os.environ.get("PM2J", "[]"), [])]
 mem = {}
 with open("/proc/meminfo") as f:
     for l in f:

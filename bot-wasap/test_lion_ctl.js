@@ -31,7 +31,7 @@ fake('docker', `case "$1" in
  restart) echo "$2";;
 esac`);
 fake('curl', 'echo \'[{"name":"johan313","connectionStatus":"open","ownerJid":"573138777115@s.whatsapp.net"}]\'');
-fake('pm2', 'echo \'[{"name":"bot-finance-telegram","pm2_env":{"status":"online","restart_time":3}}]\'');
+fake('pm2', 'echo \'[{"name":"bot-finance-telegram","pm2_env":{"status":"online","restart_time":3}},{"name":"agentvents-ventas","pm2_env":{"status":"stopped","cron_restart":"10 8 * * 1","exit_code":0}}]\'');
 
 function run(...args) {
     try {
@@ -45,6 +45,7 @@ let d = {};
 try { d = JSON.parse(r.out.trim().split('\n').pop()); } catch (_) {}
 check(d.ok && d.contenedores.length === 2 && d.whatsapp[0].instancia === 'johan313' && d.whatsapp[0].numero === '7115', 'estado: contenedores y WhatsApp en JSON (número recortado a 4 cifras)');
 check(d.pm2 && d.pm2[0].nombre === 'bot-finance-telegram', 'estado: Leo (PM2) incluido');
+check(d.pm2 && d.pm2[1].horario === '10 8 * * 1' && d.pm2[1].salida === 0, 'estado: tareas con horario (AgentVents) traen su horario y cómo terminaron');
 check(!/apikey|x\b/.test(JSON.stringify(d.whatsapp)), 'estado: no expone la clave de Evolution');
 r = run('rm', '-rf', '/');
 check(r.code !== 0 && /orden no permitida/.test(r.out), 'orden fuera de la lista: rechazada');
