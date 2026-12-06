@@ -93,6 +93,10 @@ dependencias() { node -e 'try{const p=require(process.argv[1]);const d={...(p.de
 
 volver_atras() { local dest=$1 backup=$2; [ -s "$backup" ] && tar -C "$dest" -xzf "$backup"; }
 
+# Los demás bots que usan el MISMO código (~/lion-stack/saas-bot montado en Docker): Bri y los escuchas. Antes no se
+# reiniciaban y seguían con la versión vieja en memoria hasta un reinicio a mano (6 dic 2026).
+otros_bots() { $SUDO docker ps --format '{{.Names}}' 2>/dev/null | grep -E 'bri-bot|escucha-313|escucha-bri' || true; }
+contenedor_vivo() { [ "$($SUDO docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" = "true" ]; }
 heladeria_viva() { [ -n "$($SUDO docker compose -f "$STACK/docker-compose.yml" ps --status running -q heladeria-bot 2>/dev/null)" ]; }
 # Estado de una app de PM2: online, stopped, errored… (vacío si no existe).
 pm2_estado() { pm2 jlist 2>/dev/null | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{const a=JSON.parse(d).find(x=>x.name===process.argv[1]);process.stdout.write(a?a.pm2_env.status:"")}catch(_){}})' "$1"; }
@@ -160,11 +164,13 @@ actualizar_saas_bot() {
     (cd "$src" && find . -name '*.py' -not -path './bot-wasap/*' -print0 | xargs -0 -r -I{} cmp -s {} "$HELADERIA_TREE/{}") || cambio_py=1
   fi
 
-  local ok=1 fallas=""
+  local ok=1 fallas="" otros="" c
   if [ -d "$HELADERIA_TREE" ]; then
     aplicar "$src" "$HELADERIA_TREE" "$STATE/respaldo_heladeria.tgz"
     $SUDO docker compose -f "$STACK/docker-compose.yml" restart heladeria-bot >/dev/null 2>&1
     [ "$cambio_py" = 1 ] && $SUDO docker compose -f "$STACK/docker-compose.yml" restart heladeria-django >/dev/null 2>&1
+    otros=$(otros_bots)
+    for c in $otros; do $SUDO docker restart "$c" >/dev/null 2>&1; done
   fi
   if [ -d "$LEO_TREE" ]; then
     aplicar "$src" "$LEO_TREE" "$STATE/respaldo_leo.tgz"
@@ -177,6 +183,15 @@ actualizar_saas_bot() {
     volver_atras "$HELADERIA_TREE" "$STATE/respaldo_heladeria.tgz"
     $SUDO docker compose -f "$STACK/docker-compose.yml" restart heladeria-bot >/dev/null 2>&1
   fi
+  local caidos=""
+  for c in $otros; do contenedor_vivo "$c" || caidos="${caidos:+$caidos, }$c"; done
+  if [ -n "$caidos" ]; then
+    ok=0; fallas="${fallas:+$fallas y }$caidos"
+    # El código es compartido: se vuelve atrás para todos (repetirlo si la heladería ya volvió no hace daño).
+    volver_atras "$HELADERIA_TREE" "$STATE/respaldo_heladeria.tgz"
+    $SUDO docker compose -f "$STACK/docker-compose.yml" restart heladeria-bot >/dev/null 2>&1
+    for c in $otros; do $SUDO docker restart "$c" >/dev/null 2>&1; done
+  fi
   if [ -d "$LEO_TREE" ] && [ -n "$(pm2_estado bot-finance-telegram)" ] && ! leo_vivo; then
     ok=0; fallas="${fallas:+$fallas y }Leo"
     volver_atras "$LEO_TREE" "$STATE/respaldo_leo.tgz"
@@ -186,7 +201,7 @@ actualizar_saas_bot() {
   echo "$sha" > "$STATE/saas-bot"
   msg=$(curl -fsS -m 20 "$GITHUB_API/repos/$OWNER/saas-bot/commits/$sha" 2>/dev/null | grep -m1 '"message"' | sed -E 's/.*"message": "([^"\\]*).*/\1/' | cut -c1-140)
   if [ "$ok" = 1 ]; then
-    avisar "✅ Bots actualizados solos (${sha:0:7}): ${msg:-sin descripción}. Heladería y Leo quedaron funcionando."
+    avisar "✅ Bots actualizados solos (${sha:0:7}): ${msg:-sin descripción}. Heladería, Leo${otros:+ y $(echo $otros | wc -w) bots más (Bri/escuchas)} quedaron funcionando."
   else
     avisar "❌ La actualización ${sha:0:7} no arrancó bien en ${fallas}: volví solo a la versión anterior. ${msg:-}"
   fi

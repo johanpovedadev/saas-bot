@@ -9,6 +9,8 @@
 #   lion-ctl.sh logs <servicio> [lineas<=80]    -> últimas líneas del registro, sin secretos
 #   lion-ctl.sh vincular <instancia> qr         -> JSON con el QR (png en base64) de un WhatsApp de Evolution
 #   lion-ctl.sh vincular <instancia> codigo <n> -> JSON con el código de 8 letras para el número n
+#   lion-ctl.sh actualizar                      -> corre YA el actualizador (solo baja lo que pasó las pruebas de GitHub)
+#   lion-ctl.sh resumen                         -> JSON del día (parte diario): chats por bot, frenos y estados
 #
 # Servicios: heladeria, django, bri, escucha-bri, escucha-313, evolution, lion-api, caddy, postgres, leo.
 # Técnico: "lista blanca" (allowlist). Para recordarlo: como el portero de una fiesta, solo entra quien está en la lista.
@@ -44,6 +46,10 @@ cmd_estado() {
   EVOJ="$( [ -n "$K" ] && curl -s -m 10 -H "apikey: $K" "$EVO/instance/fetchInstances" || echo '[]')"
   PM2J="$(pm2 jlist 2>/dev/null || echo '[]')"
   STATS="$(sudo docker stats --no-stream --format '{{.Name}}|{{.MemUsage}}|{{.MemPerc}}|{{.CPUPerc}}' 2>/dev/null)"
+  V_SAAS="$(cut -c1-7 "$STACK/auto/estado/saas-bot" 2>/dev/null)"; V_AV="$(cut -c1-7 "$STACK/auto/estado/agentvents" 2>/dev/null)"
+  AVISO="$( { sin_secretos < "$STACK/auto/estado/ultimo_aviso.txt"; } 2>/dev/null | head -c 300)"
+  ESPERA="$( [ -f "$STACK/auto/estado/saas-bot.esperando" ] && echo 1 || echo 0)"
+  V_SAAS="$V_SAAS" V_AV="$V_AV" AVISO="$AVISO" ESPERA="$ESPERA" \
   CONT_INFO="$CONT_INFO" EVOJ="$EVOJ" PM2J="$PM2J" STATS="$STATS" python3 - <<'PY'
 import json, os, shutil
 def j(s, d):
@@ -77,7 +83,10 @@ with open("/proc/meminfo") as f:
 total, disp = mem.get("MemTotal", 1), mem.get("MemAvailable", 0)
 du = shutil.disk_usage("/")
 print(json.dumps({"ok": True, "contenedores": cont, "pm2": pm2, "whatsapp": evo,
-                  "ram_pct": round(100 * (total - disp) / total), "disco_pct": round(100 * du.used / du.total)}, ensure_ascii=False))
+                  "ram_pct": round(100 * (total - disp) / total), "disco_pct": round(100 * du.used / du.total),
+                  "version": {"saas_bot": os.environ.get("V_SAAS") or None, "agentvents": os.environ.get("V_AV") or None,
+                              "esperando_pedido": os.environ.get("ESPERA") == "1"},
+                  "ultimo_aviso": os.environ.get("AVISO") or None}, ensure_ascii=False))
 PY
 }
 
@@ -122,8 +131,34 @@ print(json.dumps({"ok": bool(b64 or d.get("pairingCode")), "instancia": os.envir
                   "qr_png_base64": b64 or None, "codigo": d.get("pairingCode")}))'
 }
 
+cmd_actualizar() {
+  local A="$STACK/auto/auto_actualizar.sh"
+  [ -f "$A" ] || A="$STACK/saas-bot/deploy/oracle/auto_actualizar.sh"
+  bash "$A" 2>&1 | sin_secretos | tail -n 12
+  echo "--- último aviso: $( { sin_secretos < "$STACK/auto/estado/ultimo_aviso.txt"; } 2>/dev/null | head -c 300)"
+}
+
+# Parte diario: actividad de las últimas 24 h. Los tokens de cada bot se leen de Lion Platform y nunca se imprimen.
+cmd_resumen() {
+  local PG BOTS="" LEADS="" LOGS="" name url token body c
+  PG="$(sudo docker ps --format '{{.Names}}' | grep -E 'postgres' | head -1)"
+  [ -n "$PG" ] && BOTS="$(sudo docker exec -i "$PG" psql -U postgres -d lionplatform -tA -F '|' -c \
+    "select b.name, b.control_plane_url, coalesce(b.control_plane_token,'') from bots b where coalesce(b.control_plane_url,'') <> ''" 2>/dev/null)"
+  while IFS='|' read -r name url token; do
+    [ -n "$url" ] || continue
+    body="$(curl -s -m 10 -H "Authorization: Bearer $token" "$url/leads" 2>/dev/null | tr -d '\n')"
+    LEADS+="$name"$'\t'"$body"$'\n'
+  done <<< "$BOTS"
+  for c in $(sudo docker ps --format '{{.Names}}' | grep -E 'bot|escucha'); do
+    LOGS+="$c"$'\t'"$(sudo docker logs --since 24h "$c" 2>&1 | grep -cE '\[freno-bots\].*silenciado|PAUSA GENERAL')"$'\t'"$(sudo docker logs --since 24h "$c" 2>&1 | grep -c '\[estados\] publicado')"$'\n'
+  done
+  LEADS="$LEADS" LOGS="$LOGS" python3 "$(dirname "$0")/lion-ctl-resumen.py"
+}
+
 case "${1:-}" in
   estado) cmd_estado ;;
+  actualizar) cmd_actualizar ;;
+  resumen) cmd_resumen ;;
   reiniciar) cmd_reiniciar "${2:-}" ;;
   logs) cmd_logs "${2:-}" "${3:-30}" ;;
   vincular) cmd_vincular "${2:-}" "${3:-qr}" "${4:-}" ;;
