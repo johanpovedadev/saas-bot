@@ -12,7 +12,6 @@
 // nivel de codigo, no solo por convencion en el frontend.
 
 const path = require('path');
-const http = require('http');
 const fs = require('fs');
 const { resolveWwebjs, wwebjsVersion } = require('./lion-readonly-wwebjs');
 const WWEBJS = resolveWwebjs();
@@ -27,84 +26,15 @@ const { detectAuthor } = require('./lion-readonly-author');
 const { openStore, retentionDays } = require('./lion-readonly-store');
 
 const { readonlyConfig, clientOptions, formatCode } = require('./lion-readonly-config');
+const { startReadOnlyStatusServer } = require('./lion-readonly-server');
 // Cada escucha con su nombre, puerto, sesión, QR y (opcional) código de vinculación: ver lion-readonly-config.js.
 const CFG = readonlyConfig();
-const STATUS_PORT = CFG.port;
 const STATUS_TOKEN = CFG.token;
 const AUTH_DIR = CFG.authDir;
 const QR_PATH = CFG.qrPath;
 
 let connected = false;
 let pairing = null; // { code: 'ABCD-1234', at: ISO } mientras se espera que la dueña lo escriba en su celular
-
-function isAuthorized(req) {
-    if (!STATUS_TOKEN) return false;
-    const header = req.headers['authorization'] || '';
-    const match = /^Bearer\s+(.+)$/i.exec(header);
-    return !!match && match[1].trim() === STATUS_TOKEN;
-}
-
-function sendJson(res, status, body) {
-    res.writeHead(status, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify(body));
-}
-
-function startReadOnlyStatusServer() {
-    const server = http.createServer((req, res) => {
-        const url = new URL(req.url, 'http://localhost');
-
-        if (url.pathname === '/health') {
-            sendJson(res, 200, { ok: true });
-            return;
-        }
-        if (!isAuthorized(req)) {
-            sendJson(res, 401, { ok: false, error: 'unauthorized' });
-            return;
-        }
-        if (url.pathname === '/status') {
-            sendJson(res, 200, { ok: true, botName: CFG.botName, connected, readOnly: true, pairingPending: !connected && !!pairing });
-            return;
-        }
-        // Código de vinculación para la dueña (WhatsApp → Dispositivos vinculados → Vincular con número de teléfono).
-        if (url.pathname === '/pairing' && req.method === 'GET') {
-            sendJson(res, 200, { ok: true, connected, code: connected ? null : (pairing && pairing.code) || null, at: pairing && pairing.at });
-            return;
-        }
-        if (url.pathname === '/qr' && req.method === 'GET') {
-            if (connected || !fs.existsSync(QR_PATH)) { sendJson(res, 404, { ok: false, error: connected ? 'already_connected' : 'no_qr' }); return; }
-            res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' });
-            fs.createReadStream(QR_PATH).pipe(res);
-            return;
-        }
-        if (url.pathname === '/leads') {
-            sendJson(res, 200, { ok: true, leads: leadsTracker.getAllLeads() });
-            return;
-        }
-        if (url.pathname === '/messages' && req.method === 'GET') {
-            const phone = url.searchParams.get('phone');
-            if (!phone) {
-                sendJson(res, 400, { ok: false, error: 'missing_phone' });
-                return;
-            }
-            sendJson(res, 200, { ok: true, messages: chatHistory.getRecentMessages(phone) });
-            return;
-        }
-        if (url.pathname === '/send') {
-            sendJson(res, 403, { ok: false, error: 'read_only_bot_cannot_send' });
-            return;
-        }
-
-        sendJson(res, 404, { ok: false, error: 'not_found' });
-    });
-
-    server.on('error', (err) => {
-        console.error(`[lion-readonly-bot] no se pudo levantar el puerto ${STATUS_PORT}: ${err.message}`);
-    });
-
-    server.listen(STATUS_PORT, () => {
-        console.log(`[lion-readonly-bot] control-plane de solo lectura en http://localhost:${STATUS_PORT}`);
-    });
-}
 
 function start() {
     console.log(`[lion-readonly-bot] usando sesion: ${AUTH_DIR}`);
@@ -220,5 +150,10 @@ if (store) {
     console.warn('[lion-readonly-bot] LION_READONLY_ENCRYPTION_KEY ausente: el historial queda solo en RAM');
 }
 
-startReadOnlyStatusServer();
+startReadOnlyStatusServer({
+    cfg: CFG,
+    state: () => ({ connected, pairing }),
+    leads: () => leadsTracker.getAllLeads(),
+    messages: (phone) => chatHistory.getRecentMessages(phone),
+});
 start();
