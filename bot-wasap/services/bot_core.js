@@ -76,6 +76,9 @@ function getProgressIndicator(producto, currentStep, ctx) {
  * REGLA: Usar get_clean_inventory() del backend para obtener datos limpios
  */
 async function loadAllProductsCache(ctx) {
+    // Bots sin catálogo (Bri Pilates): PRODUCTS_CACHE=0 evita intentar el inventario de la heladería cada 5 min
+    // (ECONNREFUSED 127.0.0.1:8001 en los logs de Bri, 8 dic 2026).
+    if (process.env.PRODUCTS_CACHE === '0') { if (ctx && !Array.isArray(ctx.productsCache)) ctx.productsCache = []; return; }
     const rawBase = (envConfig.backend.apiBase || process.env.API_BASE || 'http://127.0.0.1:8000/api').replace(/\/$/, '');
     const apiBase = rawBase.includes('/api') ? rawBase : rawBase + '/api';
     const listAllEndpoint = process.env.API_ENDPOINT_GET_ALL_PRODUCTS || '/obtener_todos_los_productos/';

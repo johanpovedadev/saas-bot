@@ -30,6 +30,34 @@ const frustrationService = require('../services/frustrationService');
 const safetyNet = require('../services/safetyNet');
 const waitingHumanStore = require('../services/waitingHumanStore');
 
+/**
+ * ¿La espera de una persona ya venció? Cuenta desde lo último que pasó en ese chat (el paso a la persona o el último
+ * mensaje del cliente mientras esperaba): si la dueña está conversando con el cliente, él escribe seguido y no vence;
+ * si pasaron WAITING_HUMAN_MAX_MS sin nada, la conversación se acabó o nadie atendió. 0 o sin valor = nunca vence
+ * (así los bots que no lo configuran siguen igual).
+ */
+function waitingHumanExpired(userSession, now = Date.now()) {
+    const max = Number(process.env.WAITING_HUMAN_MAX_MS || 0);
+    const last = Math.max(Number(userSession && userSession.frustrationTimestamp) || 0, Number(userSession && userSession.waitingLastMsgAt) || 0);
+    return max > 0 && last > 0 && now - last > max;
+}
+
+/** Recordatorio al cliente que sigue escribiendo mientras espera (solo con WAITING_HUMAN_ACK=1). */
+async function maybeAckWaiting(sock, jid, userSession, ctx, now = Date.now()) {
+    if (process.env.WAITING_HUMAN_ACK !== '1') return false;
+    const every = Number(process.env.WAITING_HUMAN_ACK_EVERY_MS || 30 * 60 * 1000);
+    if (userSession.waitingAckAt && now - userSession.waitingAckAt < every) return false;
+    userSession.waitingAckAt = now;
+    const quien = process.env.OWNER_DISPLAY_NAME ? `*${process.env.OWNER_DISPLAY_NAME}*` : 'una persona del equipo';
+    try {
+        await require('../services/bot_core').say(sock, jid, `Ya le avisé a ${quien} y te escribe por aquí en cuanto pueda 🙏`, ctx);
+        return true;
+    } catch (e) {
+        logger.error(`[${jid}] No se pudo enviar el recordatorio de espera: ${e.message}`);
+        return false;
+    }
+}
+
 // ===================================
 // IMPORTS - Specialized Modules
 // ===================================
@@ -742,6 +770,24 @@ async function processIncomingMessageCore(sock, messageData, ctx) {
         // cliente no se dé cuenta de que se está reactivando de nuevo. Si
         // sigue en WAITING_HUMAN pero el panel ya lo sacó del registro
         // compartido, se resetea la fase y se le muestra el saludo normal.
+        // 4.4 La espera VENCE (8 dic 2026): Johan le escribió al bot de Bri "me duele la oreja", el bot lo pasó a una
+        // persona, el aviso se fue al mismo número del bot y nadie lo atendió; el chat quedó mudo para siempre.
+        // En fácil: si el chat lleva WAITING_HUMAN_MAX_MS sin movimiento (2 h en el bot de Bri), el bot retoma y responde
+        // ESTE mensaje.
+        // Técnico: timeout del handoff humano. Para recordarlo: la llamada en espera se cae sola y vuelve a la operadora.
+        if (userSession.phase === PHASE.WAITING_HUMAN && waitingHumanExpired(userSession)) {
+            const fallbackPhase = currentFlow ? currentFlow.getInitialPhase() : PHASE.SELECCION_OPCION;
+            logger.info(`[${jid}] La espera de atención humana venció sin que nadie atendiera — el bot retoma en ${fallbackPhase}`);
+            waitingHumanStore.clearWaiting(process.env.BUSINESS_KEY, jid);
+            userSession.waitingForHuman = false;
+            delete userSession.frustrationTimestamp;
+            delete userSession.waitingAckAt;
+            delete userSession.waitingLastMsgAt;
+            userSession.phase = fallbackPhase;
+            userSession.errorCount = 0;
+            // Sin return: el mensaje que acaba de llegar se procesa normal (el agente le responde lo que pidió).
+        }
+
         if (userSession.phase === PHASE.WAITING_HUMAN && !waitingHumanStore.isWaiting(process.env.BUSINESS_KEY, jid)) {
             const fallbackPhase = currentFlow ? currentFlow.getInitialPhase() : PHASE.SELECCION_OPCION;
             logger.info(`[${jid}] Reactivado desde el panel web — reseteando fase a ${fallbackPhase}`);
@@ -1133,6 +1179,10 @@ async function delegateToPhaseHandler(sock, jid, text, userSession, ctx) {
                     await notificationService.notifyHumanNeeded(sock, ctx, { jid, kind: 'persona', said: text, reason: 'Sigue esperando a que lo atiendan' });
                 }
             } catch (_) {}
+            // Que el cliente no quede "sin nada" (8 dic 2026): con WAITING_HUMAN_ACK=1, si vuelve a escribir mientras
+            // espera, se le recuerda (máx. una vez cada WAITING_HUMAN_ACK_EVERY_MS) que ya hay alguien avisado.
+            await maybeAckWaiting(sock, jid, userSession, ctx);
+            userSession.waitingLastMsgAt = Date.now();
             break;
 
         // ===================================
@@ -1571,6 +1621,9 @@ const unmuteChat = handlerUtils.unmuteChat;
 // ===================================
 
 module.exports = {
+    // Espera de una persona (8 dic 2026)
+    waitingHumanExpired,
+    maybeAckWaiting,
     // Main processors
     processIncomingMessage,
     processSocketMessage,
