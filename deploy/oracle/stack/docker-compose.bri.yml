@@ -27,6 +27,18 @@ services:
       WA_HEADLESS: "1"
       PUPPETEER_SKIP_DOWNLOAD: "1"
       TZ: America/Bogota
+      # Paso a una persona (8 dic 2026): la espera vence a las 2 h sin movimiento, al cliente que sigue escribiendo se le
+      # recuerda que Bri ya está avisada, y el aviso de "atiende a este cliente" llega también a Johan por Telegram
+      # (mientras el bot viva en el número de prueba, el aviso por WhatsApp le llega al mismo bot y nadie lo ve).
+      WAITING_HUMAN_MAX_MS: "7200000"
+      WAITING_HUMAN_ACK: "1"
+      OWNER_DISPLAY_NAME: "Bri"
+      HANDOFF_TELEGRAM: "1"
+      OWNER_TELEGRAM_LABEL: "Bri Pilates"
+      HANDOFF_TELEGRAM_TOKEN: ${BRI_TELEGRAM_TOKEN:-}
+      HANDOFF_TELEGRAM_CHAT: ${BRI_TELEGRAM_CHAT:-}
+      # Sin catálogo de productos (eso es de la heladería): antes lo intentaba cada 5 min y llenaba el log de errores.
+      PRODUCTS_CACHE: "0"
     shm_size: 512m
     mem_limit: 1g
     logging:

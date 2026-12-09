@@ -59,6 +59,7 @@ function realDeps() {
             const ns = require('../../services/notificationService');
             const admins = [...new Set([...ns.getOrdersAdminJids(), ...ns.getBusinessAdminJids()])];
             for (const a of admins) await require('../../services/bot_core').say(sock, a, text, ctx);
+            await ns.copyToTelegram(text);
             return admins.length;
         },
         markWaiting: (jid, reason) => require('../../services/waitingHumanStore').markWaiting(process.env.BUSINESS_KEY, jid, reason),

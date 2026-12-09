@@ -147,9 +147,9 @@ function buildTodayReview(now = Date.now()) {
 }
 
 /** Manda un texto plano por el bot de Telegram de Johan (Jarvis León). @returns {Promise<boolean>} */
-async function sendTelegram(text, { fetchImpl = (typeof fetch === 'function' ? fetch : null) } = {}) {
-    const token = process.env.HERMES_BOT_TOKEN;
-    const chatId = process.env.DAILY_REVIEW_TELEGRAM_CHAT_ID || process.env.ADMIN_TELEGRAM_ID;
+async function sendTelegram(text, { fetchImpl = (typeof fetch === 'function' ? fetch : null), token: tokenIn, chatId: chatIn } = {}) {
+    const token = tokenIn || process.env.HERMES_BOT_TOKEN;
+    const chatId = chatIn || process.env.DAILY_REVIEW_TELEGRAM_CHAT_ID || process.env.ADMIN_TELEGRAM_ID;
     if (!token || !chatId || !fetchImpl) {
         logger.warn('dailyReview: falta HERMES_BOT_TOKEN o DAILY_REVIEW_TELEGRAM_CHAT_ID/ADMIN_TELEGRAM_ID: la revisión no se envía');
         return false;

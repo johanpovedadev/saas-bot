@@ -125,6 +125,27 @@ async function _sendToJids(sock, jids, msg, ctx) {
  * @param {string} [p.address]
  * @param {number} [p.now] solo para pruebas
  */
+/**
+ * Copia por Telegram (Jarvis) de los avisos de "atiende a este cliente" (8 dic 2026). En fácil: mientras el bot de Bri
+ * vive en un número de prueba, sus avisos le llegaban a ese mismo número y nadie los veía; con HANDOFF_TELEGRAM=1 también
+ * le llegan a Johan por Telegram. Usa HERMES_BOT_TOKEN y ADMIN_TELEGRAM_ID (los mismos de la revisión diaria).
+ * @returns {Promise<boolean>}
+ */
+async function copyToTelegram(text, deps = {}) {
+    if (process.env.HANDOFF_TELEGRAM !== '1') return false;
+    try {
+        const negocio = process.env.OWNER_TELEGRAM_LABEL || process.env.BUSINESS_KEY || 'bot';
+        return await require('./dailyReview').sendTelegram(`📲 ${negocio}\n\n${String(text).replace(/\*/g, '')}`, {
+            token: process.env.HANDOFF_TELEGRAM_TOKEN || undefined,
+            chatId: process.env.HANDOFF_TELEGRAM_CHAT || undefined,
+            fetchImpl: deps.fetchImpl
+        });
+    } catch (e) {
+        logger.error(`No se pudo copiar el aviso a Telegram: ${e.message}`);
+        return false;
+    }
+}
+
 async function notifyHumanNeeded(sock, ctx, { jid, kind = 'persona', said, reason, address, now, botSaid, cartText }) {
     try {
         const gate = ownerMessages.shouldNotify(kind, jid, now);
@@ -135,6 +156,7 @@ async function notifyHumanNeeded(sock, ctx, { jid, kind = 'persona', said, reaso
         const msg = ownerMessages.buildHumanNeededMessage({ jid, session, kind, said, reason, address, more: gate.more, orderCount, botSaid, cartText });
         const admins = SAFETY_NET_KINDS.has(kind) ? getSafetyNetAdminJids() : getOrdersAdminJids();
         await _sendToJids(sock, admins, msg, ctx);
+        await copyToTelegram(msg);
         if (admins.length === 0) logger.warn(`Cliente ${jid} necesita una persona pero no hay administradores de pedidos configurados`);
         return admins.length > 0;
     } catch (e) {
@@ -350,6 +372,7 @@ async function notifyDjangoRecovered(sock, ctx) {
 }
 
 module.exports = {
+    copyToTelegram,
     technicalAlertsMuted,
     getAdminJids,
     getBusinessAdminJids,

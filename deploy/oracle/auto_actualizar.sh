@@ -96,6 +96,28 @@ volver_atras() { local dest=$1 backup=$2; [ -s "$backup" ] && tar -C "$dest" -xz
 # Los demás bots que usan el MISMO código (~/lion-stack/saas-bot montado en Docker): Bri y los escuchas. Antes no se
 # reiniciaban y seguían con la versión vieja en memoria hasta un reinicio a mano (6 dic 2026).
 otros_bots() { $SUDO docker ps --format '{{.Names}}' 2>/dev/null | grep -E 'bri-bot|escucha-313|escucha-bri' || true; }
+# Bri (8 dic 2026): "docker restart" no aplica variables nuevas de su docker-compose.bri.yml. Si ese archivo cambió, se
+# copia y se RECREA el contenedor (misma sesión de WhatsApp: está en una carpeta montada). Antes de recrearlo se le pasan
+# las llaves de Telegram de Jarvis (de AGentVents) para que los avisos de "atiende a este cliente" lleguen a Johan.
+llaves_telegram_bri() {
+  local env="$STACK/.env" av="$AGENTVENTS/.env" k v
+  [ -f "$av" ] || return 0
+  for k in HERMES_BOT_TOKEN:BRI_TELEGRAM_TOKEN HERMES_CHAT_ID:BRI_TELEGRAM_CHAT; do
+    grep -q "^${k#*:}=" "$env" 2>/dev/null && continue
+    v=$(grep -E "^${k%%:*}=" "$av" | tail -1 | cut -d= -f2- | tr -d '\r"'"'"' ')
+    [ -n "$v" ] && echo "${k#*:}=$v" >> "$env"
+  done
+  return 0
+}
+reiniciar_otro() {
+  local c=$1 nuevo="$HELADERIA_TREE/deploy/oracle/stack/docker-compose.bri.yml" actual="$STACK/docker-compose.bri.yml"
+  if [[ "$c" == *bri-bot* ]] && [ -f "$nuevo" ] && ! cmp -s "$nuevo" "$actual"; then
+    llaves_telegram_bri
+    cp -f "$nuevo" "$actual"
+    $SUDO docker compose -p lion-bri --env-file "$STACK/.env" -f "$actual" up -d --force-recreate >/dev/null 2>&1 && return 0
+  fi
+  $SUDO docker restart "$c" >/dev/null 2>&1
+}
 contenedor_vivo() { [ "$($SUDO docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" = "true" ]; }
 heladeria_viva() { [ -n "$($SUDO docker compose -f "$STACK/docker-compose.yml" ps --status running -q heladeria-bot 2>/dev/null)" ]; }
 # Estado de una app de PM2: online, stopped, errored… (vacío si no existe).
@@ -170,7 +192,7 @@ actualizar_saas_bot() {
     $SUDO docker compose -f "$STACK/docker-compose.yml" restart heladeria-bot >/dev/null 2>&1
     [ "$cambio_py" = 1 ] && $SUDO docker compose -f "$STACK/docker-compose.yml" restart heladeria-django >/dev/null 2>&1
     otros=$(otros_bots)
-    for c in $otros; do $SUDO docker restart "$c" >/dev/null 2>&1; done
+    for c in $otros; do reiniciar_otro "$c"; done
   fi
   if [ -d "$LEO_TREE" ]; then
     aplicar "$src" "$LEO_TREE" "$STATE/respaldo_leo.tgz"
