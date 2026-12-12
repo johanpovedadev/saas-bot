@@ -26,6 +26,7 @@ const { readonlyConfig } = require('./lion-readonly-config');
 const { startReadOnlyStatusServer, sendJson } = require('./lion-readonly-server');
 const { mapEvolutionEvent } = require('./lion-readonly-evolution-map');
 const { evolutionConfig, createEvolutionClient } = require('./services/evolutionClient');
+const { startEscuchaAlerts } = require('./services/escuchaAlerts');
 
 const MAX_BODY = 5 * 1024 * 1024;
 
@@ -93,6 +94,8 @@ function main(env = process.env) {
         console.warn('[escucha-evolution] sin LION_READONLY_ENCRYPTION_KEY: el historial queda solo en RAM');
     }
 
+    const alerts = startEscuchaAlerts(env);
+
     let connected = false;
     const check = async () => {
         try { connected = await evo.isConnected(); } catch (e) { connected = false; console.error('[escucha-evolution] Evolution no responde:', e.message); }
@@ -105,7 +108,12 @@ function main(env = process.env) {
         state: () => ({ connected, pairing: null }),
         leads: () => leadsTracker.getAllLeads(),
         messages: (phone) => chatHistory.getRecentMessages(phone),
-        extra: webhookRoute(webhookToken, (actions) => applyActions(actions))
+        extra: webhookRoute(webhookToken, (actions) => {
+            const n = applyActions(actions);
+            // Avisos a Telegram (MAC, GUÍA, conversación nueva, sin respuesta). Solo avisan: nunca escriben en WhatsApp.
+            if (alerts) for (const a of actions) alerts.onMessage(a).catch(() => {});
+            return n;
+        })
     }, { host: env.LION_READONLY_HOST || '127.0.0.1' });
 
     if (env.STATUS_ENABLED === '1') {

@@ -116,6 +116,13 @@ reiniciar_otro() {
     cp -f "$nuevo" "$actual"
     $SUDO docker compose -p lion-bri --env-file "$STACK/.env" -f "$actual" up -d --force-recreate >/dev/null 2>&1 && return 0
   fi
+  # La escucha del 313 también se recrea si cambió su compose (p. ej. avisos a Telegram), con las llaves de Telegram.
+  local n313="$HELADERIA_TREE/deploy/oracle/stack/docker-compose.escucha313.yml" a313="$STACK/docker-compose.escucha313.yml"
+  if [[ "$c" == *escucha-313* ]] && [ -f "$n313" ] && ! cmp -s "$n313" "$a313"; then
+    llaves_telegram_bri
+    cp -f "$n313" "$a313"
+    $SUDO docker compose -p lion-escucha313 --env-file "$STACK/.env" -f "$a313" up -d --force-recreate >/dev/null 2>&1 && return 0
+  fi
   $SUDO docker restart "$c" >/dev/null 2>&1
 }
 contenedor_vivo() { [ "$($SUDO docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" = "true" ]; }
