@@ -14,6 +14,11 @@
   handle /api/* {
     reverse_proxy 127.0.0.1:8081
   }
+  # "Timbre" de Meta (webhook) del agente de comentarios de AgentVents (PM2 agentvents-webhooks, puerto 3100).
+  # Meta avisa aquí apenas alguien comenta en Instagram o Facebook; el servicio valida la firma de Meta.
+  handle /hooks/meta {
+    reverse_proxy 127.0.0.1:3100
+  }
   handle {
     root * /srv/web
     try_files {path} /index.html
