@@ -27,7 +27,10 @@ services:
       EVOLUTION_URL: http://127.0.0.1:8090
       EVOLUTION_APIKEY: ${EVOLUTION_APIKEY}
       EVOLUTION_INSTANCE: johan313
-      STATUS_ENABLED: ${ESTADOS_313:-0}
+      # Estados automáticos del 313 (13 dic 2026: encendidos para publicar el blog). 3 al día en franjas al azar.
+      STATUS_ENABLED: ${ESTADOS_313:-1}
+      # Entradas nuevas o actualizadas del blog → estados (services/blogStatusFeeder.js).
+      BLOG_ESTADOS: ${BLOG_ESTADOS_313:-1}
       STATUS_KEY: service_store_vip
       # Avisos a Telegram (Jarvis): MAC, GUÍA, conversación nueva y chats sin respuesta. Solo avisan, nunca escriben.
       ESCUCHA_ALERTAS: ${ESCUCHA_ALERTAS_313:-1}
