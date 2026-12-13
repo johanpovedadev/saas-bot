@@ -119,6 +119,10 @@ function main(env = process.env) {
     if (env.STATUS_ENABLED === '1') {
         const { startStatusPoster, evolutionStatusSender } = require('./services/whatsappStatusPoster');
         startStatusPoster(evolutionStatusSender(evo), env.STATUS_KEY || 'service_store_vip');
+        // Del blog a los estados (13 dic 2026): las entradas nuevas o actualizadas del blog quedan en la cola de estados.
+        const { startBlogStatusFeeder } = require('./services/blogStatusFeeder');
+        const { dirs } = require('./services/whatsappStatusPoster');
+        startBlogStatusFeeder({ env, statusRoot: dirs(env.STATUS_KEY || 'service_store_vip').root });
     }
     console.log(`[escucha-evolution] ${cfg.botName}: escuchando la instancia ${evo.instance} — solo lectura.`);
 }
