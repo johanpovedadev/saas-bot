@@ -596,12 +596,22 @@ const startBot = async () => {
     // Código de vinculación (ver WA_PAIR_PHONE arriba): queda en assets/<negocio>/pairing_code.txt para que el script de
     // despliegue lo muestre; se borra al conectar.
     const PAIR_FILE = path.join(path.dirname(QR_PATH), 'pairing_code.txt');
+    // 14 dic 2026: mientras espera que lo vinculen, el bot no se reinicia en bucle y manda el código a Telegram.
+    const pairingWatch = require('./services/pairingWatch').createPairingWatch({
+        label: process.env.OWNER_TELEGRAM_LABEL || envConfig.bot.business_name || BUSINESS_KEY,
+        send: (text) => require('./services/notificationService').copyToTelegram(text)
+    });
     sock.on('code', (code) => {
         const pretty = String(code || '').replace(/^(.{4})(.{4})$/, '$1-$2');
         console.log(`🔑 Código para vincular este WhatsApp: ${pretty}`);
         try { fs.mkdirSync(path.dirname(PAIR_FILE), { recursive: true }); fs.writeFileSync(PAIR_FILE, `${pretty}\n${new Date().toISOString()}\n`); } catch (_) { /* best-effort */ }
+        pairingWatch.onCode(pretty).catch(() => {});
     });
-    sock.on('ready', () => { try { fs.unlinkSync(PAIR_FILE); } catch (_) { /* no había */ } });
+    sock.on('qr', () => { pairingWatch.onCode(null).catch(() => {}); });
+    sock.on('ready', () => {
+        try { fs.unlinkSync(PAIR_FILE); } catch (_) { /* no había */ }
+        pairingWatch.onReady().catch(() => {});
+    });
 
     sock.on('qr', (qr) => {
         console.log('Escanea este código QR para conectar el bot:');
@@ -748,7 +758,13 @@ const startBot = async () => {
     setupSocketHandlers(sock, ctx);
 
     // ISSUE 66: Start ready timeout BEFORE initialize (cubre casos donde initialize cuelga)
-    readyTimer = setTimeout(async () => {
+    const onReadyTimeout = async () => {
+        if (!readyReceived && pairingWatch.isWaiting()) {
+            // Esperando que alguien ponga el código en el celular: no es una falla, no se reinicia (evita el bucle).
+            logger.warn('Esperando vinculación de WhatsApp (código enviado a Telegram): no reinicio');
+            readyTimer = setTimeout(onReadyTimeout, 300000);
+            return;
+        }
         if (!readyReceived) {
             logger.error('READY TIMEOUT - el bot no entro en estado ready');
             console.error('❌ TIMEOUT: El bot no alcanzo estado ready.');
@@ -760,7 +776,8 @@ const startBot = async () => {
             } catch (_) {}
             process.exit(0);
         }
-    }, 300000);
+    };
+    readyTimer = setTimeout(onReadyTimeout, 300000);
 
     // ISSUE 60: Reintentar initialize si falla por Chrome ya corriendo
     // ISSUE 66: Timeout por si initialize cuelga (Chrome nunca termina de cargar)
