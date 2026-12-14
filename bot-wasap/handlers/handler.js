@@ -598,6 +598,13 @@ async function processIncomingMessageCore(sock, messageData, ctx) {
             logger.info(`[${jid}] Chat silenciado, ignorando mensaje`);
             return;
         }
+        // 14 dic 2026: bot APAGADO desde Lion Platform (services/botPause.js): no atiende a nadie, ni siquiera a los
+        // admins (lo prende Johan desde la plataforma). El mensaje igual queda registrado para verlo allá.
+        if (require('../services/botPause').isPaused(process.env.BUSINESS_KEY)) {
+            logger.info(`[${jid}] Bot apagado desde Lion Platform: no respondo`);
+            try { messageHandler.logIncomingMessage(jid, text, null); } catch (_) { /* solo registro */ }
+            return;
+        }
 
         // Pedido de Johan: mostrar "escribiendo..." apenas llega el mensaje
         // (mientras el bot "piensa" - clasifica intención, llama a la IA,

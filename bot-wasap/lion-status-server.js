@@ -23,6 +23,7 @@ const chatHistory = require('./lion-chat-readonly');
 const socketRef = require('./lion-socket-ref-readonly');
 const { say } = require('./services/bot_core');
 const pm2Control = require('./services/pm2Control');
+const botPause = require('./services/botPause');
 const settingsStore = require('./services/settingsStore');
 const settingsPanel = require('./services/settingsPanel');
 const businessCard = require('./v2/businessCard');
@@ -97,8 +98,24 @@ function startStatusServer({ botName, businessSlug, port } = {}) {
             if (!isAuthorized(req)) return sendJson(res, 401, { ok: false, error: 'unauthorized' });
             const detail = healthMonitor.getStatus();
             const connected = detail.whatsapp?.status === 'OK';
-            sendJson(res, 200, { ok: true, botName, businessSlug, connected, detail });
+            sendJson(res, 200, { ok: true, botName, businessSlug, connected, paused: botPause.isPaused(businessSlug), detail });
             return;
+        }
+
+        // 14 dic 2026: apagar/prender ESTE bot desde Lion Platform sin matar el proceso (services/botPause.js).
+        // Apagado = sigue conectado y visible, pero no le responde ni le escribe a ninguna clienta.
+        if (url.pathname === '/bot/pause' && req.method === 'GET') {
+            if (!isAuthorized(req)) return sendJson(res, 401, { ok: false, error: 'unauthorized' });
+            return sendJson(res, 200, { ok: true, ...botPause.getState(businessSlug) });
+        }
+
+        if (url.pathname === '/bot/pause' && req.method === 'POST') {
+            if (!isAuthorized(req)) return sendJson(res, 401, { ok: false, error: 'unauthorized' });
+            const body = await readJsonBody(req);
+            if (typeof body.paused !== 'boolean') return sendJson(res, 400, { ok: false, error: 'paused_must_be_boolean' });
+            botPause.setPaused(businessSlug, body.paused, body.by || 'lion-platform');
+            console.log(`[lion-status-server] ${businessSlug}: bot ${body.paused ? 'APAGADO' : 'PRENDIDO'} desde Lion Platform`);
+            return sendJson(res, 200, { ok: true, ...botPause.getState(businessSlug) });
         }
 
         // Kill switch real desde Lion Platform (issue #17) — mismo pm2Control.js
