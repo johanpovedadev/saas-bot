@@ -6,9 +6,7 @@
   "business_admin_jids": [
     "573028465015@c.us"
   ],
-  "system_admin_jids": [
-    "573028465015@c.us"
-  ],
+  "system_admin_jids": [],
   "contact_phone": "+57 300 000 0000",
   "contact_whatsapp": "+573000000000",
   "contact_email": "contacto@bripilates.com",
@@ -16,5 +14,5 @@
   "department": "Cundinamarca",
   "timezone": "America/Bogota",
   "currency": "COP",
-  "_nota_admins": "2 dic 2026: mientras se prueba, el 313 (Johan) escribe como CLIENTE; los avisos para la dueña van al mismo número del bot (302, chat 'mensaje a ti mismo'). Cuando se conecte el número de Bri, aquí va el número de Bri."
+  "_nota_admins": "14 dic 2026: system_admin_jids vacío a propósito: los avisos técnicos (STARTUP TIMEOUT, RESUMEN DEL DIA) no son para Bri; a Johan le llegan por Jarvis (Telegram). Ya le habían llegado ~190 'STARTUP TIMEOUT' mientras el bot estaba desvinculado. business_admin_jids sigue siendo el número de Bri (avisos de clientas y su resumen)."
 }

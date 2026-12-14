@@ -54,19 +54,28 @@ function reportSheetsOk() {
 function stop() {
     _intervals.forEach(clearInterval);
     _intervals = [];
+    if (_dailyTimer) { clearTimeout(_dailyTimer); _dailyTimer = null; }
     logger.info('HealthMonitor detenido');
 }
 
+// 14 dic 2026: init() corre en cada reconexión y cada vez programaba OTRO resumen de las 20:00 (a Bri le llegó 7 veces
+// el mismo). Ahora hay un solo temporizador y, además, como mucho un envío por día.
+let _dailyTimer = null;
+let _dailySentDay = null;
 function scheduleDailySummary() {
+    if (_dailyTimer) clearTimeout(_dailyTimer);
     const now = new Date();
     const target = new Date(now);
     target.setHours(20, 0, 0, 0);
     if (target <= now) target.setDate(target.getDate() + 1);
     const delay = target - now;
-    setTimeout(() => {
-        sendDailySummary();
+    _dailyTimer = setTimeout(() => {
+        _dailyTimer = null;
+        const day = new Date().toDateString();
+        if (_dailySentDay !== day) { _dailySentDay = day; sendDailySummary(); }
         scheduleDailySummary();
     }, delay);
+    if (_dailyTimer.unref) _dailyTimer.unref();
 }
 
 async function runHeartbeat() {
@@ -302,4 +311,4 @@ function getStatus() {
     };
 }
 
-module.exports = { init, stop, getStatus, checkDjango, runHeartbeat, sendDailySummary, reportSheetsError, reportSheetsOk, STATE };
+module.exports = { scheduleDailySummary, _dailyTimerActive: () => !!_dailyTimer, init, stop, getStatus, checkDjango, runHeartbeat, sendDailySummary, reportSheetsError, reportSheetsOk, STATE };
