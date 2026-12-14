@@ -757,13 +757,37 @@ const startBot = async () => {
 
     setupSocketHandlers(sock, ctx);
 
+    const PAIR_CODE_STALE_MS = 200000; // el código de WhatsApp dura ~3 min
+    let pairRefreshFails = 0;
     // ISSUE 66: Start ready timeout BEFORE initialize (cubre casos donde initialize cuelga)
     const onReadyTimeout = async () => {
         if (!readyReceived && pairingWatch.isWaiting()) {
             // Esperando que alguien ponga el código en el celular: no es una falla, no se reinicia (evita el bucle).
-            logger.warn('Esperando vinculación de WhatsApp (código enviado a Telegram): no reinicio');
-            readyTimer = setTimeout(onReadyTimeout, 300000);
-            return;
+            // 14 dic 2026: WhatsApp dejó de mandar códigos nuevos a las ~2 h y el bot esperaba con uno vencido. Si el
+            // código tiene más de ~3 min, se pide uno fresco; si WhatsApp no lo da 3 veces seguidas, se reinicia UNA vez
+            // (Chrome nuevo = código nuevo), que ya no es bucle porque solo pasa cuando de verdad se trabó.
+            const age = pairingWatch.codeAgeMs();
+            if (pairPhone.length >= 11 && (age === null || age > PAIR_CODE_STALE_MS)) {
+                try {
+                    await Promise.race([
+                        sock.requestPairingCode(pairPhone, true, 180000),
+                        new Promise((_, rej) => setTimeout(() => rej(new Error('WhatsApp no respondió en 30 s')), 30000))
+                    ]);
+                    pairRefreshFails = 0;
+                } catch (e) {
+                    pairRefreshFails++;
+                    logger.warn(`No pude pedir un código nuevo a WhatsApp (${pairRefreshFails}/3): ${e.message}`);
+                }
+            }
+            if (pairRefreshFails < 3) {
+                const st = pairingWatch.stats();
+                logger.warn(`Esperando vinculación de WhatsApp. Código vigente: ${pairingWatch.currentCode() || '(pidiendo uno)'}`
+                    + ` · aviso a Telegram: ${st.lastSendOk === true ? 'enviado' : st.lastSendOk === false ? 'NO salió' : 'pendiente'} · no reinicio`);
+                readyTimer = setTimeout(onReadyTimeout, 60000);
+                return;
+            }
+            logger.error('WhatsApp no da códigos nuevos: reinicio una vez para pedir uno fresco');
+            process.exit(0);
         }
         if (!readyReceived) {
             logger.error('READY TIMEOUT - el bot no entro en estado ready');
