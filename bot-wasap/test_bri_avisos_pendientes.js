@@ -43,5 +43,9 @@ check(hm._dailyTimerActive() === false, 'stop() lo apaga');
 const src = fs.readFileSync(require.resolve('./services/healthMonitor.js'), 'utf8');
 check(/_dailySentDay !== day/.test(src), 'como mucho un resumen por día');
 
+console.log('Saludo de inicio');
+const idx = fs.readFileSync(require.resolve('./index.js'), 'utf8');
+check(/sysAdmins\.includes\(resolved\)/.test(idx), '"el bot se ha iniciado con exito" solo va a admins de sistema, no a la dueña');
+
 console.log(`\n${passed} pasaron, ${failed} fallaron`);
 process.exit(failed ? 1 : 0);
