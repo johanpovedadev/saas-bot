@@ -670,6 +670,14 @@ const startBot = async () => {
         } catch (e) {
             logger.warn(`No se pudo notificar al admin en inicio: ${e.message}`);
         }
+        // 14 dic 2026: buzón para leer el historial de chats (solo lectura) cuando el .bat de lectura lo pida.
+        try {
+            require('./services/chatHistoryExport').startChatHistoryExport(sock, {
+                dataDir: path.join(__dirname, 'data'), businessKey: RAW_BUSINESS_KEY, logger
+            });
+        } catch (e) {
+            logger.warn(`No se pudo iniciar el buzón de lectura de chats: ${e.message}`);
+        }
         // ISSUE #33+#34 - Iniciar heartbeat SOLO despues de conectar WhatsApp
         const healthMonitor = require('./services/healthMonitor');
         healthMonitor.init(sock, ctx);
