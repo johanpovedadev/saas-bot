@@ -48,6 +48,8 @@ const __wwebMsgPatch = (function () {
     return true;
 })();
 if (__wwebMsgPatch) console.log('🩹 Patch whatsapp-web.js aplicado: id._serialized ← id.$1');
+// 14 dic 2026: vincular con código usando la pieza nueva de WhatsApp Web (la de whatsapp-web.js 1.34.8).
+if (require('./utils/wwebjsPairingPatch').applyPairingPatch(Client)) console.log('🩹 Patch whatsapp-web.js aplicado: código de vinculación (WAWebAltDeviceLinkingApi)');
 const { GoogleGenerativeAI } = require("@google/generative-ai");
 const { say, loadAllProductsCache, startProductsCacheRefresher } = require('./services/bot_core');
 const { setupSocketHandlers } = require('./handlers/handler');
