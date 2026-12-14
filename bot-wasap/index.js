@@ -658,7 +658,14 @@ const startBot = async () => {
                 const resolved = rawAdmin.includes('@')
                     ? rawAdmin
                     : (await sock.getNumberId(rawAdmin))?._serialized || rawAdmin + '@c.us';
-                await say(sock, resolved, `Hola, el bot se ha iniciado con exito! ✅`, ctx);
+                // 14 dic 2026: a Bri le llegaba "el bot se ha iniciado con exito" en cada reinicio (3 hoy). Es un aviso
+                // técnico: solo va si ese número está entre los admins de SISTEMA, nunca a la dueña del negocio.
+                const sysAdmins = notificationService.getSystemAdminJids();
+                if (sysAdmins.includes(resolved)) {
+                    await say(sock, resolved, `Hola, el bot se ha iniciado con exito! ✅`, ctx);
+                } else {
+                    logger.info('Saludo de inicio omitido: el ADMIN_JID no es admin de sistema (no se le manda lo técnico a la dueña)');
+                }
             }
         } catch (e) {
             logger.warn(`No se pudo notificar al admin en inicio: ${e.message}`);
