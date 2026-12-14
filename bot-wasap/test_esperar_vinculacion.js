@@ -47,9 +47,23 @@ function check(cond, label) { if (cond) { passed++; console.log(`  ✅ ${label}`
     const w3 = createPairingWatch({ send: async () => { throw new Error('sin red'); } });
     check(await w3.onCode(null) === false && w3.isWaiting() === true, 'QR cuenta como esperando; Telegram caído no revienta');
 
+    console.log('Código fresco (14 dic: WhatsApp dejó de mandar códigos y el bot esperaba con uno vencido)');
+    let t4 = 0;
+    const w4 = createPairingWatch({ send: async () => false, now: () => t4, label: 'Bri Pilates' });
+    check(w4.codeAgeMs() === null && w4.currentCode() === null, 'sin código todavía: edad null');
+    await w4.onCode('AAAA-BBBB');
+    t4 += 4 * 60 * 1000;
+    check(w4.currentCode() === 'AAAA-BBBB' && w4.codeAgeMs() === 4 * 60 * 1000, 'sabe cuál es el código y qué tan viejo está');
+    check(w4.stats().lastSendOk === false, 'registra que el aviso a Telegram NO salió');
+    await w4.onCode(null);
+    check(w4.currentCode() === 'AAAA-BBBB', 'un QR no borra el último código');
+
     console.log('index.js');
     const src = fs.readFileSync(require.resolve('./index.js'), 'utf8');
     check(/pairingWatch\.isWaiting\(\)/.test(src) && /no reinicio/.test(src), 'el READY TIMEOUT respeta la espera de vinculación');
+    check(/requestPairingCode\(pairPhone/.test(src) && /PAIR_CODE_STALE_MS/.test(src), 'si el código está vencido, pide uno nuevo');
+    check(/Código vigente:/.test(src), 'el registro (/logs) siempre muestra el código vigente');
+    check(/pairRefreshFails < 3/.test(src), 'si WhatsApp no da código 3 veces, reinicia una sola vez');
     check(/sock\.on\('code'[\s\S]{0,600}pairingWatch\.onCode/.test(src), 'cada código pasa por el vigilante');
 
     console.log(`\n${passed} pasaron, ${failed} fallaron`);

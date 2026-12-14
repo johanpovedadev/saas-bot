@@ -21,6 +21,9 @@ function createPairingWatch({ send, now = () => Date.now(), gapMs = DEFAULT_GAP_
     let lastSentAt = null;
     let sentCount = 0;
     let linked = false;
+    let lastCode = null;
+    let lastCodeAt = null;
+    let lastSendOk = null;
 
     return {
         /** Llegó un código de vinculación (o un QR: code = null). Devuelve true si mandó aviso. */
@@ -28,13 +31,15 @@ function createPairingWatch({ send, now = () => Date.now(), gapMs = DEFAULT_GAP_
             waiting = true;
             linked = false;
             const t = now();
+            if (code) { lastCode = code; lastCodeAt = t; }
             if (lastSentAt !== null && t - lastSentAt < gapMs) return false;
             lastSentAt = t;
             sentCount++;
             const text = code
-                ? `🔑 ${label}: WhatsApp pide volver a vincular el bot.\nCódigo: ${code}\nEn el celular del negocio: WhatsApp → Dispositivos vinculados → Vincular un dispositivo → "Vincular con el número de teléfono".\nEl código cambia cada ~3 min: si vence, manda /vincular en Jarvis.`
-                : `📷 ${label}: WhatsApp pide volver a vincular el bot (código QR). Manda /vincular en Jarvis.`;
-            try { return !!(await send(text)); } catch (_) { return false; }
+                ? `🔑 ${label}: WhatsApp pide volver a vincular el bot.\nCódigo: ${code}\nEn el celular del negocio: WhatsApp → Dispositivos vinculados → Vincular un dispositivo → "Vincular con el número de teléfono".\nEl código cambia cada ~3 min: el vigente siempre sale en Jarvis con /logs ${String(label).split(' ')[0].toLowerCase()}.`
+                : `📷 ${label}: WhatsApp pide volver a vincular el bot (código QR).`;
+            try { lastSendOk = !!(await send(text)); } catch (_) { lastSendOk = false; }
+            return lastSendOk;
         },
         /** El bot se conectó. Avisa solo si antes había pedido vinculación. */
         async onReady() {
@@ -48,7 +53,11 @@ function createPairingWatch({ send, now = () => Date.now(), gapMs = DEFAULT_GAP_
         },
         /** true mientras espera que alguien ponga el código: en ese caso NO hay que reiniciarse. */
         isWaiting() { return waiting; },
-        stats() { return { waiting, sentCount, lastSentAt }; }
+        /** Último código recibido (null si no ha llegado ninguno). */
+        currentCode() { return lastCode; },
+        /** Hace cuánto llegó el último código, en ms (null si nunca). Un código vive ~3 min. */
+        codeAgeMs() { return lastCodeAt === null ? null : now() - lastCodeAt; },
+        stats() { return { waiting, sentCount, lastSentAt, lastSendOk, lastCode, lastCodeAt }; }
     };
 }
 
