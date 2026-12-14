@@ -32,12 +32,15 @@ const DEFAULT_FIELDS = [
     {
         key: 'devoluciones',
         question: '¿Cuál es la política de devoluciones o garantías si un cliente recibe algo en mal estado?',
+        notFor: ['SERVICE'],
         kind: 'faq',
         faqQuestion: '¿Cuál es la política de devoluciones o garantías?'
     },
     {
         key: 'pagos',
         question: '¿Qué pasa si un cliente se atrasa con un pago o un domicilio contra entrega? ¿Manejan algún recargo o plazo?',
+        // 14 dic 2026: a Bri (pilates) le llegó la de "domicilio contra entrega". Un negocio de servicios no tiene domicilios.
+        questionFor: { SERVICE: '¿Qué pasa si una clienta se atrasa con un pago o cancela una clase sin avisar? ¿Manejan algún recargo o plazo?' },
         kind: 'faq',
         faqQuestion: '¿Qué pasa si me atraso con un pago?'
     },
@@ -49,13 +52,27 @@ const DEFAULT_FIELDS = [
     }
 ];
 
-function getFieldsForTenant() {
+/** Tipo del negocio (SERVICE, PRODUCTS...) según su config; vacío si no se sabe. */
+function currentBusinessType() {
+    try { return String(require('./env.loader').business?.type || '').toUpperCase(); } catch (_) { return ''; }
+}
+
+/**
+ * Las preguntas que aplican a ESTE negocio: sin las que no tienen sentido para su tipo (notFor) y con la redacción de
+ * su tipo (questionFor). Un negocio de servicios (pilates) no tiene domicilios ni devoluciones de productos.
+ */
+function getFieldsForTenant(businessType = currentBusinessType()) {
+    const type = String(businessType || '').toUpperCase();
+    const adapt = (f) => {
+        const q = f.questionFor && f.questionFor[type];
+        return q ? { ...f, question: q } : f;
+    };
+    const fits = (f) => !(f.notFor && f.notFor.includes(type));
     const override = process.env.ONBOARDING_FIELDS;
-    if (!override) return DEFAULT_FIELDS;
-    const keys = override.split(',').map(k => k.trim()).filter(Boolean);
-    if (!keys.length) return DEFAULT_FIELDS;
+    const keys = override ? override.split(',').map(k => k.trim()).filter(Boolean) : [];
+    if (!keys.length) return DEFAULT_FIELDS.filter(fits).map(adapt);
     const byKey = new Map(DEFAULT_FIELDS.map(f => [f.key, f]));
-    return keys.map(k => byKey.get(k)).filter(Boolean);
+    return keys.map(k => byKey.get(k)).filter(Boolean).filter(fits).map(adapt);
 }
 
 module.exports = { DEFAULT_FIELDS, getFieldsForTenant };
