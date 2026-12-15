@@ -101,6 +101,8 @@ function rowJid(r) {
 function getLocalRows() {
     return pilatesStore.getLocalClients().map(c => ({
         jid: c.jid,
+        yaTomadas: c.ya_tomadas || 0,
+        paqueteDesde: c.paquete_desde || null,
         nombre: c.nombre,
         telefono: c.telefono,
         dia: '',
@@ -129,7 +131,11 @@ async function getActiveRegulars() {
 
 /** Creditos de una fila del roster para el mes en curso: cupo menos reservas confirmadas de este mes. */
 function creditsForRow(row, jid) {
-    const usedThisMonth = jid ? pilatesStore.countBookingsThisMonth(jid) : 0;
+    // 15 dic 2026: si la clienta está en modo PAQUETE (cargada con ya_tomadas), sus clases se cuentan desde que se
+    // cargó, sumando las que ya llevaba (p. ej. Andrea 11 de 12), no por mes calendario.
+    const usedThisMonth = !jid ? 0 : row.paqueteDesde
+        ? (row.yaTomadas || 0) + pilatesStore.countBookingsSince(jid, row.paqueteDesde)
+        : pilatesStore.countBookingsThisMonth(jid);
     const allotment = row.clasesPorMes;
     return {
         nombre: row.nombre,
@@ -177,12 +183,16 @@ function setLocalClient(telefono, nombre, clasesPorMes) {
  * 15 dic 2026: cargar una clienta que WhatsApp identifica por código interno (@lid), con o sin su teléfono.
  * Es lo que usa la carga de las clientas activas de Bri desde su historial de chats.
  */
-function setLocalClientByJid(jid, nombre, telefono, clasesPorMes) {
+function setLocalClientByJid(jid, nombre, telefono, clasesPorMes, yaTomadas) {
     const j = String(jid || '');
     if (!/@(lid|c\.us)$/.test(j)) return { ok: false, error: 'jid invalido.' };
     const allotment = Math.max(0, parseInt(clasesPorMes, 10) || 0);
     const id = pilatesStore.upsertLocalClient(j, nombre, String(telefono || ''), allotment);
     if (!id) return { ok: false, error: 'No se pudo guardar la clienta.' };
+    if (yaTomadas !== undefined && yaTomadas !== null) {
+        const desde = new Date().toISOString().replace('T', ' ').slice(0, 19);
+        pilatesStore.setClientPackage(j, yaTomadas, desde);
+    }
     return { ok: true };
 }
 

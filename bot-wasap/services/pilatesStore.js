@@ -72,6 +72,11 @@ function getDb() {
                 updated_at TEXT NOT NULL DEFAULT (datetime('now'))
             )
         `);
+        // 15 dic 2026: paquete de N clases que NO va por mes calendario (Bri vende paquetes de 8 o 12 sesiones).
+        // ya_tomadas = clases que ya llevaba al cargarla; paquete_desde = desde cuándo se cuentan las del bot.
+        const ccols = db.prepare(`PRAGMA table_info(pilates_clients)`).all().map(c => c.name);
+        if (!ccols.includes('ya_tomadas')) db.exec(`ALTER TABLE pilates_clients ADD COLUMN ya_tomadas INTEGER NOT NULL DEFAULT 0`);
+        if (!ccols.includes('paquete_desde')) db.exec(`ALTER TABLE pilates_clients ADD COLUMN paquete_desde TEXT`);
         // Migracion aditiva: pilates_bookings puede existir de antes (bot de
         // captacion) sin la columna session_id — se agrega si falta.
         const cols = db.prepare(`PRAGMA table_info(pilates_bookings)`).all().map(c => c.name);
@@ -445,6 +450,36 @@ function countBookingsThisMonth(jid) {
     }
 }
 
+/** Reservas activas de una clienta creadas desde una fecha (para paquetes que no van por mes). */
+function countBookingsSince(jid, sinceIso) {
+    const database = getDb();
+    if (!database) return 0;
+    try {
+        const row = database.prepare(`
+            SELECT COUNT(*) AS n FROM pilates_bookings
+            WHERE jid = ? AND status IN ('pendiente','confirmada') AND created_at >= ?
+        `).get(jid, sinceIso);
+        return row ? row.n : 0;
+    } catch (err) {
+        logger.error(`pilatesStore: countBookingsSince error: ${err.message}`);
+        return 0;
+    }
+}
+
+/** 15 dic 2026: deja la clienta en modo paquete: ya_tomadas al cargarla y se cuenta desde hoy. */
+function setClientPackage(jid, yaTomadas, desdeIso) {
+    const database = getDb();
+    if (!database) return false;
+    try {
+        database.prepare(`UPDATE pilates_clients SET ya_tomadas = ?, paquete_desde = ?, updated_at = datetime('now') WHERE jid = ?`)
+            .run(Math.max(0, parseInt(yaTomadas, 10) || 0), desdeIso, jid);
+        return true;
+    } catch (err) {
+        logger.error(`pilatesStore: setClientPackage error: ${err.message}`);
+        return false;
+    }
+}
+
 /** Crea o actualiza el cupo mensual de una clienta cargada desde el panel. */
 function upsertLocalClient(jid, nombre, telefono, allotment) {
     const database = getDb();
@@ -717,6 +752,7 @@ function ensureRoom(day, dateISO, startTime, endTime) {
 }
 
 module.exports = {
+    countBookingsSince, setClientPackage,
     ensureRoom,
     confirmAttendance, getBookingsForDate, getBookingsForJidBetween, recordEvent, getEventsSince,
     saveBooking, markCalendarSynced, getBookingsByJid, getAllBookings, hasUsedCortesia,

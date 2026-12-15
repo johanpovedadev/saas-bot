@@ -23,6 +23,16 @@ const check = (ok, name) => { if (ok) { passed++; console.log(`  ✅ ${name}`); 
     check(regs.some(r => r.jid === '11112222333444@lid'), 'entra a la campaña del sábado con su @lid');
     check(cargar([{ jid: 'basura', nombre: 'x', clases: 1 }])[0].ok === false, 'rechaza un jid inválido');
 
+    console.log('Paquete con clases ya tomadas (Andrea 11 de 12)');
+    cargar([{ jid: '22223333444555@lid', nombre: 'Andrea P', clases: 12, ya_tomadas: 11 }]);
+    const p = await roster.getClientCredit('22223333444555@lid');
+    check(p.allotment === 12 && p.usedThisMonth === 11 && p.remaining === 1, `le queda 1 (salió: ${p.remaining})`);
+    const store = require('./services/pilatesStore');
+    const ses = store.findOrCreateSession('miercoles', '2026-12-16', '17:00', '18:00');
+    store.saveBooking({ id: 'b-andrea-1', jid: '22223333444555@lid', name: 'Andrea P', day: 'Miércoles', timeLabel: '5:00 p. m.', sessionId: ses && ses.id, status: 'confirmada' });
+    const p2 = await roster.getClientCredit('22223333444555@lid');
+    check(p2.remaining === 0, `al agendar una más por el bot, le quedan 0 (salió: ${p2.remaining})`);
+
     console.log('Persona que ya conoce a Bri');
     const kc = require('./services/knownContact');
     const NOW = Date.parse('2026-12-15T17:00:00Z');
