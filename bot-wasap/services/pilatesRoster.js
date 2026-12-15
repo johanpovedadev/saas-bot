@@ -88,8 +88,21 @@ async function getSheetRows() {
     }
 }
 
+/**
+ * jid con el que se reconoce a una clienta. 15 dic 2026: WhatsApp ahora identifica a muchas personas con un código
+ * interno (…@lid) en vez del número (…@c.us); las clientas activas de Bri escriben así. Si la fila se cargó con su
+ * @lid, se reconoce por ese; si no, por el teléfono como siempre.
+ */
+function rowJid(r) {
+    if (r && r.jid && /@lid$/.test(String(r.jid))) return r.jid;
+    return phoneToJid(r && r.telefono);
+}
+
 function getLocalRows() {
     return pilatesStore.getLocalClients().map(c => ({
+        jid: c.jid,
+        yaTomadas: c.ya_tomadas || 0,
+        paqueteDesde: c.paquete_desde || null,
         nombre: c.nombre,
         telefono: c.telefono,
         dia: '',
@@ -102,7 +115,7 @@ function getLocalRows() {
 async function getRosterRows() {
     const sheetRows = await getSheetRows();
     const localRows = getLocalRows();
-    const localPhones = new Set(localRows.map(r => phoneToJid(r.telefono)));
+    const localPhones = new Set(localRows.map(r => phoneToJid(r.telefono)).filter(Boolean));
     const merged = [...localRows, ...sheetRows.filter(r => !localPhones.has(phoneToJid(r.telefono)))];
     return merged;
 }
@@ -112,13 +125,17 @@ async function getActiveRegulars() {
     const rows = await getRosterRows();
     return rows
         .filter(r => r.clasesPorMes > 0)
-        .map(r => ({ ...r, jid: phoneToJid(r.telefono) }))
+        .map(r => ({ ...r, jid: rowJid(r) }))
         .filter(r => r.jid);
 }
 
 /** Creditos de una fila del roster para el mes en curso: cupo menos reservas confirmadas de este mes. */
 function creditsForRow(row, jid) {
-    const usedThisMonth = jid ? pilatesStore.countBookingsThisMonth(jid) : 0;
+    // 15 dic 2026: si la clienta está en modo PAQUETE (cargada con ya_tomadas), sus clases se cuentan desde que se
+    // cargó, sumando las que ya llevaba (p. ej. Andrea 11 de 12), no por mes calendario.
+    const usedThisMonth = !jid ? 0 : row.paqueteDesde
+        ? (row.yaTomadas || 0) + pilatesStore.countBookingsSince(jid, row.paqueteDesde)
+        : pilatesStore.countBookingsThisMonth(jid);
     const allotment = row.clasesPorMes;
     return {
         nombre: row.nombre,
@@ -132,7 +149,7 @@ function creditsForRow(row, jid) {
 /** Vista de creditos para el panel: cupo mensual, usadas y restantes de cada clienta. */
 async function getCreditsSummary() {
     const rows = await getRosterRows();
-    return rows.map(r => creditsForRow(r, phoneToJid(r.telefono)));
+    return rows.map(r => creditsForRow(r, rowJid(r)));
 }
 
 /**
@@ -142,7 +159,7 @@ async function getCreditsSummary() {
  */
 async function getClientCredit(jid) {
     const rows = await getRosterRows();
-    const row = rows.find(r => phoneToJid(r.telefono) === jid);
+    const row = rows.find(r => rowJid(r) === jid || (r.telefono && phoneToJid(r.telefono) === jid));
     if (!row) return null;
     return creditsForRow(row, jid);
 }
@@ -162,7 +179,24 @@ function setLocalClient(telefono, nombre, clasesPorMes) {
     return { ok: true };
 }
 
+/**
+ * 15 dic 2026: cargar una clienta que WhatsApp identifica por código interno (@lid), con o sin su teléfono.
+ * Es lo que usa la carga de las clientas activas de Bri desde su historial de chats.
+ */
+function setLocalClientByJid(jid, nombre, telefono, clasesPorMes, yaTomadas) {
+    const j = String(jid || '');
+    if (!/@(lid|c\.us)$/.test(j)) return { ok: false, error: 'jid invalido.' };
+    const allotment = Math.max(0, parseInt(clasesPorMes, 10) || 0);
+    const id = pilatesStore.upsertLocalClient(j, nombre, String(telefono || ''), allotment);
+    if (!id) return { ok: false, error: 'No se pudo guardar la clienta.' };
+    if (yaTomadas !== undefined && yaTomadas !== null) {
+        const desde = new Date().toISOString().replace('T', ' ').slice(0, 19);
+        pilatesStore.setClientPackage(j, yaTomadas, desde);
+    }
+    return { ok: true };
+}
+
 module.exports = {
     isConfigured, getActiveRegulars, getCreditsSummary, getClientCredit,
-    setLocalClient, phoneToJid
+    setLocalClient, setLocalClientByJid, phoneToJid, rowJid
 };

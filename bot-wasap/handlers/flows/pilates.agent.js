@@ -70,6 +70,7 @@ function realDeps() {
         card: () => businessCard.load(),
         store: require('../../services/pilatesStore'),
         credit: (jid) => require('../../services/pilatesRoster').getClientCredit(jid),
+        knownContact: (jid) => require('../../services/knownContact').isKnownContact(jid),
         refreshSchedule: () => flow().refreshScheduleFromStore(),
         offeredSlots: (dateISO) => flow().getOfferedSlots(dateISO),
         commitBooking: (...a) => flow().commitBooking(...a),
@@ -172,7 +173,14 @@ async function profileOf(d, jid, userSession) {
     const usedCortesia = typeof d.store.hasUsedCortesia === 'function' ? d.store.hasUsedCortesia(jid) : past.some((b) => b.is_cortesia);
     const s = userSession.briAgent || {};
     const nombre = (credit && credit.nombre) || s.nombre || (userSession.pilc && userSession.pilc.name) || (past[0] && past[0].name) || '';
-    const tipo = credit ? 'clienta' : (usedCortesia ? 'cortesia_tomada' : 'nueva');
+    let tipo = credit ? 'clienta' : (usedCortesia ? 'cortesia_tomada' : 'nueva');
+    // 15 dic 2026: no está en la lista pero ya tiene chats viejos con Bri (p. ej. clienta activa sin cargar):
+    // NO es nueva -> nada de cortesía; lo de clases lo ve Bri.
+    if (tipo === 'nueva' && typeof d.knownContact === 'function') {
+        let known = false;
+        try { known = await d.knownContact(jid); } catch (_) { known = false; }
+        if (known) tipo = 'conocida';
+    }
     return { tipo, nombre: String(nombre || '').trim(), credit, proximas: upcomingBookings(d, jid) };
 }
 
@@ -182,6 +190,8 @@ function describeProfile(p) {
         const c = p.credit;
         lines.push(`TIPO: clienta con paquete${p.nombre ? ` (${p.nombre})` : ''}.`);
         if (c && c.allotment) lines.push(`PAQUETE DEL MES: ${c.allotment} clases; tomadas o agendadas este mes: ${c.usedThisMonth}; le quedan ${c.remaining}.`);
+    } else if (p.tipo === 'conocida') {
+        lines.push(`TIPO: persona que YA CONOCE a Bri (tiene chats anteriores con ella)${p.nombre ? ` (${p.nombre})` : ''}, pero no está en la lista de clientas del bot. NO es nueva: NUNCA le ofrezcas clase de cortesía ni le preguntes si quiere conocernos. Si quiere agendar, mover o preguntar por sus clases o pagos: accion "pasar_al_dueno" con motivo "agenda", con una frase cálida tipo "Le paso tu mensaje a Bri y ella te confirma 🙏".`);
     } else if (p.tipo === 'nueva') {
         lines.push(`TIPO: persona nueva${p.nombre ? ` (${p.nombre})` : ' (todavía no sabemos su nombre)'}. Puede agendar su CLASE DE CORTESÍA (gratis, una sola vez).`);
     } else {
@@ -368,7 +378,7 @@ async function pasarABri(T, motivo, reasonKey, textoCliente) {
     const { sock, jid, userSession, ctx, d, profile } = T;
     const why = reasonKey ? `${escalationPolicy.REASON_TEXT[reasonKey] || reasonKey}. ` : '';
     const ultimos = T.customerTexts.slice(0, 3).reverse().map((t) => `"${String(t).slice(0, 120)}"`).join(' → ');
-    const quien = `${profile.nombre || 'Sin nombre'} (${profile.tipo === 'clienta' ? 'clienta' : profile.tipo === 'nueva' ? 'persona nueva' : 'ya tomó cortesía'})`;
+    const quien = `${profile.nombre || 'Sin nombre'} (${profile.tipo === 'clienta' ? 'clienta' : profile.tipo === 'nueva' ? 'persona nueva' : profile.tipo === 'conocida' ? 'ya conoce a Bri, no está en la lista' : 'ya tomó cortesía'})`;
     try {
         await d.notifyOwner(sock, ctx, `🙋 *${quien} necesita que la atiendas*\n${why}${motivo}\nÚltimos mensajes: ${ultimos}\n👉 ${wa(jid)}`);
     } catch (e) { logger.error(`[pilates-agente] no se pudo avisar a Bri: ${e.message}`); }
@@ -419,6 +429,11 @@ async function toolAgendar(T, v) {
     }
     if (profile.proximas.some((x) => x.fecha === v.cita.fecha)) {
         return `Ya tienes clase el *${dateLabel(v.cita.fecha)}* 😊 ¿Quieres moverla a otra hora o agendar otro día?`;
+    }
+    if (profile.tipo === 'conocida') {
+        await pasarABri(T, `Ya te conoce (tiene chats contigo) pero no está en la lista del bot. Pide clase el ${dateLabel(v.cita.fecha)} a las ${timeLabel(v.cita.hora)}.`, null,
+            `¡Listo! Le paso a *Bri* que quieres clase el *${dateLabel(v.cita.fecha)}* a las *${timeLabel(v.cita.hora)}* y ella te confirma 🙏`);
+        return null;
     }
     if (profile.tipo === 'cortesia_tomada') {
         await pasarABri(T, `Ya tomó su clase de cortesía y quiere agendar el ${dateLabel(v.cita.fecha)} a las ${timeLabel(v.cita.hora)}. Necesita plan: confírmale el pago y agéndala.`, null,
