@@ -33,11 +33,58 @@ function plain(m) {
     };
 }
 
+/**
+ * Plan B (14 dic 2026, en vivo con Bri): client.getChats() de whatsapp-web.js 1.34.7 falla con un error mudo ("r")
+ * porque WhatsApp Web cambió por dentro. Se leen los chats directo de la página con las piezas que usa la 1.34.8
+ * (WAWebCollections y WAWebChatLoadMessages). Sigue siendo SOLO LECTURA: nada de enviar ni marcar como leído.
+ */
+async function exportChatsFromPage(client, o, desde) {
+    if (!client.pupPage || typeof client.pupPage.evaluate !== 'function') throw new Error('sin página de WhatsApp');
+    const chats = await client.pupPage.evaluate(async (desdeSec, maxPorChat, maxChats) => {
+        const C = window.require('WAWebCollections');
+        let L = null;
+        try { L = window.require('WAWebChatLoadMessages'); } catch (_) { L = null; }
+        const lista = C.Chat.getModelsArray()
+            .filter((c) => c && c.id && !c.isGroup && /@(c\.us|lid)$/.test(String(c.id._serialized || '')) && (Number(c.t) || 0) >= desdeSec)
+            .slice(0, maxChats);
+        const out = [];
+        for (const chat of lista) {
+            let msgs = chat.msgs ? chat.msgs.getModelsArray() : [];
+            for (let i = 0; L && msgs.length < maxPorChat && i < 10; i++) {
+                let more = null;
+                try { more = await L.loadEarlierMsgs({ chat }); } catch (_) {
+                    try { more = await L.loadEarlierMsgs(chat); } catch (_) { more = null; }
+                }
+                if (!more || !more.length) break;
+                msgs = chat.msgs.getModelsArray();
+            }
+            out.push({
+                chat: String(chat.id._serialized),
+                nombre: String(chat.formattedTitle || chat.name || (chat.contact && (chat.contact.name || chat.contact.pushname)) || ''),
+                mensajes: msgs.filter((m) => m && !m.isNotification).slice(-maxPorChat).map((m) => ({
+                    timestamp: Number(m.t) || 0, fromMe: !!(m.id && m.id.fromMe), type: m.type || 'chat', body: String(m.body || m.caption || '')
+                }))
+            });
+        }
+        return out;
+    }, Math.floor(desde / 1000), o.maxPorChat, o.maxChats);
+    return chats
+        .map((c) => ({ chat: c.chat, nombre: c.nombre, mensajes: c.mensajes.map(plain).filter(m => new Date(m.ts).getTime() >= desde && (m.texto || m.tipo !== 'chat')) }))
+        .filter((c) => c.mensajes.length);
+}
+
 /** Lee los chats (no grupos) con movimiento en los últimos `dias` y devuelve el export. Solo lectura. */
 async function exportChats(client, opts = {}) {
     const o = { ...DEFAULTS, ...opts };
     const desde = (opts.now || Date.now()) - o.dias * 86400e3;
-    const chats = (await client.getChats())
+    let todos;
+    try {
+        todos = await client.getChats();
+    } catch (e) {
+        const chats = await exportChatsFromPage(client, o, desde);
+        return { generado: new Date(opts.now || Date.now()).toISOString(), dias: o.dias, via: 'pagina', chats };
+    }
+    const chats = todos
         .filter(c => !c.isGroup && c.id && /@(c\.us|lid)$/.test(String(c.id._serialized || '')))
         .filter(c => (Number(c.timestamp) || 0) * 1000 >= desde)
         .slice(0, o.maxChats);
@@ -84,4 +131,4 @@ function startChatHistoryExport(client, { dataDir, businessKey, logger = console
     return _timer;
 }
 
-module.exports = { exportChats, atenderPedido, startChatHistoryExport, pedidoPath, exportPath, plain };
+module.exports = { exportChats, exportChatsFromPage, atenderPedido, startChatHistoryExport, pedidoPath, exportPath, plain };
