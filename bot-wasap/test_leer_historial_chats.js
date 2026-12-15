@@ -34,6 +34,22 @@ const client = { getChats: async () => [
     check(out.chats[0].mensajes[1].deBri === true && /agendo/.test(out.chats[0].mensajes[1].texto), 'marca qué escribió Bri y qué la clienta');
     check(sent === 0 && seen === 0, 'NUNCA envía mensajes ni marca como leído');
 
+    console.log('Plan B: getChats falla (whatsapp-web.js 1.34.7 con WhatsApp Web nuevo)');
+    let sent2 = 0;
+    const fakeChat = { id: { _serialized: '573005556666@c.us' }, isGroup: false, t: sec(2), formattedTitle: 'Marta',
+        msgs: { getModelsArray: () => [
+            { t: sec(3), id: { fromMe: false }, type: 'chat', body: '¿Mañana 7 am hay cupo?' },
+            { t: sec(3), id: { fromMe: true }, type: 'chat', body: 'Sí, te espero' },
+            { t: sec(3), id: { fromMe: false }, isNotification: true, type: 'e2e_notification', body: '' }] } };
+    const grupo = { id: { _serialized: '1203@g.us' }, isGroup: true, t: sec(1), msgs: { getModelsArray: () => [] } };
+    const fakeWindow = { require: (m) => m === 'WAWebCollections' ? { Chat: { getModelsArray: () => [fakeChat, grupo] } } : { loadEarlierMsgs: async () => [] } };
+    const broken = { getChats: async () => { throw new Error('r'); }, sendMessage: async () => { sent2++; },
+        pupPage: { evaluate: async (fn, ...args) => { global.window = fakeWindow; return fn(...args); } } };
+    const out2 = await X.exportChats(broken, { dias: 90, now: NOW });
+    check(out2.via === 'pagina' && out2.chats.length === 1 && out2.chats[0].nombre === 'Marta', 'si getChats falla, lee los chats directo de la página (sin grupos)');
+    check(out2.chats[0].mensajes.length === 2 && out2.chats[0].mensajes[1].deBri === true, 'trae lo de la clienta y lo de Bri, sin avisos del sistema');
+    check(sent2 === 0, 'el plan B tampoco envía nada');
+
     console.log('index.js');
     const src = fs.readFileSync(require.resolve('./index.js'), 'utf8');
     check(/startChatHistoryExport\(sock/.test(src), 'el bot arranca el buzón al conectar');
