@@ -58,8 +58,14 @@ async function exportChatsFromPage(client, o, desde) {
                 if (!more || !more.length) break;
                 msgs = chat.msgs.getModelsArray();
             }
+            let telefono = '';
+            try {
+                const pn = window.require('WAWebApiContact').getPhoneNumber(chat.id);
+                telefono = pn ? String(pn.user || pn._serialized || '') : '';
+            } catch (_) { telefono = ''; }
             out.push({
                 chat: String(chat.id._serialized),
+                telefono,
                 nombre: String(chat.formattedTitle || chat.name || (chat.contact && (chat.contact.name || chat.contact.pushname)) || ''),
                 mensajes: msgs.filter((m) => m && !m.isNotification).slice(-maxPorChat).map((m) => ({
                     timestamp: Number(m.t) || 0, fromMe: !!(m.id && m.id.fromMe), type: m.type || 'chat', body: String(m.body || m.caption || '')
@@ -69,7 +75,7 @@ async function exportChatsFromPage(client, o, desde) {
         return out;
     }, Math.floor(desde / 1000), o.maxPorChat, o.maxChats);
     return chats
-        .map((c) => ({ chat: c.chat, nombre: c.nombre, mensajes: c.mensajes.map(plain).filter(m => new Date(m.ts).getTime() >= desde && (m.texto || m.tipo !== 'chat')) }))
+        .map((c) => ({ chat: c.chat, telefono: c.telefono || '', nombre: c.nombre, mensajes: c.mensajes.map(plain).filter(m => new Date(m.ts).getTime() >= desde && (m.texto || m.tipo !== 'chat')) }))
         .filter((c) => c.mensajes.length);
 }
 

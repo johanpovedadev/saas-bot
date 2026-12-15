@@ -672,6 +672,7 @@ const startBot = async () => {
         }
         // 14 dic 2026: buzón para leer el historial de chats (solo lectura) cuando el .bat de lectura lo pida.
         try {
+            require('./services/knownContact').setClient(sock);
             require('./services/chatHistoryExport').startChatHistoryExport(sock, {
                 dataDir: path.join(__dirname, 'data'), businessKey: RAW_BUSINESS_KEY, logger
             });
