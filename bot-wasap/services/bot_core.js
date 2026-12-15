@@ -272,6 +272,12 @@ async function alertLoopGuard(sock, ctx, key, text) {
 }
 
 async function say(sock, jid, text, ctx, options) {
+    // 14 dic 2026: bot APAGADO desde Lion Platform: no le escribe a ninguna clienta (ni respuestas, ni campañas, ni
+    // recordatorios). Los avisos a la administración sí pasan.
+    if (!isAdminJid(jid) && require('./botPause').isPaused(process.env.BUSINESS_KEY)) {
+        logger.info(`[pausa] bot apagado desde Lion Platform: no se envía a ${jid}`);
+        return null;
+    }
     // Freno bot contra bot (services/botLoopGuard.js): un chat que parece otro bot, o demasiados mensajes seguidos,
     // no recibe más respuestas. Los avisos a la administración siempre pasan.
     const guard = loopGuard.beforeSend(ctx, jid, Date.now(), { isAdmin: isAdminJid(jid) });
