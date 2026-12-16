@@ -4,7 +4,8 @@
   "sheet_id": "",
   "sheet_tab": "Clientas",
   "business_admin_jids": [
-    "573028465015@c.us"
+    "573028465015@c.us",
+    "573125674344@c.us"
   ],
   "system_admin_jids": [],
   "contact_phone": "+57 300 000 0000",
@@ -14,5 +15,6 @@
   "department": "Cundinamarca",
   "timezone": "America/Bogota",
   "currency": "COP",
-  "_nota_admins": "14 dic 2026: system_admin_jids vacío a propósito: los avisos técnicos (STARTUP TIMEOUT, RESUMEN DEL DIA) no son para Bri; a Johan le llegan por Jarvis (Telegram). Ya le habían llegado ~190 'STARTUP TIMEOUT' mientras el bot estaba desvinculado. business_admin_jids sigue siendo el número de Bri (avisos de clientas y su resumen)."
+  "_nota_admins": "14 dic 2026: system_admin_jids vacío a propósito: los avisos técnicos (STARTUP TIMEOUT, RESUMEN DEL DIA) no son para Bri; a Johan le llegan por Jarvis (Telegram). Ya le habían llegado ~190 'STARTUP TIMEOUT' mientras el bot estaba desvinculado. business_admin_jids sigue siendo el número de Bri (avisos de clientas y su resumen).",
+  "_nota_admins_2": "16 dic 2026 (Johan): los avisos de clientas (piden ayuda, salud, agenda) y el resumen diario van al número de siempre (302, donde llegaban los reportes) y también al de Bri (+57 312 567 4344)."
 }

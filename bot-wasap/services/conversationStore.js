@@ -162,6 +162,21 @@ function createStore(biz) {
                 return [];
             }
         },
+        /**
+         * 16 dic 2026: cuántos mensajes respondió el bot (y en cuántos chats) entre `since` y `until` (ms), sin contar
+         * los que van a los admins (avisos a la dueña) ni a estados/grupos. Para el resumen diario: "ayer" y "7 días".
+         */
+        replyStats(since, until = Date.now(), excludeJids = []) {
+            try {
+                const rows = open().prepare("SELECT jid, COUNT(*) AS n FROM messages WHERE from_me = 1 AND kind = 'msg' AND ts >= ? AND ts < ? GROUP BY jid").all(since, until);
+                const skip = new Set(excludeJids.map(String));
+                const ok = rows.filter((r) => !skip.has(String(r.jid)) && /@(c\.us|lid)$/.test(String(r.jid)));
+                return { messages: ok.reduce((a, r) => a + r.n, 0), chats: ok.length };
+            } catch (e) {
+                console.warn(`conversationStore.replyStats: ${e.message}`);
+                return { messages: 0, chats: 0 };
+            }
+        },
         sweep,
         stats() {
             const r = open().prepare('SELECT COUNT(*) AS n, MIN(ts) AS oldest, MAX(ts) AS newest, COUNT(DISTINCT jid) AS chats FROM messages').get();
