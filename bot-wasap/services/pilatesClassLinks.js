@@ -54,10 +54,15 @@ async function checkAndSendLinks(sock, ctx, { notifyOwner = async () => {}, min 
         const hora = d.timeLabel(session.start_time);
         // El enlace de cada clienta: su evento en el calendario de Bri, si no el de la clase (el del bot, si Bri le puso
         // Meet), y si no el enlace fijo de Bri (PILATES_MEET_LINK) si lo tiene.
-        const own = session.calendar_event_id ? await d.calendar.getEvent(session.calendar_event_id) : null;
-        const fallback = d.calendar.meetLinkOf(own) || process.env.PILATES_MEET_LINK || '';
+        // 16 dic 2026 (Johan): una clase = una sala de Meet para todas las que vienen a esa hora, creada por el bot. Si
+        // el bot aún no puede crear Meet, se usa el de Bri (su evento por persona, o uno solo de esa hora) o su enlace fijo.
+        const classLink = session.calendar_event_id ? await d.calendar.ensureMeet(session.calendar_event_id) : '';
         const links = [];
-        for (const b of bookings) links.push((await d.calendar.findMeetLink(session.date_iso, session.start_time, b.name, bookings.map((x) => x.name))) || fallback);
+        for (const b of bookings) {
+            links.push(classLink
+                || (await d.calendar.findMeetLink(session.date_iso, session.start_time, b.name, bookings.map((x) => x.name)))
+                || process.env.PILATES_MEET_LINK || '');
+        }
         const sinEnlace = bookings.filter((_, i) => !links[i]);
         if (sinEnlace.length) {
             const quien = sinEnlace.map((b) => `• ${b.name || 'Sin nombre'}`).join('\n');
