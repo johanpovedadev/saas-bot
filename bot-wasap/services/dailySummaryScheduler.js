@@ -66,6 +66,13 @@ function limpiarPendientesViejos(businessKey, { now = Date.now(), maxDays } = {}
     return quitados;
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** Medianoche de hoy en Colombia (UTC-5), en ms. */
+function startOfBogotaDay(now = new Date()) {
+    const bogota = new Date(now.getTime() - 5 * 3600 * 1000);
+    return Date.UTC(bogota.getUTCFullYear(), bogota.getUTCMonth(), bogota.getUTCDate()) + 5 * 3600 * 1000;
+}
+
 async function runDailySummary(sock, ctx) {
     const businessKey = process.env.BUSINESS_KEY;
     limpiarPendientesViejos(businessKey);
@@ -74,7 +81,22 @@ async function runDailySummary(sock, ctx) {
     const { nuevas, acumuladas } = separarPendientesPorAntiguedad(pendientesList);
     const total = dailyActivityStore.getActivityCountToday(businessKey);
     const respondidas = Math.max(0, total - pendientes);
+    // 16 dic 2026 (Johan): mensajes que respondió el bot ayer y en los últimos 7 días (sin contar avisos a la dueña).
+    let conteo = null;
+    try {
+        const store = require('./conversationStore').forBusiness(businessKey);
+        const admins = [...notificationService.getOrdersAdminJids(), ...notificationService.getSystemAdminJids()];
+        const now = new Date();
+        const hoy0 = startOfBogotaDay(now);
+        conteo = {
+            ayer: store.replyStats(hoy0 - DAY_MS, hoy0, admins),
+            semana: store.replyStats(hoy0 - 7 * DAY_MS, hoy0, admins)
+        };
+    } catch (e) {
+        logger.warn(`Resumen diario: no pude contar los mensajes respondidos: ${e.message}`);
+    }
     await notificationService.notifyDailySummary(sock, ctx, {
+        conteo,
         respondidas,
         pendientes,
         pendientesNuevas: nuevas.length,
@@ -138,4 +160,4 @@ function startDailySummaryJob(sock, ctx) {
     logger.info(`dailySummaryScheduler: iniciado (envia resumen diario a las ${hour}:00, revisa cada 15 min)`);
 }
 
-module.exports = { startDailySummaryJob, startOwnerReportJob, runDailySummary, runOwnerReport, limpiarPendientesViejos };
+module.exports = { startDailySummaryJob, startOwnerReportJob, runDailySummary, runOwnerReport, limpiarPendientesViejos, startOfBogotaDay };

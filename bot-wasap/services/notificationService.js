@@ -268,10 +268,19 @@ async function notifyAdmin(sock, ctx, text) {
  * revisar/cerrar puntualmente (con "reactivar mia <número>" una vez
  * resueltas - si no, seguirán apareciendo cada noche).
  */
-async function notifyDailySummary(sock, ctx, { respondidas, pendientes, pendientesNuevas = 0, pendientesAcumuladas = 0, numerosAcumulados = [] }) {
+function conteoLines(conteo) {
+    if (!conteo || !conteo.ayer || !conteo.semana) return '';
+    const m = (n) => `${n} mensaje${n === 1 ? '' : 's'}`;
+    const c = (n) => `${n} chat${n === 1 ? '' : 's'}`;
+    return `📊 *Ayer* respondí ${m(conteo.ayer.messages)} en ${c(conteo.ayer.chats)}\n` +
+        `📅 *Últimos 7 días*: ${m(conteo.semana.messages)} en ${c(conteo.semana.chats)}\n`;
+}
+
+async function notifyDailySummary(sock, ctx, { respondidas, pendientes, pendientesNuevas = 0, pendientesAcumuladas = 0, numerosAcumulados = [], conteo = null }) {
     const businessName = envConfig.business?.name || 'tu negocio';
+    const semana = conteo && conteo.semana ? conteo.semana.messages : 0;
     // Un día sin movimiento no merece un mensaje: a quien atiende un negocio le sobra ruido.
-    if (!respondidas && !pendientes) { logger.info('Resumen diario omitido: hoy no hubo conversaciones'); return; }
+    if (!respondidas && !pendientes && !semana) { logger.info('Resumen diario omitido: hoy no hubo conversaciones'); return; }
     let pendientesLine;
     if (pendientes === 0) {
         pendientesLine = `✅ No quedó ninguna conversación pendiente.`;
@@ -286,7 +295,8 @@ async function notifyDailySummary(sock, ctx, { respondidas, pendientes, pendient
             `_Apenas resuelvas una, escribe "reactivar mia <número>" para que deje de salir aquí._`;
     }
     const msg = `¡Hola! Resumen de hoy en ${businessName}:\n\n` +
-        `✅ Respondí en ${respondidas} conversacion${respondidas === 1 ? '' : 'es'}\n` +
+        conteoLines(conteo) +
+        (respondidas ? `✅ Respondí en ${respondidas} conversacion${respondidas === 1 ? '' : 'es'} hoy\n` : '') +
         `${pendientesLine}\n\n` +
         `¿Necesitas algo más? Escríbeme.`;
     await notifyAdmin(sock, ctx, msg);

@@ -350,7 +350,13 @@ function cleanName(n) {
 
 // --- Textos que arma el programa (lo que de verdad quedó guardado) -------------------------------------------------------
 
-function wa(jid) { return `https://wa.me/${String(jid).split('@')[0]}`; }
+// 16 dic 2026: las clientas que escriben con código interno de WhatsApp (@lid) no tienen link wa.me (ese número no
+// existe): se le dice a Bri que abra el chat en el WhatsApp del negocio, donde sí aparece con su nombre.
+function wa(jid) {
+    const j = String(jid);
+    if (/@lid$/.test(j)) return 'ábrelo en el WhatsApp del negocio (chat de esta persona)';
+    return `https://wa.me/${j.split('@')[0]}`;
+}
 
 function confirmText({ nombre, fecha, hora, cortesia, credit, formulario }) {
     const hola = nombre ? `¡Listo, ${nombre.split(' ')[0]}!` : '¡Listo!';
