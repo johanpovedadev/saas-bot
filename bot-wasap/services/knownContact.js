@@ -3,7 +3,7 @@
 /**
  * ¿Esta persona ya conocía a Bri antes de que existiera el bot? (15 dic 2026)
  *
- * En vivo: el bot le ofreció la "clase de cortesía" a Andrea y a Yenifer, clientas activas de hace meses, porque no
+ * En vivo: el bot le ofreció la "clase de cortesía" a dos clientas activas de hace meses, porque no
  * estaban en su lista. Regla: si el chat tiene mensajes de hace más de KNOWN_AFTER_DAYS días (3 por defecto), la
  * persona NO es nueva: no se le ofrece cortesía y lo que pida de clases lo ve Bri. Se mira la propia conversación de
  * WhatsApp Web (solo lectura) y se guarda la respuesta en memoria por jid.

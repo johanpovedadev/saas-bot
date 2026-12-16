@@ -232,7 +232,7 @@ function norm(t) {
 
 /**
  * Enlace de Meet para una clienta en esa clase. Bri crea en su calendario un evento por persona con su Meet
- * (16 dic 2026: "Martha", "Yenifer"), así que primero se busca el evento con el nombre de la clienta; si no, cualquier
+ * (16 dic 2026: el título es el nombre de la persona), así que primero se busca el evento con el nombre de la clienta; si no, cualquier
  * evento de esa hora con enlace (clase grupal).
  */
 async function findMeetLink(dateISO, startTime, name = '', otherNames = []) {
