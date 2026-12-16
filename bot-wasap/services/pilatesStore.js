@@ -103,6 +103,10 @@ function getDb() {
         if (!sessionCols.includes('day_before_reminded')) {
             db.exec(`ALTER TABLE pilates_sessions ADD COLUMN day_before_reminded INTEGER NOT NULL DEFAULT 0`);
         }
+        // Migracion aditiva (16 dic 2026, Bri): ya se mandó el enlace de Meet de esta clase (o se le avisó a Bri que falta).
+        if (!sessionCols.includes('link_sent')) {
+            db.exec(`ALTER TABLE pilates_sessions ADD COLUMN link_sent INTEGER NOT NULL DEFAULT 0`);
+        }
         // Migracion aditiva (3 dic 2026, Bri): la clienta confirma "sí" la noche anterior -> queda marcada.
         const bookingCols2 = db.prepare(`PRAGMA table_info(pilates_bookings)`).all().map(c => c.name);
         if (!bookingCols2.includes('attendance_confirmed')) {
@@ -751,6 +755,43 @@ function ensureRoom(day, dateISO, startTime, endTime) {
     } catch (err) { logger.error(`pilatesStore: ensureRoom error: ${err.message}`); return session; }
 }
 
+/** Sesiones con reservas que empiezan entre min y max minutos desde ahora y que aún no recibieron el enlace de Meet. */
+function getSessionsNeedingLink(minMinutesAhead, maxMinutesAhead, now = Date.now()) {
+    const database = getDb();
+    if (!database) return [];
+    try {
+        return database.prepare(`SELECT * FROM pilates_sessions WHERE link_sent = 0 AND booked_count > 0`).all().filter((r) => {
+            const minutesAhead = (new Date(`${r.date_iso}T${r.start_time}:00`).getTime() - now) / 60000;
+            return minutesAhead >= minMinutesAhead && minutesAhead <= maxMinutesAhead;
+        });
+    } catch (err) {
+        logger.error(`pilatesStore: getSessionsNeedingLink error: ${err.message}`);
+        return [];
+    }
+}
+
+function markSessionLinkSent(sessionId) {
+    const database = getDb();
+    if (!database) return;
+    try {
+        database.prepare(`UPDATE pilates_sessions SET link_sent = 1 WHERE id = ?`).run(sessionId);
+    } catch (err) {
+        logger.error(`pilatesStore: markSessionLinkSent error: ${err.message}`);
+    }
+}
+
+/** Sesiones desde una fecha con reservas y sin evento en el Calendar (para ponerlas al día). */
+function getSessionsWithoutCalendarEvent(fromIso) {
+    const database = getDb();
+    if (!database) return [];
+    try {
+        return database.prepare(`SELECT * FROM pilates_sessions WHERE date_iso >= ? AND booked_count > 0 AND (calendar_event_id IS NULL OR calendar_event_id = '') ORDER BY date_iso, start_time`).all(fromIso);
+    } catch (err) {
+        logger.error(`pilatesStore: getSessionsWithoutCalendarEvent error: ${err.message}`);
+        return [];
+    }
+}
+
 module.exports = {
     countBookingsSince, setClientPackage,
     ensureRoom,
@@ -762,6 +803,7 @@ module.exports = {
     upsertLocalClient, getLocalClients,
     getBookingsForSession, getSessionsNeedingReminder, markSessionReminded, getSessionById,
     getSessionsWithBookings, getSessionsForDate, markSessionDayBeforeReminded,
+    getSessionsNeedingLink, markSessionLinkSent, getSessionsWithoutCalendarEvent,
     getScheduleDays, upsertScheduleDay, removeScheduleDay,
     getScheduleSlots, upsertScheduleSlot, removeScheduleSlot
 };

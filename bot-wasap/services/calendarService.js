@@ -58,7 +58,7 @@ function getClient() {
  * para no romper a los llamadores existentes (pilates.flow.js,
  * pilates_clientas.flow.js).
  */
-async function bookAppointment({ name, phone, dateISO, startTime, endTime, notes, summary, description }) {
+async function bookAppointment({ name, phone, dateISO, startTime, endTime, notes, summary, description, withMeet = false }) {
     if (!isConfigured()) {
         logger.warn('calendarService: GOOGLE_CALENDAR_ID/credenciales no configuradas todavia — reserva solo local, sin sincronizar');
         return { synced: false };
@@ -69,14 +69,28 @@ async function bookAppointment({ name, phone, dateISO, startTime, endTime, notes
             summary: summary || `Clase Pilates — ${name || 'Cliente'}`,
             description: description || `${notes || 'Reserva agendada por WhatsApp/Telegram.'}\nTeléfono: ${phone || 'N/A'}`,
             start: { dateTime: `${dateISO}T${startTime}:00`, timeZone: 'America/Bogota' },
-            end: { dateTime: `${dateISO}T${endTime}:00`, timeZone: 'America/Bogota' }
+            end: { dateTime: `${dateISO}T${endTime}:00`, timeZone: 'America/Bogota' },
+            // Marca de "este evento lo creó el bot": así nunca se borra ni se le cambia el título a un evento que creó Bri.
+            extendedProperties: { private: { lionBot: '1' } }
         };
-        const res = await calendar.events.insert({
-            calendarId: process.env.GOOGLE_CALENDAR_ID,
-            requestBody: event
-        });
+        let res;
+        if (withMeet) {
+            // 16 dic 2026: la clase es por Meet; se intenta crear el evento ya con su enlace. Si Google no deja (cuenta
+            // de servicio sin permiso de conferencias), se crea igual sin enlace y el aviso de antes de clase le pide el
+            // enlace a Bri.
+            try {
+                res = await calendar.events.insert({
+                    calendarId: process.env.GOOGLE_CALENDAR_ID,
+                    conferenceDataVersion: 1,
+                    requestBody: { ...event, conferenceData: { createRequest: { requestId: `lion-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, conferenceSolutionKey: { type: 'hangoutsMeet' } } } }
+                });
+            } catch (e) {
+                logger.warn(`calendarService: no se pudo crear el Meet automático (${e.message}); creo el evento sin enlace`);
+            }
+        }
+        if (!res) res = await calendar.events.insert({ calendarId: process.env.GOOGLE_CALENDAR_ID, requestBody: event });
         logger.info(`calendarService: evento creado ${res.data.id}`);
-        return { synced: true, eventId: res.data.id };
+        return { synced: true, eventId: res.data.id, meetLink: meetLinkOf(res.data) };
     } catch (err) {
         logger.error(`calendarService: error creando evento: ${err.message}`);
         return { synced: false, error: err.message };
@@ -150,4 +164,112 @@ async function deleteEvent(eventId) {
     }
 }
 
-module.exports = { isConfigured, bookAppointment, getFreeBusy, updateEventTitle, deleteEvent };
+
+// --- 16 dic 2026 (Bri): leer su calendario, usar SU evento de cada clase y mandar el enlace de Meet ---------------------
+
+const ROSTER_MARK = '── Reservas por WhatsApp (bot) ──';
+
+/** Enlace para entrar a la clase: el Meet del evento, o un enlace de Meet/Zoom escrito en la descripción o el lugar. */
+function meetLinkOf(ev) {
+    if (!ev) return '';
+    if (ev.hangoutLink) return ev.hangoutLink;
+    const eps = (ev.conferenceData && ev.conferenceData.entryPoints) || [];
+    const video = eps.find((e) => e.entryPointType === 'video' && e.uri);
+    if (video) return video.uri;
+    const m = `${ev.location || ''} ${ev.description || ''}`.match(/https?:\/\/(?:meet\.google\.com\/[a-z0-9-]+|[a-z0-9.-]*zoom\.us\/[^\s<"]+)/i);
+    return m ? m[0] : '';
+}
+
+/** "HH:MM" en hora de Bogotá (UTC-5, sin horario de verano) de un evento con hora; null si es de día completo. */
+function startHM(ev) {
+    const dt = ev && ev.start && ev.start.dateTime;
+    if (!dt) return null;
+    const d = new Date(new Date(dt).getTime() - 5 * 3600e3);
+    return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
+}
+
+function isOurs(ev) {
+    return !!(ev && ev.extendedProperties && ev.extendedProperties.private && ev.extendedProperties.private.lionBot === '1');
+}
+
+async function listDayEvents(dateISO) {
+    if (!isConfigured()) return [];
+    try {
+        const res = await getClient().events.list({
+            calendarId: process.env.GOOGLE_CALENDAR_ID,
+            timeMin: `${dateISO}T00:00:00-05:00`,
+            timeMax: `${dateISO}T23:59:59-05:00`,
+            singleEvents: true,
+            orderBy: 'startTime'
+        });
+        return ((res.data && res.data.items) || []).filter((e) => e.status !== 'cancelled');
+    } catch (err) {
+        logger.error(`calendarService: error leyendo eventos del ${dateISO}: ${err.message}`);
+        return [];
+    }
+}
+
+/**
+ * El evento de la clase de ese día y hora (±15 min). Prefiere el que tiene enlace para entrar y el que creó Bri.
+ */
+async function findClassEvent(dateISO, startTime) {
+    const [h, m] = String(startTime).split(':').map(Number);
+    const target = h * 60 + m;
+    const near = (await listDayEvents(dateISO)).filter((e) => {
+        const hm = startHM(e);
+        if (!hm) return false;
+        const [eh, em] = hm.split(':').map(Number);
+        return Math.abs(eh * 60 + em - target) <= 15;
+    });
+    if (!near.length) return null;
+    near.sort((a, b) => (!!meetLinkOf(b) - !!meetLinkOf(a)) || (isOurs(a) - isOurs(b)));
+    return near[0];
+}
+
+async function getEvent(eventId) {
+    if (!isConfigured() || !eventId) return null;
+    try {
+        const res = await getClient().events.get({ calendarId: process.env.GOOGLE_CALENDAR_ID, eventId });
+        return res.data && res.data.status !== 'cancelled' ? res.data : null;
+    } catch (err) {
+        if (err.code !== 404 && err.code !== 410) logger.error(`calendarService: error leyendo evento ${eventId}: ${err.message}`);
+        return null;
+    }
+}
+
+/**
+ * Escribe en la descripción del evento quiénes reservaron por WhatsApp (sin tocar lo que Bri escribió arriba). Si el
+ * evento lo creó el bot, también pone el conteo en el título.
+ */
+async function syncRoster(eventId, { lines = [], title = '' } = {}) {
+    const ev = await getEvent(eventId);
+    if (!ev) return { synced: false, missing: true };
+    const own = String(ev.description || '').split(ROSTER_MARK)[0].trimEnd();
+    const block = lines.length ? `${ROSTER_MARK}\n${lines.join('\n')}` : '';
+    const description = [own, block].filter(Boolean).join('\n\n');
+    const body = { description };
+    if (isOurs(ev) && title) body.summary = title;
+    try {
+        await getClient().events.patch({ calendarId: process.env.GOOGLE_CALENDAR_ID, eventId, requestBody: body });
+        return { synced: true };
+    } catch (err) {
+        logger.error(`calendarService: error escribiendo reservas en el evento ${eventId}: ${err.message}`);
+        return { synced: false, error: err.message };
+    }
+}
+
+/** Si el evento lo creó el bot y ya nadie viene, se borra; si es de Bri, nunca se borra (solo se limpia la lista). */
+async function releaseEvent(eventId) {
+    const ev = await getEvent(eventId);
+    if (!ev) return { synced: true };
+    if (isOurs(ev)) return deleteEvent(eventId);
+    return syncRoster(eventId, { lines: [] });
+}
+
+/** Solo pruebas: cliente de Google falso. */
+function _setClient(c) { calendarClient = c; }
+
+module.exports = {
+    isConfigured, bookAppointment, getFreeBusy, updateEventTitle, deleteEvent,
+    meetLinkOf, startHM, isOurs, listDayEvents, findClassEvent, getEvent, syncRoster, releaseEvent, ROSTER_MARK, _setClient
+};
