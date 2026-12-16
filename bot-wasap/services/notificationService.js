@@ -296,7 +296,7 @@ async function notifyDailySummary(sock, ctx, { respondidas, pendientes, pendient
     }
     const msg = `¡Hola! Resumen de hoy en ${businessName}:\n\n` +
         conteoLines(conteo) +
-        (respondidas ? `✅ Hoy ya respondí en ${respondidas} conversacion${respondidas === 1 ? '' : 'es'}\n` : '') +
+        (respondidas ? `✅ Respondí en ${respondidas} conversacion${respondidas === 1 ? '' : 'es'} hoy\n` : '') +
         `${pendientesLine}\n\n` +
         `¿Necesitas algo más? Escríbeme.`;
     await notifyAdmin(sock, ctx, msg);
