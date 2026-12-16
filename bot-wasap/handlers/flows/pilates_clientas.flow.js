@@ -349,7 +349,7 @@ async function showMenu(sock, jid, ctx, name) {
     const userSession = ctx?.sessions?.[jid];
     userSession.phase = PHASE.PILC_MENU;
     await say(sock, jid,
-        `¡Hola${name ? ` ${name}` : ''}! 🧘‍♀️ ¿Qué necesitás hoy?\n\n` +
+        `¡Hola${name ? ` ${name}` : ''}! 🧘‍♀️ ¿Qué necesitas hoy?\n\n` +
         `1️⃣ Agendar una clase\n` +
         `2️⃣ Reagendar una clase\n` +
         `3️⃣ Hablar con Bri\n` +
@@ -362,6 +362,18 @@ async function handle(sock, jid, text, userSession, ctx) {
     const pil = initPilc(userSession);
     const t = (text || '').trim();
     if (!t) return;
+
+    // 16 dic 2026 (en vivo, Andrea): con el agente de IA encendido, el menú viejo NUNCA debe aparecer. Le llegó
+    // "¡Hola Me cambiaron el turnooop…! ¿Qué necesit…s hoy? 1️⃣ Agendar…": su mensaje se guardó como su NOMBRE porque
+    // la conversación cayó a la fase inicial del flujo de reglas (pedir nombre). Ahora, si hay agente, todo lo atiende
+    // la IA; si el agente no lo toma (p. ej. la conversación la tiene Bri), el bot se queda callado.
+    const agent = (() => { try { return require('../agent/agentRegistry').active(); } catch (_) { return null; } })();
+    if (agent && agent !== module.exports && userSession.phase !== PHASE.WAITING_HUMAN) {
+        if (userSession.phase === PHASE.PILC_ASK_NAME) userSession.phase = PHASE.PILC_MENU;
+        if (await agent.processMessage(sock, jid, t, userSession, ctx)) return;
+        logger.warn(`[${jid}] PilatesClientas: el agente no tomó el mensaje; no se muestra el menú viejo`);
+        return;
+    }
 
     logger.info(`[${jid}] PilatesClientas | Msg: "${t.substring(0, 80)}" | Phase: ${userSession.phase}`);
 
@@ -410,7 +422,7 @@ async function handleMenu(sock, jid, t, userSession, ctx, pil) {
         resetNotUnderstood(pil);
         return await handleMyClasses(sock, jid, userSession, ctx);
     }
-    await handleFallback(sock, jid, t, userSession, ctx, `¿Qué necesitás? 1) Agendar 2) Reagendar 3) Hablar con Bri 4) Ver mis clases`);
+    await handleFallback(sock, jid, t, userSession, ctx, `¿Qué necesitas? 1) Agendar 2) Reagendar 3) Hablar con Bri 4) Ver mis clases`);
 }
 
 /**
