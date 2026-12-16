@@ -35,6 +35,8 @@ const fake = {
         list: async ({ timeMin }) => ({ data: { items: [...events.values()].filter((e) => e.start.dateTime.slice(0, 10) === timeMin.slice(0, 10)) } }),
         get: async ({ eventId }) => { const e = events.get(eventId); if (!e) { const err = new Error('no'); err.code = 404; throw err; } return { data: e }; },
         insert: async ({ requestBody, conferenceDataVersion }) => {
+            // Igual que el Google real (prueba del 16 dic 2026): la cuenta de servicio no puede crear Meet.
+            if (conferenceDataVersion) { const err = new Error('Invalid conference type value.'); err.code = 400; throw err; }
             const id = `bot${++seq}`;
             const ev = { ...requestBody, id, start: { dateTime: `${requestBody.start.dateTime}-05:00` } };
             if (conferenceDataVersion) ev.hangoutLink = `https://meet.google.com/bot-${seq}`;
@@ -55,51 +57,42 @@ const fake = {
     const slot6 = flow.SLOTS.find((s) => s.start === '06:00') || flow.SLOTS[0];
     const slot7 = flow.SLOTS.find((s) => s.start !== slot6.start);
 
-    // Fecha futura fija (miércoles) para que las sesiones existan.
     const fecha = '2027-01-13';
-    events.set('bri1', {
-        id: 'bri1', status: 'confirmed', summary: 'Pilates mañana (Bri)', description: 'Traer mat',
-        start: { dateTime: `${fecha}T${slot6.start}:00-05:00` }, hangoutLink: 'https://meet.google.com/abc-defg-hij'
-    });
+    // Como Bri trabaja hoy: un evento POR PERSONA con su Meet ("Martha", "Yenifer").
+    events.set('briA', { id: 'briA', status: 'confirmed', summary: 'Andrea', description: 'Traer mat', start: { dateTime: `${fecha}T${slot6.start}:00-05:00` }, hangoutLink: 'https://meet.google.com/aaa-andrea' });
 
-    // 1) Evento de Bri ya existe
+    // 1) Reserva -> evento del bot por clase, sin tocar el de Bri
     const r1 = await flow.commitBooking('111@lid', 'Andrea Gómez', '111', 'miercoles', fecha, slot6, false);
     const r2 = await flow.commitBooking('222@lid', 'Martha', '222', 'miercoles', fecha, slot6, true);
-    const bri = events.get('bri1');
+    const own6 = [...events.values()].find((e) => e.id !== 'briA');
     check(r1.ok && r2.ok, '1) las dos reservas quedan guardadas');
-    check(/Andrea Gómez/.test(bri.description) && /Martha 🎁 cortesía/.test(bri.description), '1) el evento de Bri lista quién viene, y marca la cortesía');
-    check(/^Traer mat/.test(bri.description), '1) lo que Bri escribió en su evento se conserva');
-    check(bri.summary === 'Pilates mañana (Bri)', '1) al evento de Bri no se le cambia el título');
-    check(events.size === 1, '1) no se crea un evento duplicado');
+    check(!!own6 && own6.extendedProperties.private.lionBot === '1', '1) la clase aparece en el calendario (evento del bot)');
+    check(events.size === 2, '1) un solo evento por clase, aunque reserven dos');
+    check(!!own6 && /\(2\/\d+\)/.test(own6.summary) && /Andrea Gómez/.test(own6.description) && /Martha 🎁 cortesía/.test(own6.description), '1) el evento dice cuántas van, quiénes y marca la cortesía');
+    check(events.get('briA').summary === 'Andrea' && events.get('briA').description === 'Traer mat', '1) el evento que creó Bri no se toca');
     const ses6 = store.getSessionsWithBookings(fecha, fecha).find((s) => s.start_time === slot6.start);
-    check(ses6.calendar_event_id === 'bri1', '1) la clase queda enlazada al evento de Bri');
+    check(ses6.calendar_event_id === own6.id, '1) la clase queda enlazada a su evento');
     check(store.getBookingsForSession(ses6.id).every((b) => b.calendar_synced === 1), '1) las reservas quedan marcadas como sincronizadas');
 
-    // 2) Sin evento: el bot crea uno con Meet
+    // 2) Sin permiso de Meet: el evento se crea igual
     await flow.commitBooking('333@lid', 'Ivonne', '333', 'miercoles', fecha, slot7, false);
-    const own = [...events.values()].find((e) => e.id !== 'bri1');
-    check(!!own && own.extendedProperties.private.lionBot === '1', '2) sin evento de Bri, el bot crea uno marcado como suyo');
-    check(!!own && /meet\.google\.com/.test(own.hangoutLink), '2) el evento del bot trae enlace de Meet');
-    check(!!own && /\(1\/\d+\)/.test(own.summary) && /Ivonne/.test(own.description), '2) el título lleva el conteo y la descripción quién viene');
+    const own7 = [...events.values()].find((e) => e.id !== 'briA' && e.id !== own6.id);
+    check(!!own7 && /Ivonne/.test(own7.description), '2) si Google no deja crear el Meet, el evento se crea igual sin enlace');
 
     // 3) Cancelar
     const andrea = store.getBookingsForSession(ses6.id).find((b) => b.name === 'Andrea Gómez');
     store.cancelBooking(andrea.id);
     await flow.releaseBooking(andrea);
-    check(!/Andrea/.test(events.get('bri1').description) && /Martha/.test(events.get('bri1').description), '3) al cancelar se quita de la lista del evento de Bri');
-    const martha = store.getBookingsForSession(ses6.id)[0];
-    store.cancelBooking(martha.id);
-    await flow.releaseBooking(martha);
-    check(events.has('bri1') && !/Reservas por WhatsApp/.test(events.get('bri1').description), '3) el evento de Bri nunca se borra; solo se limpia la lista');
+    check(!/Andrea/.test(events.get(own6.id).description) && /\(1\/\d+\)/.test(events.get(own6.id).summary), '3) al cancelar se quita de la lista y baja el conteo');
     const ses7 = store.getSessionsWithBookings(fecha, fecha).find((s) => s.start_time === slot7.start);
     const ivonne = store.getBookingsForSession(ses7.id)[0];
     store.cancelBooking(ivonne.id);
     await flow.releaseBooking(ivonne);
-    check(!events.has(own.id), '3) el evento que creó el bot se borra cuando ya nadie viene');
+    check(!events.has(own7.id) && events.has('briA'), '3) el evento del bot se borra cuando ya nadie viene; el de Bri nunca');
 
     // 4) Enlace antes de clase
     const links = require('./services/pilatesClassLinks');
-    await flow.commitBooking('444@lid', 'Lijia Pérez', '444', 'miercoles', fecha, slot6, false);
+    await flow.commitBooking('111@lid', 'Andrea Gómez', '111', 'miercoles', fecha, slot6, false);
     const sent = [];
     const owner = [];
     const classTime = new Date(`${fecha}T${slot6.start}:00`).getTime();
@@ -108,29 +101,41 @@ const fake = {
         say: async (sock, jid, text) => { sent.push({ jid, text }); },
         timeLabel: () => '6:00 a. m.', wait: async () => {}, now: () => classTime - 10 * 60000
     };
-    await links.checkAndSendLinks(null, {}, { deps, notifyOwner: async (t) => owner.push(t) });
-    check(sent.length === 1 && sent[0].jid === '444@lid' && /meet\.google\.com\/abc-defg-hij/.test(sent[0].text) && /Lijia/.test(sent[0].text), '4) 10 min antes la clienta recibe el enlace de Meet de la clase de Bri');
-    check(!/Pérez/.test(sent[0].text), '4) el saludo usa solo el primer nombre');
-    await links.checkAndSendLinks(null, {}, { deps, notifyOwner: async (t) => owner.push(t) });
-    check(sent.length === 1, '4) el enlace no se manda dos veces');
+    const run = () => links.checkAndSendLinks(null, {}, { deps, notifyOwner: async (t) => owner.push(t) });
+    await run();
+    const toA = sent.find((x) => x.jid === '111@lid');
+    check(!!toA && /meet\.google\.com\/aaa-andrea/.test(toA.text) && /Andrea/.test(toA.text) && !/Gómez/.test(toA.text), '4) Andrea recibe el Meet de SU evento, saludada por su primer nombre');
+    check(!sent.some((x) => x.jid === '222@lid'), '4) a Martha NO le llega el enlace de otra persona');
+    check(owner.length === 1 && /Martha/.test(owner[0]) && !/Andrea/.test(owner[0]), '4) a Bri le avisan solo quién quedó sin enlace');
+    await run();
+    check(sent.length === 1 && owner.length === 1, '4) nada se manda dos veces');
 
-    delete events.get('bri1').hangoutLink;
-    await flow.commitBooking('555@lid', 'Patricia', '555', 'jueves', '2027-01-14', slot6, false);
-    events.set('bri2', { id: 'bri2', status: 'confirmed', summary: 'Clase', start: { dateTime: `2027-01-14T${slot6.start}:00-05:00` } });
-    const ses14 = store.getSessionsWithBookings('2027-01-14', '2027-01-14')[0];
-    for (const e of [...events.values()]) if (e.id !== 'bri1' && e.id !== 'bri2' && e.start.dateTime.startsWith('2027-01-14')) { delete e.hangoutLink; }
-    deps.now = () => new Date(`2027-01-14T${slot6.start}:00`).getTime() - 8 * 60000;
-    await links.checkAndSendLinks(null, {}, { deps, notifyOwner: async (t) => owner.push(t) });
-    check(sent.length === 1 && owner.length === 1 && /Patricia/.test(owner[0]) && /no tiene enlace/.test(owner[0]), '4) si la clase no tiene enlace, no se manda nada a la clienta y se le avisa a Bri quién viene');
-    check(ses14 && !/undefined/.test(owner[0]), '4) el aviso a Bri es legible');
+    // 4b) Clase grupal: todos los eventos de esa hora con el mismo Meet -> le sirve a todas
+    const f2 = '2027-01-14';
+    events.set('g1', { id: 'g1', status: 'confirmed', summary: 'Clase grupal', start: { dateTime: `${f2}T${slot6.start}:00-05:00` }, hangoutLink: 'https://meet.google.com/grupo-123' });
+    await flow.commitBooking('555@lid', 'Patricia', '555', 'jueves', f2, slot6, false);
+    deps.now = () => new Date(`${f2}T${slot6.start}:00`).getTime() - 8 * 60000;
+    await run();
+    check(sent.some((x) => x.jid === '555@lid' && /grupo-123/.test(x.text)), '4b) con un solo Meet a esa hora (clase grupal), le llega a la clienta');
+
+    // 4c) Enlace fijo de Bri como respaldo
+    const f3 = '2027-01-15';
+    process.env.PILATES_MEET_LINK = 'https://meet.google.com/fijo-bri';
+    await flow.commitBooking('777@lid', 'Lijia', '777', 'viernes', f3, slot6, false);
+    deps.now = () => new Date(`${f3}T${slot6.start}:00`).getTime() - 10 * 60000;
+    await run();
+    check(sent.some((x) => x.jid === '777@lid' && /fijo-bri/.test(x.text)), '4c) sin evento con Meet, usa el enlace fijo de Bri si está configurado');
+    delete process.env.PILATES_MEET_LINK;
 
     // 5) Reservas viejas sin evento
-    const s = store.findOrCreateSession('viernes', '2027-01-15', slot7.start, slot7.end);
+    const s = store.findOrCreateSession('lunes', '2027-01-18', slot7.start, slot7.end);
     store.incrementSessionCount(s.id);
-    store.saveBooking({ id: 'old1', jid: '666@lid', name: 'Yenifer', phone: '666', day: 'Viernes', timeLabel: slot7.label, status: 'confirmada', sessionId: s.id });
-    const n = await flow.syncPendingSessionsToCalendar(new Date('2027-01-10T12:00:00Z'));
-    const ev15 = [...events.values()].find((e) => e.start.dateTime.startsWith('2027-01-15'));
-    check(n >= 1 && ev15 && /Yenifer/.test(ev15.description), '5) una reserva que se hizo antes de conectar el calendario aparece en el calendario');
+    store.saveBooking({ id: 'old1', jid: '666@lid', name: 'Yenifer', phone: '666', day: 'Lunes', timeLabel: slot7.label, status: 'confirmada', sessionId: s.id });
+    const n = await flow.syncPendingSessionsToCalendar(new Date('2027-01-16T12:00:00Z'));
+    const ev18 = [...events.values()].find((e) => e.start.dateTime.startsWith('2027-01-18'));
+    check(n >= 1 && ev18 && /Yenifer/.test(ev18.description), '5) una reserva hecha antes de conectar el calendario aparece en el calendario');
+    const again = await flow.syncPendingSessionsToCalendar(new Date('2027-01-16T12:00:00Z'));
+    check(again === 0, '5) no se duplica al volver a revisar');
 
     console.log(`\n${passed} pasaron, ${failures} fallaron`);
     fs.rmSync(tmp, { recursive: true, force: true });

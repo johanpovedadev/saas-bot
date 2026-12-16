@@ -52,30 +52,32 @@ async function checkAndSendLinks(sock, ctx, { notifyOwner = async () => {}, min 
         d.store.markSessionLinkSent(session.id); // primero se marca: aunque algo falle, nunca se manda dos veces
         if (!bookings.length) continue;
         const hora = d.timeLabel(session.start_time);
-        let ev = session.calendar_event_id ? await d.calendar.getEvent(session.calendar_event_id) : null;
-        if (!ev || !d.calendar.meetLinkOf(ev)) {
-            const other = await d.calendar.findClassEvent(session.date_iso, session.start_time);
-            if (other) ev = other;
-        }
-        const link = d.calendar.meetLinkOf(ev);
-        if (!link) {
-            const quien = bookings.map((b) => `• ${b.name || 'Sin nombre'}`).join('\n');
+        // El enlace de cada clienta: su evento en el calendario de Bri, si no el de la clase (el del bot, si Bri le puso
+        // Meet), y si no el enlace fijo de Bri (PILATES_MEET_LINK) si lo tiene.
+        const own = session.calendar_event_id ? await d.calendar.getEvent(session.calendar_event_id) : null;
+        const fallback = d.calendar.meetLinkOf(own) || process.env.PILATES_MEET_LINK || '';
+        const links = [];
+        for (const b of bookings) links.push((await d.calendar.findMeetLink(session.date_iso, session.start_time, b.name, bookings.map((x) => x.name))) || fallback);
+        const sinEnlace = bookings.filter((_, i) => !links[i]);
+        if (sinEnlace.length) {
+            const quien = sinEnlace.map((b) => `• ${b.name || 'Sin nombre'}`).join('\n');
             try {
-                await notifyOwner(`⚠️ La clase de hoy a las *${hora}* no tiene enlace de Meet en tu calendario, así que no se lo pude mandar a nadie. Envíaselo tú a:\n${quien}`);
+                await notifyOwner(`⚠️ La clase de hoy a las *${hora}* no tiene enlace de Meet en tu calendario para:\n${quien}\nEnvíaselo tú, por favor 🙏`);
             } catch (e) { logger.error(`pilatesClassLinks: no pude avisar a Bri: ${e.message}`); }
-            logger.warn(`pilatesClassLinks: la sesion ${session.id} no tiene enlace de Meet; se le avisó a Bri`);
-            continue;
+            logger.warn(`pilatesClassLinks: ${sinEnlace.length} clienta(s) de la sesion ${session.id} sin enlace de Meet; se le avisó a Bri`);
         }
         for (const [i, b] of bookings.entries()) {
+            const link = links[i];
+            if (!link) continue;
             try {
-                if (i > 0) await d.wait(2000 + Math.floor(Math.random() * 4000)); // espaciado corto: no se ve como ráfaga
+                if (sent > 0) await d.wait(2000 + Math.floor(Math.random() * 4000)); // espaciado corto: no se ve como ráfaga
                 await d.say(sock, b.jid, buildLinkMessage(b.name, hora, link), ctx);
                 sent++;
             } catch (e) {
                 logger.error(`pilatesClassLinks: error mandando el enlace a ${b.jid}: ${e.message}`);
             }
         }
-        logger.info(`pilatesClassLinks: enlace de la clase ${session.date_iso} ${session.start_time} enviado a ${bookings.length} clienta(s)`);
+        logger.info(`pilatesClassLinks: enlace de la clase ${session.date_iso} ${session.start_time} enviado a ${links.filter(Boolean).length}/${bookings.length} clienta(s)`);
     }
     return { sessions: sessions.length, sent };
 }

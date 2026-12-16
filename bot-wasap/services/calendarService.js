@@ -209,21 +209,48 @@ async function listDayEvents(dateISO) {
     }
 }
 
-/**
- * El evento de la clase de ese día y hora (±15 min). Prefiere el que tiene enlace para entrar y el que creó Bri.
- */
-async function findClassEvent(dateISO, startTime) {
+/** Eventos con hora que empiezan a ±15 min de `startTime` ese día. */
+async function eventsAt(dateISO, startTime) {
     const [h, m] = String(startTime).split(':').map(Number);
     const target = h * 60 + m;
-    const near = (await listDayEvents(dateISO)).filter((e) => {
+    return (await listDayEvents(dateISO)).filter((e) => {
         const hm = startHM(e);
         if (!hm) return false;
         const [eh, em] = hm.split(':').map(Number);
         return Math.abs(eh * 60 + em - target) <= 15;
     });
-    if (!near.length) return null;
-    near.sort((a, b) => (!!meetLinkOf(b) - !!meetLinkOf(a)) || (isOurs(a) - isOurs(b)));
-    return near[0];
+}
+
+/** El evento que el BOT creó para esa clase (para no duplicarlo). Los eventos de Bri nunca se tocan. */
+async function findClassEvent(dateISO, startTime) {
+    return (await eventsAt(dateISO, startTime)).find(isOurs) || null;
+}
+
+function norm(t) {
+    return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
+/**
+ * Enlace de Meet para una clienta en esa clase. Bri crea en su calendario un evento por persona con su Meet
+ * (16 dic 2026: "Martha", "Yenifer"), así que primero se busca el evento con el nombre de la clienta; si no, cualquier
+ * evento de esa hora con enlace (clase grupal).
+ */
+async function findMeetLink(dateISO, startTime, name = '', otherNames = []) {
+    const near = (await eventsAt(dateISO, startTime)).filter((e) => meetLinkOf(e));
+    if (!near.length) return '';
+    const firstOf = (n) => { const f = norm(n).split(/\s+/)[0]; return f && f.length >= 3 ? f : ''; };
+    const who = (e) => norm(`${e.summary || ''} ${(e.attendees || []).map((x) => x.displayName || x.email).join(' ')}`);
+    const first = firstOf(name);
+    const mine = first ? near.find((e) => who(e).includes(first)) : null;
+    if (mine) return meetLinkOf(mine);
+    // Los eventos con el nombre de OTRA clienta son personales: su enlace no es para ella.
+    const others = otherNames.map(firstOf).filter((f) => f && f !== first);
+    const group = near.filter((e) => !others.some((o) => who(e).includes(o)));
+    if (!group.length) return '';
+    // Sin evento con su nombre: solo se usa un enlace si todos los de esa hora son el MISMO (clase grupal). Si cada
+    // persona tiene su propio Meet, no se adivina: mejor que Bri lo mande a que le llegue el enlace de otra persona.
+    const distintos = [...new Set(group.map(meetLinkOf))];
+    return distintos.length === 1 ? distintos[0] : '';
 }
 
 async function getEvent(eventId) {
@@ -271,5 +298,5 @@ function _setClient(c) { calendarClient = c; }
 
 module.exports = {
     isConfigured, bookAppointment, getFreeBusy, updateEventTitle, deleteEvent,
-    meetLinkOf, startHM, isOurs, listDayEvents, findClassEvent, getEvent, syncRoster, releaseEvent, ROSTER_MARK, _setClient
+    meetLinkOf, startHM, isOurs, listDayEvents, eventsAt, findClassEvent, findMeetLink, getEvent, syncRoster, releaseEvent, ROSTER_MARK, _setClient
 };

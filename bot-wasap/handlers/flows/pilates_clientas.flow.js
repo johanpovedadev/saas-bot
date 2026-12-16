@@ -268,9 +268,8 @@ async function commitBooking(jid, name, phone, day, dateISO, slot, isCortesia = 
     const updated = pilatesStore.incrementSessionCount(session.id);
     if (!updated) return { ok: false, reason: 'llena' };
 
-    // 16 dic 2026 (Bri): la reserva va al Google Calendar de Bri. Primero se busca SU evento de esa clase (ahí está el
-    // enlace de Meet); si no hay, el bot crea uno (con Meet si Google lo permite). La lista de quién viene se escribe
-    // en la descripción del evento después de guardar la reserva.
+    // 16 dic 2026 (Bri): la reserva va al Google Calendar de Bri, en un evento del bot por clase ("Pilates — Miércoles
+    // 6:00 a. m. (2/6)") con la lista de quién viene. Los eventos que crea Bri (uno por persona, con su Meet) no se tocan.
     let eventId = session.calendar_event_id;
     if (calendarService.isConfigured() && !eventId) {
         try { eventId = await ensureSessionEvent(updated || session, isCortesia ? `🎁 Primera clase de cortesía: ${name}` : ''); } catch (e) {
@@ -318,7 +317,7 @@ function sessionTitle(session) {
     return `Pilates — ${dayName} ${slot ? slot.label : session.start_time}`;
 }
 
-/** Busca el evento de Bri para esa clase o crea uno; guarda el id en la sesión. Devuelve el id o null. */
+/** Busca el evento del bot para esa clase o lo crea; guarda el id en la sesión. Devuelve el id o null. */
 async function ensureSessionEvent(session, note = '') {
     if (!calendarService.isConfigured()) return null;
     const found = await calendarService.findClassEvent(session.date_iso, session.start_time);
