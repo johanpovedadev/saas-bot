@@ -39,10 +39,6 @@ services:
       HANDOFF_TELEGRAM_CHAT: ${BRI_TELEGRAM_CHAT:-}
       # Sin catálogo de productos (eso es de la heladería): antes lo intentaba cada 5 min y llenaba el log de errores.
       PRODUCTS_CACHE: "0"
-      # Google Calendar de Bri (16 dic 2026): sus reservas van a SU calendario y ~10 min antes de clase el bot manda el
-      # enlace de Meet del evento. Vacío = apagado. Bri comparte su calendario con la cuenta de servicio ("Hacer
-      # cambios en eventos") y en ~/lion-stack/.env se pone BRI_CALENDAR_ID=<correo de Bri>.
-      GOOGLE_CALENDAR_ID: ${BRI_CALENDAR_ID:-}
     shm_size: 512m
     mem_limit: 1g
     logging:
