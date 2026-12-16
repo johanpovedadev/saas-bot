@@ -11,6 +11,11 @@
     root * /srv/media
     file_server
   }
+  # Regreso de Google cuando Bri autoriza su calendario (crear los Meet de sus clases). Va al bot de Bri (estado 8098):
+  # solo responde /oauth/<negocio>/callback, protegido por un state de un solo uso.
+  handle /oauth/bri/* {
+    reverse_proxy 127.0.0.1:8098
+  }
   handle /api/* {
     reverse_proxy 127.0.0.1:8081
   }

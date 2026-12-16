@@ -348,6 +348,8 @@ async function syncSessionRoster(sessionId, eventId, excludeBookingId = null) {
         const cap = session ? session.capacity : '';
         const title = session ? `${sessionTitle(session)} (${bookings.length}/${cap})${bookings.length >= cap ? ' — LLENO' : ''}` : '';
         await calendarService.syncRoster(eventId, { lines, title });
+        // Con el permiso de la dueña, la sala de Meet de la clase se crea apenas hay reservas (queda en el calendario).
+        if (bookings.length && calendarService.canCreateMeet()) await calendarService.ensureMeet(eventId);
     } catch (e) {
         logger.error(`pilates_clientas syncSessionRoster: ${e.message}`);
     }

@@ -89,6 +89,24 @@ function startStatusServer({ botName, businessSlug, port } = {}) {
     const server = http.createServer(async (req, res) => {
         const url = new URL(req.url, 'http://localhost');
 
+        // Regreso de Google cuando la dueña autoriza su calendario (16 dic 2026). Es pública a propósito (Google llega
+        // aquí desde el navegador de ella, vía Caddy /oauth/bri/*); la protege el `state` de un solo uso.
+        if (/^\/oauth\/[a-z0-9_-]+\/callback$/.test(url.pathname) && req.method === 'GET') {
+            let r;
+            try {
+                r = await require('./services/googleUserAuth').handleCallback({
+                    code: url.searchParams.get('code'), state: url.searchParams.get('state'), error: url.searchParams.get('error')
+                });
+            } catch (e) {
+                r = { ok: false, message: 'No se pudo conectar. Intenta otra vez.' };
+                console.error(`[lion-status-server] oauth callback: ${e.message}`);
+            }
+            const esc = (t) => String(t).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+            res.writeHead(r.ok ? 200 : 400, { 'Content-Type': 'text/html; charset=utf-8' });
+            res.end(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Calendario</title><body style="font-family:system-ui;padding:32px;font-size:20px;line-height:1.5"><p>${esc(r.message)}</p></body>`);
+            return;
+        }
+
         if (url.pathname === '/health') {
             sendJson(res, 200, { ok: true });
             return;

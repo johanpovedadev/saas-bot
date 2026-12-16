@@ -20,10 +20,28 @@ function isConfigured() {
 }
 
 let calendarClient = null;
+let calendarClientMode = null; // 'user' (OAuth de la dueña) | 'service' (cuenta de servicio)
+
+function userAuth() {
+    return require('./googleUserAuth');
+}
+
+/** El bot puede crear enlaces de Meet: solo con el permiso de la dueña (OAuth), no con la cuenta de servicio. */
+function canCreateMeet() {
+    try { return userAuth().isConnected(); } catch (_) { return false; }
+}
 
 function getClient() {
-    if (calendarClient) return calendarClient;
     const { google } = require('googleapis');
+    // 16 dic 2026: si la dueña ya conectó su Google, se usa su permiso (puede crear Meet). Se revisa en cada llamada
+    // para que, apenas autorice, el bot lo use sin reiniciar.
+    const mode = canCreateMeet() ? 'user' : 'service';
+    if (calendarClient && (calendarClientMode === mode || calendarClientMode === 'fake')) return calendarClient;
+    calendarClientMode = mode;
+    if (mode === 'user') {
+        calendarClient = google.calendar({ version: 'v3', auth: userAuth().getAuthClient() });
+        return calendarClient;
+    }
     const path = require('path');
     const fs = require('fs');
     const os = require('os');
@@ -293,10 +311,35 @@ async function releaseEvent(eventId) {
     return syncRoster(eventId, { lines: [] });
 }
 
+/**
+ * Le pone enlace de Meet a un evento que no lo tiene (solo con el permiso de la dueña). Devuelve el enlace o ''.
+ * Una sola sala por clase: todas las que reservan esa hora entran por el mismo enlace.
+ */
+async function ensureMeet(eventId) {
+    const ev = await getEvent(eventId);
+    if (!ev) return '';
+    const have = meetLinkOf(ev);
+    if (have || !canCreateMeet()) return have;
+    try {
+        const res = await getClient().events.patch({
+            calendarId: process.env.GOOGLE_CALENDAR_ID,
+            eventId,
+            conferenceDataVersion: 1,
+            requestBody: { conferenceData: { createRequest: { requestId: `lion-${eventId}-${Date.now()}`, conferenceSolutionKey: { type: 'hangoutsMeet' } } } }
+        });
+        const link = meetLinkOf(res.data);
+        if (link) logger.info(`calendarService: Meet creado para el evento ${eventId}`);
+        return link;
+    } catch (err) {
+        logger.warn(`calendarService: no se pudo crear el Meet del evento ${eventId}: ${err.message}`);
+        return '';
+    }
+}
+
 /** Solo pruebas: cliente de Google falso. */
-function _setClient(c) { calendarClient = c; }
+function _setClient(c) { calendarClient = c; calendarClientMode = c ? 'fake' : null; }
 
 module.exports = {
     isConfigured, bookAppointment, getFreeBusy, updateEventTitle, deleteEvent,
-    meetLinkOf, startHM, isOurs, listDayEvents, eventsAt, findClassEvent, findMeetLink, getEvent, syncRoster, releaseEvent, ROSTER_MARK, _setClient
+    meetLinkOf, startHM, isOurs, listDayEvents, eventsAt, findClassEvent, findMeetLink, ensureMeet, canCreateMeet, getEvent, syncRoster, releaseEvent, ROSTER_MARK, _setClient
 };
