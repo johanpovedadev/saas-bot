@@ -465,7 +465,17 @@ async function afterAi(T, v, text) {
     if (msg === undefined) {
         // No respondió a la pregunta: persona nueva -> sin información del servicio, y se repite la pregunta.
         const again = a.kind === 'cortesia' ? cortesiaQuestion(T, a.st) || cortesiaQuestion(T, { step: 'quiere' }) : '';
-        if (a.kind === 'cortesia') { await T.h.send(`${T.firstTurn ? `${HELLO}\n` : ''}${NO_INFO}\n${again}`, 'cortesia_sin_info'); return true; }
+        if (a.kind === 'cortesia') {
+            // 16 dic 2026 (en vivo): a "Hola" y "¿Cómo estás, nena?" el bot respondió 3 veces lo mismo ("Te agendo la
+            // cortesía y en la cortesía te cuento todo"), que es para cuando PIDEN INFORMACIÓN, no para un saludo. La IA
+            // ya entendió el mensaje: si respondió algo (un saludo, una frase cálida), va su respuesta + la pregunta.
+            // La IA dice qué tipo de mensaje fue: solo a un saludo/charla se le responde con su texto; si pidió
+            // información (o la IA no lo dijo), sigue la regla de Bri: "te agendo la cortesía y ahí te cuento todo".
+            const ia = v.accion === 'responder' && v.tipoMensaje === 'saludo' && String(v.respuesta || '').trim();
+            const body = ia ? (/\?\s*$/.test(ia) || !again ? ia : `${ia}\n${again}`) : `${NO_INFO}\n${again}`;
+            await T.h.send(`${T.firstTurn && !ia ? `${HELLO}\n` : ''}${body}`, ia ? 'cortesia_charla' : 'cortesia_sin_info');
+            return true;
+        }
         if (a.kind === 'confirmar' && a.st.step === 'si_no') { await T.h.send('¿Me confirmas con un *sí* si vienes mañana, o con un *no* para reprogramar? 🙏', 'confirmar'); return true; }
         return false;
     }
