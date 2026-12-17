@@ -394,7 +394,9 @@ function hintFor(T, a) {
     if (a.kind === 'cortesia') {
         return `CONVERSACIÓN GUIADA (persona nueva, clase de cortesía). Le acabamos de preguntar: "${cortesiaQuestion(T, st) || '¿Quieres tu clase de cortesía?'}".
 Interpreta su mensaje y devuelve lo que diga en los campos: "si_no" (si|no), "cita": {"fecha": una de ${JSON.stringify(st.opciones)}, "hora": "HH:MM"}, "jornada" (manana|tarde), "nombre".
-Si pregunta precios o cómo funciona: NO des información del servicio. Si es salud (embarazo, lesión) usa "pasar_al_dueno" con motivo "salud"; si pide a Bri, motivo "pedido".`;
+CONVERSA COMO BRI, NATURAL (Johan, 16 dic 2026): primero responde a lo que la persona dijo o quiso decir (un saludo, un comentario, un emoji, una duda) con calidez y en pocas palabras, siguiendo el hilo; luego, solo si encaja, retoma la pregunta pendiente con tus palabras. No repitas una frase que ya le dijiste. Si se nota que ya conoce a Bri o que no viene por una clase, no la presiones con la cortesía.
+En "tipo_mensaje" di qué fue: "saludo" (saluda o conversa), "pide_info" (precios, planes, cómo funciona) u "otro".
+Si pregunta precios o cómo funciona: NO des información del servicio (eso se lo cuenta Bri en la cortesía). Si es salud (embarazo, lesión) usa "pasar_al_dueno" con motivo "salud"; si pide a Bri, motivo "pedido".`;
     }
     if (a.kind === 'confirmar') {
         const q = { si_no: '¿Confirmas tu clase de mañana? (sí/no)', motivo: '¿Por qué no puedes asistir?', salud: '¿Qué tan fuerte es la molestia?', dia: `¿Qué día reprogramamos? ${JSON.stringify(st.opciones || [])}`, hora: `¿A qué hora? ${JSON.stringify(st.horas || [])}` }[st.step];
@@ -466,14 +468,21 @@ async function afterAi(T, v, text) {
         // No respondió a la pregunta: persona nueva -> sin información del servicio, y se repite la pregunta.
         const again = a.kind === 'cortesia' ? cortesiaQuestion(T, a.st) || cortesiaQuestion(T, { step: 'quiere' }) : '';
         if (a.kind === 'cortesia') {
-            // 16 dic 2026 (en vivo): a "Hola" y "¿Cómo estás, nena?" el bot respondió 3 veces lo mismo ("Te agendo la
-            // cortesía y en la cortesía te cuento todo"), que es para cuando PIDEN INFORMACIÓN, no para un saludo. La IA
-            // ya entendió el mensaje: si respondió algo (un saludo, una frase cálida), va su respuesta + la pregunta.
-            // La IA dice qué tipo de mensaje fue: solo a un saludo/charla se le responde con su texto; si pidió
-            // información (o la IA no lo dijo), sigue la regla de Bri: "te agendo la cortesía y ahí te cuento todo".
-            const ia = v.accion === 'responder' && v.tipoMensaje === 'saludo' && String(v.respuesta || '').trim();
-            const body = ia ? (/\?\s*$/.test(ia) || !again ? ia : `${ia}\n${again}`) : `${NO_INFO}\n${again}`;
-            await T.h.send(`${T.firstTurn && !ia ? `${HELLO}\n` : ''}${body}`, ia ? 'cortesia_charla' : 'cortesia_sin_info');
+            // 16 dic 2026 (Johan: "que sea natural, siga la conversa y entienda la intención"): va lo que la IA le
+            // respondió a la persona, siguiendo el hilo; la pregunta pendiente se agrega solo si la IA no preguntó
+            // nada y si no fue lo último que se le dijo. Si pidió información, la regla de Bri: se le cuenta en la
+            // cortesía. Nunca se manda dos veces seguidas el mismo texto.
+            const ia = String(v.respuesta || '').trim();
+            const askedAlready = again && String(T.lastBot || '').includes(again.split('\n')[0]);
+            let body;
+            const charla = ['saludo', 'otro'].includes(v.tipoMensaje);
+            if (!charla || !ia) {
+                body = String(T.lastBot || '').includes(NO_INFO) ? (again || NO_INFO) : `${NO_INFO}${again ? `\n${again}` : ''}`;
+            } else {
+                body = /\?\s*\S{0,3}\s*$/.test(ia) || !again || askedAlready ? ia : `${ia}\n${again}`;
+            }
+            if (body.trim() === String(T.lastBot || '').trim()) body = ia || 'Cuando quieras te agendo tu clase 😊';
+            await T.h.send(`${T.firstTurn && !(charla && ia) ? `${HELLO}\n` : ''}${body}`, charla && ia ? 'cortesia_charla' : 'cortesia_sin_info');
             return true;
         }
         if (a.kind === 'confirmar' && a.st.step === 'si_no') { await T.h.send('¿Me confirmas con un *sí* si vienes mañana, o con un *no* para reprogramar? 🙏', 'confirmar'); return true; }
