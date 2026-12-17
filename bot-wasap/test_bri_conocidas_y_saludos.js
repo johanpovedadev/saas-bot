@@ -67,6 +67,23 @@ const chat = (id, phone, tsList) => ({ id, phone, msgs: { getModelsArray: () => 
     await C.afterAi(T, { accion: 'responder', tipoMensaje: 'pide_info', respuesta: 'Bri te cuenta en la clase' }, '¿cuánto vale?');
     check(sent.length === 1 && /te cuento todo/.test(sent[0].t), 'si pidió información, se mantiene la frase de Bri (regla 7h)');
 
+    console.log('3) Conversación natural: sigue el hilo sin repetirse');
+    sent.length = 0;
+    T.lastBot = '¿Qué día te queda mejor?\n*viernes 18 dic* o *lunes 21 dic*';
+    await C.afterAi(T, { accion: 'responder', tipoMensaje: 'saludo', respuesta: '¡Qué lindo saludarte! 💛' }, '😍');
+    check(sent.length === 1 && sent[0].t === '¡Qué lindo saludarte! 💛', 'si la pregunta del día fue lo último que se le dijo, no se la repite');
+    sent.length = 0;
+    T.lastBot = '';
+    await C.afterAi(T, { accion: 'responder', tipoMensaje: 'otro', respuesta: '¡Claro! Las clases son por Meet 😊 ¿Te queda mejor en la mañana o en la tarde?' }, '¿es virtual?');
+    check(sent.length === 1 && !/viernes 18 dic/.test(sent[0].t) && /mañana o en la tarde\?$/.test(sent[0].t), 'si la IA ya hizo una pregunta, no se le pega otra encima');
+    sent.length = 0;
+    T.lastBot = 'Te agendo la cortesía y en la cortesía te cuento todo 😊\n¿Qué día te queda mejor?';
+    await C.afterAi(T, { accion: 'responder', tipoMensaje: 'pide_info', respuesta: '' }, '¿y cuánto vale?');
+    check(sent.length === 1 && !/te cuento todo/.test(sent[0].t), 'si ya se le dijo "en la cortesía te cuento todo", no se le repite tal cual');
+    const T2 = { ...T, state: { cortesia: { step: 'quiere' }, saludoCortesia: true }, lastBot: '', firstTurn: false };
+    const r = await C.handle(T2, 'Cómo estás nena');
+    check(r && r.hint && /CONVERSA COMO BRI/.test(r.hint), 'lo que no es una respuesta obvia lo conversa la IA, con la instrucción de seguir el hilo');
+
     console.log(`\n${passed} pasaron, ${failures} fallaron`);
     process.exit(failures ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

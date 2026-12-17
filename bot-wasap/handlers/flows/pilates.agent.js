@@ -589,6 +589,7 @@ async function processMessage(sock, jid, text, userSession, ctx) {
 
     // 1b. Preguntas cerradas de Bri (cortesía, confirmación de la noche anterior, semana): lo obvio sin IA.
     T.h = { send, pasarABri, confirmText, dateLabel, timeLabel, isoDate, dayKeyOf };
+    T.lastBot = lastBot;
     const closed = await C.handle(T, text);
     if (closed && closed.done) {
         if (userSession.phase !== PHASE.WAITING_HUMAN) userSession.phase = PHASE.PILC_MENU;
