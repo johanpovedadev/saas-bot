@@ -133,9 +133,14 @@ async function getActiveRegulars() {
 function creditsForRow(row, jid) {
     // 15 dic 2026: si la clienta está en modo PAQUETE (cargada con ya_tomadas), sus clases se cuentan desde que se
     // cargó, sumando las que ya llevaba (p. ej. Andrea 11 de 12), no por mes calendario.
+    // 17 dic 2026 (Bri): una clienta puede reservar desde su código interno (@lid) o desde su número (@c.us): se
+    // cuentan las reservas de los dos. Solo cuentan las confirmadas/pendientes: si la cancela, se le devuelve; si la
+    // reagenda, sigue contando una sola (la vieja queda cancelada).
+    const jids = [...new Set([jid, rowJid(row), row.telefono ? phoneToJid(row.telefono) : ''].filter(Boolean))];
+    const sum = (fn) => jids.reduce((n, j) => n + fn(j), 0);
     const usedThisMonth = !jid ? 0 : row.paqueteDesde
-        ? (row.yaTomadas || 0) + pilatesStore.countBookingsSince(jid, row.paqueteDesde)
-        : pilatesStore.countBookingsThisMonth(jid);
+        ? (row.yaTomadas || 0) + sum((j) => pilatesStore.countBookingsSince(j, row.paqueteDesde))
+        : sum((j) => pilatesStore.countBookingsThisMonth(j));
     const allotment = row.clasesPorMes;
     return {
         nombre: row.nombre,
