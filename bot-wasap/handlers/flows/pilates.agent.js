@@ -241,7 +241,8 @@ function buildPrompt(card) {
         'RESPONDE SOLO con este JSON:',
         '{"accion": "responder|agendar|reagendar|cancelar|ver_clases|no_sabe|no_entendi|pasar_al_dueno", "respuesta": "texto para la persona",',
         ' "nombre": "solo si la persona dijo su nombre", "cita": {"fecha": "YYYY-MM-DD", "hora": "HH:MM"}, "citas": [], "reserva_id": "", "motivo": "venta|salud|agenda|pedido (solo con pasar_al_dueno)", "pregunta_sin_respuesta": "",',
-        ' "si_no": "si|no (solo en conversación guiada)", "jornada": "manana|tarde", "motivo_ausencia": "salud|personal"}'
+        ' "si_no": "si|no (solo en conversación guiada)", "jornada": "manana|tarde", "motivo_ausencia": "salud|personal",',
+        ' "tipo_mensaje": "saludo (solo saluda o conversa: hola, ¿cómo estás?, un emoji) | pide_info (pregunta por precios, planes o cómo funciona) | otro"}'
     ].join('\n');
 }
 
@@ -324,7 +325,8 @@ function validate(out, { sources, lastBot }) {
         motivoAusencia: ['salud', 'personal'].includes(out.motivo_ausencia) ? out.motivo_ausencia : '',
         reservaId: String(out.reserva_id || '').trim(),
         motivo: ['venta', 'salud', 'agenda', 'pedido'].includes(String(out.motivo || '').trim()) ? String(out.motivo).trim() : '',
-        pregunta: out.pregunta_sin_respuesta
+        pregunta: out.pregunta_sin_respuesta,
+        tipoMensaje: ['saludo', 'pide_info', 'otro'].includes(String(out.tipo_mensaje || '').trim()) ? String(out.tipo_mensaje).trim() : ''
     };
     // Lo largo se revisa al final: la respuesta ya pasó todo lo demás (datos reales, tono), solo sobra texto.
     // Se pide una más corta; si la segunda también es larga, se recorta (nunca se cambia por "no te entendí").
