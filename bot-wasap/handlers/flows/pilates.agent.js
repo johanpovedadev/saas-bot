@@ -70,6 +70,7 @@ function realDeps() {
         card: () => businessCard.load(),
         store: require('../../services/pilatesStore'),
         credit: (jid) => require('../../services/pilatesRoster').getClientCredit(jid),
+        clientJids: (jid) => require('../../services/pilatesRoster').clientJids(jid),
         knownContact: (jid) => require('../../services/knownContact').isKnownContact(jid),
         refreshSchedule: () => flow().refreshScheduleFromStore(),
         offeredSlots: (dateISO) => flow().getOfferedSlots(dateISO),
@@ -152,10 +153,17 @@ function describeAvailability(av) {
     return av.map((x) => `- ${x.fecha} (${x.etiqueta}): ${x.horarios.map((h) => `${h.start} (${timeLabel(h.start)})${h.free <= 2 ? ' — últimos cupos' : ''}`).join(', ')}`).join('\n');
 }
 
-/** Clases futuras activas de la clienta, con fecha y hora reales (de la sesión). */
-function upcomingBookings(d, jid) {
+/**
+ * Clases futuras activas de la clienta, con fecha y hora reales (de la sesión).
+ * 18 dic 2026 (Andrea): se miran TODOS sus jid (@lid y número). Antes solo el jid con el que escribía, y una clase
+ * guardada con el otro no aparecía: el bot creía que no tenía clase aunque ya le había mandado el recordatorio.
+ */
+function upcomingBookings(d, jids) {
     const now = d.now();
-    return (d.store.getActiveBookingByJid(jid) || []).map((b) => {
+    const seen = new Set();
+    const all = [].concat(...[].concat(jids).filter(Boolean).map((j) => d.store.getActiveBookingByJid(j) || []))
+        .filter((b) => b && !seen.has(b.id) && seen.add(b.id));
+    return all.map((b) => {
         const s = b.session_id ? d.store.getSessionById(b.session_id) : null;
         if (!s) return null;
         const when = new Date(`${s.date_iso}T${s.start_time}:00`);
@@ -169,8 +177,11 @@ function upcomingBookings(d, jid) {
 async function profileOf(d, jid, userSession) {
     let credit = null;
     try { credit = await d.credit(jid); } catch (_) { credit = null; }
-    const past = d.store.getBookingsByJid(jid) || [];
-    const usedCortesia = typeof d.store.hasUsedCortesia === 'function' ? d.store.hasUsedCortesia(jid) : past.some((b) => b.is_cortesia);
+    let jids = [jid];
+    try { if (typeof d.clientJids === 'function') jids = (await d.clientJids(jid)) || [jid]; } catch (_) { jids = [jid]; }
+    if (!jids.includes(jid)) jids.unshift(jid);
+    const past = [].concat(...jids.map((j) => d.store.getBookingsByJid(j) || []));
+    const usedCortesia = typeof d.store.hasUsedCortesia === 'function' ? jids.some((j) => d.store.hasUsedCortesia(j)) : past.some((b) => b.is_cortesia);
     const s = userSession.briAgent || {};
     const nombre = (credit && credit.nombre) || s.nombre || (userSession.pilc && userSession.pilc.name) || (past[0] && past[0].name) || '';
     let tipo = credit ? 'clienta' : (usedCortesia ? 'cortesia_tomada' : 'nueva');
@@ -181,7 +192,7 @@ async function profileOf(d, jid, userSession) {
         try { known = await d.knownContact(jid); } catch (_) { known = false; }
         if (known) tipo = 'conocida';
     }
-    return { tipo, nombre: String(nombre || '').trim(), credit, proximas: upcomingBookings(d, jid) };
+    return { tipo, nombre: String(nombre || '').trim(), credit, proximas: upcomingBookings(d, jids) };
 }
 
 function describeProfile(p) {
@@ -189,7 +200,9 @@ function describeProfile(p) {
     if (p.tipo === 'clienta') {
         const c = p.credit;
         lines.push(`TIPO: clienta con paquete${p.nombre ? ` (${p.nombre})` : ''}.`);
-        if (c && c.allotment) lines.push(`PAQUETE DEL MES: ${c.allotment} clases; tomadas o agendadas este mes: ${c.usedThisMonth}; le quedan ${c.remaining}.`);
+        if (c && c.allotment) lines.push(c.paquete
+            ? `PAQUETE: ${c.allotment} clases; tomadas o agendadas: ${c.usedThisMonth}; le quedan ${c.remaining}.`
+            : `PAQUETE DEL MES: ${c.allotment} clases; tomadas o agendadas este mes: ${c.usedThisMonth}; le quedan ${c.remaining}.`);
     } else if (p.tipo === 'conocida') {
         lines.push(`TIPO: persona que YA CONOCE a Bri (tiene chats anteriores con ella)${p.nombre ? ` (${p.nombre})` : ''}, pero no está en la lista de clientas del bot. NO es nueva: NUNCA le ofrezcas clase de cortesía ni le preguntes si quiere conocernos. Si quiere agendar, mover o preguntar por sus clases o pagos: accion "pasar_al_dueno" con motivo "agenda", con una frase cálida tipo "Le paso tu mensaje a Bri y ella te confirma 🙏".`);
     } else if (p.tipo === 'nueva') {
@@ -219,6 +232,7 @@ function buildPrompt(card) {
         '3. Cupos: SOLO los de la lista CUPOS LIBRES. Si piden un día u hora que no está, dilo con cariño y ofrece los más cercanos de la lista.',
         '4. AGENDAR: cuando la persona elige día y hora de la lista (o acepta uno que tú ofreciste), accion "agendar" con cita.fecha (YYYY-MM-DD) y cita.hora (HH:MM). Si es persona nueva y no sabes su nombre, pídelo antes; cuando lo diga, pon "nombre".',
         '5. REAGENDAR o CANCELAR: usa el id de SUS PRÓXIMAS CLASES en "reserva_id" (si tiene una sola, usa esa). Para reagendar incluye también la cita nueva.',
+        '5b. Antes de responder sobre un día u hora, mira SUS PRÓXIMAS CLASES: si la persona pregunta por una clase que YA tiene (p. ej. "¿a las 6 sigue en pie?", "¿hoy a las 6 está bien?", "¿sí quedé para mañana?"), NO es una clase nueva ni falta de cupo: accion "agendar" con esa MISMA fecha y hora y el sistema le confirma que su clase sigue en pie. Nunca le digas que no hay cupo para una clase que ya es suya (Andrea, 18 dic 2026).',
         '6. "¿Qué clases tengo?" o "¿cuántas me quedan?": accion "ver_clases".',
         '7. Pagos: puedes dar los datos de pago de la ficha. Tú nunca confirmas un pago; Bri lo revisa.',
         '7b. Si la hora que quiere está llena: primero ofrece los horarios con cupo más cercanos (también en la tarde). Si ninguno le sirve o quiere una clase solo para ella, cuéntale con delicadeza que existe el *entrenamiento completamente personalizado*, con un valor adicional que le da Bri. Si le interesa, accion "pasar_al_dueno" con motivo "venta".',
@@ -413,6 +427,28 @@ function dayKeyOf(iso) {
     return n.normalize('NFD').replace(/[̀-ͯ]/g, '');
 }
 
+/**
+ * ¿La cita que nombra ya es una de SUS clases? Misma fecha y misma hora; "a las 6" puede llegar como 06:00 o 18:00,
+ * así que si ese día tiene una sola clase y la hora coincide en el reloj de 12 horas, también es la suya.
+ */
+function ownClassFor(profile, cita) {
+    if (!cita || !cita.fecha || !cita.hora) return null;
+    const delDia = profile.proximas.filter((x) => x.fecha === cita.fecha);
+    const exacta = delDia.find((x) => x.start === cita.hora);
+    if (exacta) return exacta;
+    const h12 = (hhmm) => { const [h, m] = String(hhmm).split(':').map(Number); return `${h % 12}:${m || 0}`; };
+    const parecidas = delDia.filter((x) => h12(x.start) === h12(cita.hora));
+    return parecidas.length === 1 ? parecidas[0] : null;
+}
+
+/** La clase por la que pregunta ya es suya: se le confirma (con el enlace si ya casi empieza), sin pasar a Bri. */
+function ownClassText(T, b) {
+    const hoy = isoDate(T.d.now()) === b.fecha;
+    const cuando = hoy ? `de hoy a las *${timeLabel(b.start)}*` : `del *${b.etiqueta}*`;
+    const pronto = T.d.isWithinCutoff(b.when) ? ' El enlace de la clase te llega unos minutos antes 😉' : ' Te espero 💪';
+    return `¡Sí! Tu clase ${cuando} sigue en pie ✅${pronto}`;
+}
+
 /** Agenda de verdad. Devuelve el texto para la persona (o null si ya se manejó, p. ej. pasó a Bri). */
 async function toolAgendar(T, v) {
     const { d, jid, profile, av, state } = T;
@@ -420,6 +456,15 @@ async function toolAgendar(T, v) {
     if (!nombre) {
         state.pending = v.cita;
         return '¡Con gusto te aparto el cupo! 🙌 ¿Me regalas tu *nombre* para dejarlo a tu nombre?';
+    }
+    // 18 dic 2026 (Andrea: "¿a las 6 sigue estando bien?" y el bot le dijo que no había cupo, aunque esa clase ya era
+    // suya): lo primero es mirar SUS clases. Su propio cupo no sale en CUPOS LIBRES (ya está ocupado por ella, o falta
+    // menos de 2 h), así que revisar la disponibilidad antes la hacía rechazar su propia clase.
+    const suya = ownClassFor(profile, v.cita);
+    if (suya) return ownClassText(T, suya);
+    if (profile.proximas.some((x) => x.fecha === v.cita.fecha)) {
+        const misma = profile.proximas.find((x) => x.fecha === v.cita.fecha);
+        return `Ya tienes clase el *${dateLabel(v.cita.fecha)}* a las *${timeLabel(misma.start)}* 😊 ¿Quieres moverla a otra hora o agendar otro día?`;
     }
     const found = findSlot(av, v.cita);
     if (!found && profile.tipo === 'clienta') {
@@ -435,9 +480,6 @@ async function toolAgendar(T, v) {
         const exclusivo = enHorario ? `\nY si prefieres una clase solo para ti a esa hora, existe el *entrenamiento completamente personalizado* 💛 ¿Quieres que Bri te cuente cómo funciona?` : '';
         return `A esa hora ya no tengo cupo 😔${sug ? ` Estos son los más cercanos:\n${sug}\n¿Cuál te sirve?` : ''}${exclusivo || (sug ? '' : ' Déjame revisarlo con Bri.')}`;
     }
-    if (profile.proximas.some((x) => x.fecha === v.cita.fecha)) {
-        return `Ya tienes clase el *${dateLabel(v.cita.fecha)}* 😊 ¿Quieres moverla a otra hora o agendar otro día?`;
-    }
     if (profile.tipo === 'conocida') {
         await pasarABri(T, `Ya te conoce (tiene chats contigo) pero no está en la lista del bot. Pide clase el ${dateLabel(v.cita.fecha)} a las ${timeLabel(v.cita.hora)}.`, null,
             `¡Listo! Le paso a *Bri* que quieres clase el *${dateLabel(v.cita.fecha)}* a las *${timeLabel(v.cita.hora)}* y ella te confirma 🙏`);
@@ -449,8 +491,9 @@ async function toolAgendar(T, v) {
         return null;
     }
     if (profile.tipo === 'clienta' && profile.credit && profile.credit.allotment && profile.credit.remaining <= 0) {
-        await pasarABri(T, `Ya usó sus ${profile.credit.allotment} clases del mes y quiere una más (${dateLabel(v.cita.fecha)} ${timeLabel(v.cita.hora)}).`, null,
-            `Ya tomaste tus *${profile.credit.allotment} clases* de este mes, ¡qué constancia! 🙌 Le paso a *Bri* tu solicitud para esa clase extra y ella te confirma.`);
+        const de = profile.credit.paquete ? 'de tu paquete' : 'de este mes';
+        await pasarABri(T, `Ya usó sus ${profile.credit.allotment} clases ${profile.credit.paquete ? 'del paquete' : 'del mes'} y quiere una más (${dateLabel(v.cita.fecha)} ${timeLabel(v.cita.hora)}).`, null,
+            `Ya tomaste tus *${profile.credit.allotment} clases* ${de}, ¡qué constancia! 🙌 Le paso a *Bri* tu solicitud para esa clase extra y ella te confirma.`);
         return null;
     }
     const cortesia = profile.tipo === 'nueva';
@@ -521,6 +564,8 @@ async function toolCancelar(T, v) {
 async function toolReagendar(T, v) {
     const { d, profile } = T;
     if (!profile.proximas.length) return toolAgendar(T, v);
+    const yaEs = v.cita && ownClassFor(profile, v.cita);
+    if (yaEs) return ownClassText(T, yaEs);
     const b = pickBooking(profile, v.reservaId);
     if (!b) return `¿Cuál clase quieres mover?\n${profile.proximas.map((x) => `• *${x.etiqueta}*`).join('\n')}`;
     if (!v.cita) return `¿Para qué día y hora la movemos? Estos son los cupos:\n${slotsSuggestion(T.av) || '(déjame revisar con Bri)'}`;

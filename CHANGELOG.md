@@ -5,6 +5,14 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ## [Sin publicar]
 
+### Corregido
+
+- **Bri: el bot le negaba a una clienta su propia clase** (Andrea, 18 dic 2026). A las 5:47 p. m. preguntó "¿a las 6
+  sigue estando bien?" y el bot dijo "no tenemos disponibilidad en ese horario" y la pasó a Bri, aunque esa clase ya
+  era suya (un minuto después le llegó el recordatorio). Ahora el agente mira primero las clases de la clienta: si
+  pregunta por una que ya tiene, le confirma que sigue en pie; busca sus clases con su código interno (@lid) y con su
+  número; y a quien tiene paquete le habla de "paquete", no de "mes". Prueba: `test_bri_clase_ya_agendada.js`.
+
 ### Agregado
 
 - **Chats de WhatsApp → Lion Platform**: app de PM2 `agentvents-importar-chats` (cada 15 min, sin reinicio
