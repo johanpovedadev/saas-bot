@@ -145,6 +145,7 @@ function creditsForRow(row, jid) {
     return {
         nombre: row.nombre,
         telefono: row.telefono,
+        paquete: !!row.paqueteDesde,
         allotment,
         usedThisMonth,
         remaining: Math.max(0, allotment - usedThisMonth)
@@ -167,6 +168,19 @@ async function getClientCredit(jid) {
     const row = rows.find(r => rowJid(r) === jid || (r.telefono && phoneToJid(r.telefono) === jid));
     if (!row) return null;
     return creditsForRow(row, jid);
+}
+
+/**
+ * Todos los jid con los que escribe o reserva UNA clienta (18 dic 2026, Andrea): su código interno (@lid) y su número
+ * (@c.us). Las reservas pueden quedar con cualquiera de los dos (el bot, el script de clases fijas o Bri), así que para
+ * saber qué clases tiene se miran todos. Si no está en el roster, solo el jid con el que escribió.
+ */
+async function clientJids(jid) {
+    if (!jid) return [];
+    const rows = await getRosterRows();
+    const row = rows.find(r => rowJid(r) === jid || (r.telefono && phoneToJid(r.telefono) === jid));
+    if (!row) return [jid];
+    return [...new Set([jid, rowJid(row), row.telefono ? phoneToJid(row.telefono) : ''].filter(Boolean))];
 }
 
 /**
@@ -202,6 +216,6 @@ function setLocalClientByJid(jid, nombre, telefono, clasesPorMes, yaTomadas) {
 }
 
 module.exports = {
-    isConfigured, getActiveRegulars, getCreditsSummary, getClientCredit,
+    isConfigured, getActiveRegulars, getCreditsSummary, getClientCredit, clientJids,
     setLocalClient, setLocalClientByJid, phoneToJid, rowJid
 };
