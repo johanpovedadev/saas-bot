@@ -5,7 +5,7 @@
 > `AGENTS.md`) es más estricta, gana la del proyecto. Si se contradicen, se le pregunta a Johan.
 >
 > Este archivo es **el mismo en todos los repos**. Se cambia en todos a la vez; la copia de referencia vive en
-> `saas-bot/REGLAS_ECOSISTEMA.md`. Última actualización: 22 oct 2026.
+> `saas-bot/REGLAS_ECOSISTEMA.md`. Última actualización: 20 dic 2026 (regla 21).
 
 ## 0. Quién hace qué (regla del 22 oct 2026)
 
@@ -63,6 +63,11 @@ Para que los repos sirvan de portafolio: commits `feat:`/`fix:`/`test:`/`docs:`,
    logs y el 17 oct tumbó a PM2 con todos los bots.
 8. **Todo servidor atiende `EADDRINUSE`:** mensaje claro y `process.exit(78)` (o su equivalente en el lenguaje del
    proyecto). Nunca un bucle de caídas.
+21. **Dónde corre cada cosa vive en un solo mapa: `saas-bot/docs/DONDE_CORRE_CADA_COSA.md`** (regla del 20 dic 2026).
+    Antes de decir dónde corre un servicio, o de dar pasos para actualizarlo ("en tu PC", "en Oracle"), se mira ese
+    mapa. Cada vez que algo se mueve, se prende o se apaga, el mapa se actualiza en el mismo PR. Lo que no se pudo
+    comprobar queda como "por confirmar", con cómo comprobarlo. Origen: el 20 dic 2026 se dijo que Jarvis corría en el
+    PC y Johan dijo que ya está en Oracle.
 
 ## 3. Multitenant y licencias
 

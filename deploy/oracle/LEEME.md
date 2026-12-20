@@ -1,5 +1,8 @@
 # Servidor de Oracle (gratis) para los bots
 
+> Qué corre hoy en Oracle, qué en el PC y qué en la nube: [`docs/DONDE_CORRE_CADA_COSA.md`](../../docs/DONDE_CORRE_CADA_COSA.md)
+> (regla 21 de `REGLAS_ECOSISTEMA.md`). La tabla "Qué se muda y qué no" de abajo es la mudanza de noviembre.
+
 **En fácil:** un computador en la nube, gratis y prendido siempre, donde viven los bots de
 WhatsApp, Leo y los informes de la mañana. Así el PC ya no tiene que quedar encendido.
 
