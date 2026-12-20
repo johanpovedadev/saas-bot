@@ -82,6 +82,9 @@ del panel; a Bri le contesta con lo que de verdad quedó guardado.
 | "Quítale a Andrea las clases de la semana que viene" | Cancela esas clases y libera los cupos. |
 | "De ahora en adelante las clases son de lunes a sábado en los mismos horarios" | Cambia días y horas del horario; las clientas ya pueden pedir esos días. |
 | "¿Cómo está el horario?" | Le muestra días y horas. |
+| "Apágalo media hora en el número de Andrea" | El bot deja de contestarle a esa persona por ese tiempo y luego vuelve solo. |
+| "En el número de Carlos apaga el bot indefinidamente" | Igual, hasta que Bri diga "préndelo". Si no es clienta, le pide el número. |
+| "Préndelo otra vez con Andrea" | El bot le vuelve a contestar. |
 | "ok", "gracias" | Nada (no gasta IA). |
 
 - **Quién es Bri:** los números de "negocio" de Lion Platform o, si no hay, `business_admin_jids` de
@@ -90,6 +93,9 @@ del panel; a Bri le contesta con lo que de verdad quedó guardado.
 - **Si hay duda**, le pregunta a Bri (dos clientas con el mismo nombre, falta la hora, más de dos meses de una vez,
   un horario que quedaría vacío). Su respuesta se junta con el pedido de antes.
 - **Lo que se quita del horario** no borra clases ya agendadas: se le avisa cuántas hay.
+- **Apagar el bot en un chat** usa el mismo registro de chats silenciados del panel y de Lion Platform
+  (`services/mutedStore.js`), ahora con vencimiento opcional. Apagado, el bot no contesta en ese chat; los
+  recordatorios de clase sí le siguen llegando.
 - Todo queda en el registro de auditoría (`owner_schedule_client`, `owner_cancel_client`, `owner_schedule_change`).
 - **Términos:** *intérprete* = la IA que convierte el texto en una orden; *esquema* = la forma fija de esa orden;
   *validación* = el programa la revisa antes de tocar la base. Para recordarlo: la IA traduce, el programa firma.

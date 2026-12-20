@@ -14,6 +14,9 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
   funciones del panel y del bot, y le confirma a Bri lo que de verdad quedó. Si hay duda (dos Andreas, sin hora), le
   pregunta a ella. Solo los números de "negocio" de Bri; las clientas no cambian. `handlers/flows/pilates.owner.agent.js`,
   prueba `test_bri_asistente_duena.js` (IA simulada). Se apaga con `PILATES_OWNER_AGENT=0`.
+- **Bri apaga o prende el bot en el chat de una persona** (Johan, 20 dic 2026): "apágalo media hora en el número de
+  Andrea", "en el número de Carlos apágalo indefinidamente", "préndelo otra vez". Por tiempo vuelve a contestar solo.
+  `mutedStore` acepta ahora un vencimiento opcional (los silencios de siempre siguen igual).
 
 ### Corregido
 

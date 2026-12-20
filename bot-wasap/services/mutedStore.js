@@ -35,15 +35,26 @@ function writeAll(data) {
 
 /**
  * Silencia un chat para un negocio. Idempotente (repetir no hace nada raro).
+ * untilMs (opcional, 20 dic 2026, asistente de Bri): hasta cuándo (epoch ms). Sin él, silenciado hasta que se
+ * desilencie, como siempre. Los vencimientos van aparte (all._hasta[negocio][jid]) para que la lista de cada negocio
+ * siga siendo un arreglo de jids, como la leen el panel y Lion Platform.
  */
-function muteChat(businessKey, jid) {
+function muteChat(businessKey, jid, untilMs) {
     if (!businessKey || !jid) return;
     const all = readAll();
     if (!Array.isArray(all[businessKey])) all[businessKey] = [];
-    if (!all[businessKey].includes(jid)) {
-        all[businessKey].push(jid);
-        writeAll(all);
+    let changed = false;
+    if (!all[businessKey].includes(jid)) { all[businessKey].push(jid); changed = true; }
+    const hasta = (all._hasta && typeof all._hasta === 'object') ? all._hasta : {};
+    const biz = hasta[businessKey] || {};
+    if (Number.isFinite(untilMs) && untilMs > 0) {
+        if (biz[jid] !== untilMs) { biz[jid] = untilMs; changed = true; }
+    } else if (biz[jid] !== undefined) {
+        delete biz[jid]; changed = true; // silenciar sin tiempo quita un vencimiento anterior
     }
+    hasta[businessKey] = biz;
+    all._hasta = hasta;
+    if (changed) writeAll(all);
 }
 
 /**
@@ -54,21 +65,31 @@ function unmuteChat(businessKey, jid) {
     if (!businessKey || !jid) return false;
     const all = readAll();
     const list = all[businessKey];
+    if (all._hasta && all._hasta[businessKey]) delete all._hasta[businessKey][jid];
     if (!Array.isArray(list) || !list.includes(jid)) return false;
     all[businessKey] = list.filter(x => x !== jid);
     writeAll(all);
     return true;
 }
 
-function isMuted(businessKey, jid) {
-    if (!businessKey || !jid) return false;
-    const all = readAll();
-    return Array.isArray(all[businessKey]) && all[businessKey].includes(jid);
+/** Vencimiento (epoch ms) de un silencio con tiempo, o null si no tiene. */
+function mutedUntil(businessKey, jid, all = readAll()) {
+    const v = all._hasta && all._hasta[businessKey] && all._hasta[businessKey][jid];
+    return Number.isFinite(v) ? v : null;
 }
 
-function listMuted(businessKey) {
+function isMuted(businessKey, jid, now = Date.now()) {
+    if (!businessKey || !jid) return false;
     const all = readAll();
-    return Array.isArray(all[businessKey]) ? all[businessKey] : [];
+    if (!(Array.isArray(all[businessKey]) && all[businessKey].includes(jid))) return false;
+    const until = mutedUntil(businessKey, jid, all);
+    return until === null || until > now; // vencido = el bot vuelve a atender solo
+}
+
+function listMuted(businessKey, now = Date.now()) {
+    const all = readAll();
+    if (!Array.isArray(all[businessKey])) return [];
+    return all[businessKey].filter((jid) => { const u = mutedUntil(businessKey, jid, all); return u === null || u > now; });
 }
 
 // Las operaciones que leen-modifican-escriben van con candado entre procesos
@@ -77,5 +98,6 @@ module.exports = sharedJsonFile.lockedExports(STORE_PATH, {
     muteChat,
     unmuteChat,
     isMuted,
-    listMuted
+    listMuted,
+    mutedUntil
 }, ['muteChat', 'unmuteChat']);
