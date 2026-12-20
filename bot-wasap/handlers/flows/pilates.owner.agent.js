@@ -9,6 +9,8 @@
  *   - "Quítale a Andrea las clases de la semana que viene"
  *   - "De ahora en adelante las clases van a ser de lunes a sábado en los mismos horarios"
  *   - "¿Cómo está el horario?"
+ *   - "Apágalo media hora en el número de Andrea" / "En el número de Carlos apaga el bot indefinidamente" / "Préndelo
+ *     otra vez con Andrea" (el bot deja de contestarle a esa persona; Bri le escribe a mano)
  * La IA entiende el pedido y lo devuelve como una orden ordenada (JSON). El programa revisa esa orden contra la agenda
  * real y la aplica con las MISMAS funciones del panel y del bot (cupos, Google Calendar, lista de quién viene). A Bri
  * le contesta con lo que de verdad quedó guardado. Si algo no está claro (dos Andreas, una hora rara), le pregunta a
@@ -30,7 +32,8 @@
 
 const { logger } = require('../../utils/logger');
 
-const ACCIONES = new Set(['agendar_fijas', 'cancelar_clases', 'cambiar_horario', 'ver_horario', 'preguntar', 'no_es_un_cambio']);
+const ACCIONES = new Set(['agendar_fijas', 'cancelar_clases', 'cambiar_horario', 'ver_horario', 'apagar_bot_chat', 'prender_bot_chat', 'preguntar', 'no_es_un_cambio']);
+const MAX_MINUTOS_APAGADO = 30 * 24 * 60; // con tiempo, hasta 30 días; más que eso es "indefinidamente"
 const DOW = { domingo: 0, lunes: 1, martes: 2, miercoles: 3, jueves: 4, viernes: 5, sabado: 6 };
 const DAY_LABEL = { domingo: 'Domingo', lunes: 'Lunes', martes: 'Martes', miercoles: 'Miércoles', jueves: 'Jueves', viernes: 'Viernes', sabado: 'Sábado' };
 const DOW_SHORT = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
@@ -61,6 +64,7 @@ function realDeps() {
         },
         aiEnabled: () => require('../../services/settingsStore').aiEnabled(),
         audit: (entry) => require('../../services/auditLog').record(entry),
+        muted: require('../../services/mutedStore'),
         history: (jid) => require('../../lion-chat-readonly').getRecentMessages(jid),
         now: () => new Date()
     };
@@ -180,7 +184,7 @@ function buildPrompt() {
         ' "clienta": "nombre como lo dijo Bri", "dias": ["lunes", ...], "hora": "HH:MM (24 h)",',
         ' "desde": "YYYY-MM-DD", "hasta": "YYYY-MM-DD",',
         ' "horario": {"dias": [...], "horas": [{"inicio": "HH:MM", "fin": "HH:MM", "cupo": 6, "dias": [...]}]},',
-        ' "pregunta": "pregunta corta para Bri"}',
+        ' "numero": "teléfono si Bri lo da", "minutos": 30, "pregunta": "pregunta corta para Bri"}',
         '',
         'Acciones:',
         '- agendar_fijas: agendarle a UNA clienta la misma clase cada semana (días + hora) entre dos fechas. "Todo este',
@@ -191,6 +195,10 @@ function buildPrompt() {
         '  quedar: copia lo que no cambia del horario actual y aplica solo lo que Bri pidió. "En los mismos horarios" =',
         '  las mismas horas de hoy, también en los días nuevos. "dias" de una hora = en qué días vale esa hora.',
         '- ver_horario: Bri pregunta cómo está el horario.',
+        '- apagar_bot_chat: que el bot deje de contestarle a UNA persona (clienta o no). Usa "clienta" con el nombre o',
+        '  "numero" con el teléfono si Bri lo da, y "minutos" si dice por cuánto (media hora = 30, dos horas = 120,',
+        '  hasta mañana = minutos hasta las 6 a. m.). Si dice "indefinidamente" o no dice tiempo, omite "minutos".',
+        '- prender_bot_chat: que el bot vuelva a contestarle a esa persona (clienta o numero).',
         '- preguntar: falta algo que solo Bri sabe (qué clienta, qué hora, qué días). Pregunta UNA cosa, corta.',
         '- no_es_un_cambio: saludos, agradecimientos o charla que no pide ningún cambio.',
         'Días siempre en minúscula y sin tilde: lunes, martes, miercoles, jueves, viernes, sabado, domingo.',
@@ -424,6 +432,72 @@ async function accionCambiarHorario(T, v) {
     return true;
 }
 
+/** Todos los jid con los que escribe una persona: su número y, si es clienta, su código interno (@lid). */
+async function jidsDe(d, row) {
+    const main = jidOf(d, row);
+    let jids = [main, row.jid].filter(Boolean);
+    try { jids = jids.concat((await d.roster.clientJids(main)) || []); } catch (_) { /* con los que hay */ }
+    return [...new Set(jids.filter((j) => /@(c\.us|lid|s\.whatsapp\.net)$/.test(String(j))))];
+}
+
+/** La persona por número (si Bri lo dio) o por nombre. Devuelve { row } o null si ya se le preguntó/contestó a Bri. */
+async function personaDe(T, v) {
+    const num = digits(v.numero);
+    if (num.length >= 10) {
+        const tel = num.length === 10 ? `57${num}` : num; // número colombiano sin el 57
+        return { row: { nombre: `el número ${tel.slice(-10)}`, telefono: tel, jid: `${tel}@c.us` }, porNumero: true };
+    }
+    if (!v.clienta) { await preguntar(T, '¿A qué persona? Dime su nombre o su número.'); return null; }
+    const r = await resolveClienta(T.d, v.clienta);
+    if (r.varias) { await preguntar(T, `Tengo ${r.varias.length} con ese nombre: ${r.varias.slice(0, 5).join(', ')}. ¿A cuál?`); return null; }
+    if (r.ninguna) { await preguntar(T, `No tengo a "${v.clienta}" entre tus clientas. ¿Me pasas su número?`); return null; }
+    return { row: r.row };
+}
+
+function horaCorta(ms) {
+    const d = new Date(ms);
+    const hh = d.getHours();
+    return `${(hh % 12) || 12}:${String(d.getMinutes()).padStart(2, '0')} ${hh < 12 ? 'a. m.' : 'p. m.'}`;
+}
+function duracionTexto(min) {
+    if (min % 1440 === 0) return `${min / 1440} ${min === 1440 ? 'día' : 'días'}`;
+    if (min % 60 === 0) return `${min / 60} ${min === 60 ? 'hora' : 'horas'}`;
+    if (min === 30) return 'media hora';
+    return `${min} minutos`;
+}
+
+async function accionApagarBotChat(T, v) {
+    const p = await personaDe(T, v);
+    if (!p) return true;
+    const quien = p.porNumero ? p.row.nombre : String(p.row.nombre).trim();
+    const min = Number(v.minutos);
+    const conTiempo = Number.isFinite(min) && min > 0;
+    if (conTiempo && min > MAX_MINUTOS_APAGADO) return preguntar(T, `¿Lo apago indefinidamente con ${quien}? Con tiempo puedo hasta 30 días.`);
+    const until = conTiempo ? T.d.now().getTime() + Math.round(min) * 60000 : undefined;
+    const jids = await jidsDe(T.d, p.row);
+    for (const j of jids) T.d.muted.muteChat(process.env.BUSINESS_KEY, j, until);
+    const cuando = conTiempo ? `por ${duracionTexto(Math.round(min))} (hasta las ${horaCorta(until)}); después vuelve a contestarle solo` : 'hasta que me digas que lo prenda';
+    await T.d.say(T.sock, T.jid, `Listo ✅ Apagué el bot en el chat de ${quien} ${cuando}. Mientras tanto le respondes tú. Los recordatorios de clase le siguen llegando.`, T.ctx);
+    T.d.audit({ action: 'owner_mute_chat', actor: T.jid, role: 'owner', text: T.pedido, details: { persona: quien, jids, minutos: conTiempo ? Math.round(min) : null } });
+    return true;
+}
+
+async function accionPrenderBotChat(T, v) {
+    const p = await personaDe(T, v);
+    if (!p) return true;
+    const quien = p.porNumero ? p.row.nombre : String(p.row.nombre).trim();
+    const jids = await jidsDe(T.d, p.row);
+    let estaba = false;
+    for (const j of jids) {
+        if (T.d.muted.isMuted(process.env.BUSINESS_KEY, j)) estaba = true;
+        T.d.muted.unmuteChat(process.env.BUSINESS_KEY, j);
+        if (T.ctx && T.ctx.mutedChats) T.ctx.mutedChats.delete(j); // silencios viejos del comando "silenciar"
+    }
+    await T.d.say(T.sock, T.jid, estaba ? `Listo ✅ El bot ya le vuelve a contestar a ${quien}.` : `El bot no estaba apagado con ${quien}; ya le contesta.`, T.ctx);
+    T.d.audit({ action: 'owner_unmute_chat', actor: T.jid, role: 'owner', text: T.pedido, details: { persona: quien, jids } });
+    return true;
+}
+
 // --- Entrada ------------------------------------------------------------------------------------------------------------
 
 /**
@@ -468,6 +542,8 @@ async function processMessage(sock, jid, text, userSession, ctx) {
         case 'agendar_fijas': return accionAgendarFijas(T, v);
         case 'cancelar_clases': return accionCancelarClases(T, v);
         case 'cambiar_horario': return accionCambiarHorario(T, v);
+        case 'apagar_bot_chat': return accionApagarBotChat(T, v);
+        case 'prender_bot_chat': return accionPrenderBotChat(T, v);
         case 'ver_horario':
             await d.say(sock, jid, describeSchedule(sch), ctx);
             return true;

@@ -15,6 +15,7 @@
  *  - Un horario que quedaría vacío no se aplica: le pregunta a Bri.
  *  - Quitarle clases a una clienta libera los cupos.
  *  - IA caída: Bri recibe respuesta y nada cambia.
+ *  - Apagar el bot en el chat de una persona por un rato (vuelve solo) o indefinidamente, y prenderlo otra vez.
  *  - El handler llama a la asistente solo para pilates_clientas y antes de ignorar al admin.
  */
 
@@ -24,6 +25,7 @@ const path = require('path');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bri-asistente-'));
 process.env.PILATES_DB_PATH = path.join(tmp, 'pilates.db');
+process.env.MUTED_STORE_PATH = path.join(tmp, 'muted_chats.json');
 process.env.BUSINESS_KEY = 'pilates_clientas';
 process.env.NODE_ENV = 'test';
 process.env.LION_TEST = '1';
@@ -192,11 +194,38 @@ const activeFor = (jid) => store.getBookingsForJidBetween(jid, TODAY, plus(60));
     r = await bri('qué día tan bonito', {});
     check(r.handled === false && !r.reply, 'charla sin pedido: como antes, no contesta');
 
-    console.log('\n11) Normalización');
+    console.log('\n11) Apagar y prender el bot en el chat de una persona');
+    const muted = require('./services/mutedStore');
+    const admin = require('./handlers/modules/admin.handler');
+    script = [{ accion: 'apagar_bot_chat', clienta: 'Andrea Gómez', minutos: 30 }];
+    r = await bri('En el número de Andrea Gómez apágalo media hora mientras hacemos unos cambios', {});
+    check(muted.isMuted('pilates_clientas', ANDREA, NOW.getTime() + 60000) && admin.isChatMuted(ANDREA, {}), 'el bot deja de contestarle a Andrea');
+    check(!muted.isMuted('pilates_clientas', ANDREA, NOW.getTime() + 31 * 60000), 'a la media hora vuelve a contestarle solo');
+    check(/Apagué el bot en el chat de Andrea Gómez por media hora \(hasta las 10:30 a\. m\.\)/.test(r.reply), `le confirma a Bri: "${r.reply}"`);
+    check(!muted.isMuted('pilates_clientas', '573101000002@c.us', NOW.getTime()), 'a otra clienta el bot le sigue contestando');
+    script = [{ accion: 'apagar_bot_chat', clienta: 'Carlos' }];
+    const ses2 = {};
+    r = await bri('en el número de Carlos apaga el bot indefinidamente', ses2);
+    check(/¿Me pasas su número\?/.test(r.reply) && ses2.duenaPendiente, 'Carlos no es clienta: le pide el número');
+    script = [{ accion: 'apagar_bot_chat', clienta: 'Carlos', numero: '320 999 8877' }];
+    r = await bri('320 999 8877', ses2);
+    const CARLOS = '573209998877@c.us';
+    check(muted.isMuted('pilates_clientas', CARLOS, NOW.getTime() + 400 * 86400000) && muted.mutedUntil('pilates_clientas', CARLOS) === null, 'con el número, lo apaga indefinidamente');
+    check(/hasta que me digas que lo prenda/.test(r.reply), 'le dice que queda apagado hasta que ella diga');
+    script = [{ accion: 'prender_bot_chat', clienta: 'Andrea Gómez' }];
+    r = await bri('préndelo otra vez con Andrea', {});
+    check(!muted.isMuted('pilates_clientas', ANDREA, NOW.getTime()) && /ya le vuelve a contestar a Andrea Gómez/.test(r.reply), 'se prende otra vez');
+    muted.muteChat('pilates_clientas', ANDREA, NOW.getTime() + 60000);
+    muted.muteChat('pilates_clientas', ANDREA);
+    check(muted.mutedUntil('pilates_clientas', ANDREA) === null && Array.isArray(JSON.parse(fs.readFileSync(process.env.MUTED_STORE_PATH, 'utf8')).pilates_clientas)
+        && Object.keys(JSON.parse(fs.readFileSync(process.env.MUTED_STORE_PATH, 'utf8'))).join() === 'pilates_clientas', 'silenciar sin tiempo quita el vencimiento; el archivo de silenciados sigue con solo llaves de negocio (panel y aislamiento)');
+    muted.unmuteChat('pilates_clientas', ANDREA);
+
+    console.log('\n12) Normalización');
     check(owner.normHour('6 pm') === '18:00' && owner.normHour('06:00') === '06:00' && owner.normHour('25:00') === null, 'horas a 24 h');
     check(owner.daysText(['lunes', 'miercoles', 'viernes']) === 'lunes, miércoles y viernes', 'días salteados');
 
-    console.log('\n12) El handler la llama solo en pilates_clientas, antes de ignorar al admin');
+    console.log('\n13) El handler la llama solo en pilates_clientas, antes de ignorar al admin');
     const src = fs.readFileSync(path.join(__dirname, 'handlers', 'handler.js'), 'utf8');
     const iHook = src.indexOf("require('./flows/pilates.owner.agent').processMessage");
     const iIgnore = src.indexOf('Admin detectado — mensaje NO procesado como cliente');
