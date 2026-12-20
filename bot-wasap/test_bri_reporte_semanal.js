@@ -61,19 +61,24 @@ const inWeek = (h) => start + h * 3600e3;
     store.recordEvent('reprogramo', { jid: '571@c.us', name: 'X', detail: '(viaje) → mié' }, inWeek(30));
     store.recordEvent('reprogramo', { jid: '572@c.us', name: 'X', detail: '(trabajo) → vie' }, inWeek(31));
     for (let i = 0; i < 30; i++) store.recordEvent('chat', { jid: `58${i}@c.us`, detail: i < 9 ? 'noche' : 'dia' }, inWeek(40 + i));
+    // Sábado de día (fin de semana): cuenta aparte de las de noche.
+    for (let i = 0; i < 4; i++) store.recordEvent('chat', { jid: `59${i}@c.us`, detail: 'dia' }, start + 6 * 86400e3 + (11 + i) * 3600e3);
     // De otra semana: no cuenta.
     store.recordEvent('confirmo', { jid: '599@c.us', name: 'X' }, start - 3600e3);
     store.recordEvent('chat', { jid: '598@c.us', detail: 'noche' }, end + 3600e3);
     const s = W.weekStats(sunday);
     check(s.agendadas === 12 && s.cortesias === 3, `12 clases agendadas, 3 de cortesía (${s.agendadas}, ${s.cortesias})`);
     check(s.confirmaron === 18 && s.movidas === 2, `18 confirmaron y 2 se movieron (${s.confirmaron}, ${s.movidas})`);
-    check(s.conversaciones === 30 && s.noche === 9, `30 conversaciones, 9 de noche (${s.conversaciones}, ${s.noche})`);
+    check(s.conversaciones === 34 && s.noche === 9 && s.finde === 4, `34 conversaciones, 9 de noche y 4 el fin de semana (${s.conversaciones}, ${s.noche}, ${s.finde})`);
     check(s.minutos === 12 * 5 + 2 * 5 + 18, `tiempo ahorrado estimado: ${s.minutos} min`);
     const txt = W.buildWeeklyReport(sunday);
     console.log(txt.split('\n').map((l) => `      ${l}`).join('\n'));
     check(/^🌟 \*Tu semana con tu asistente\*/.test(txt), 'empieza en positivo');
-    check(/📅 Agendé 12 clases por ti, 3 de cortesía\./.test(txt) && /✅ 18 clientas confirmaron/.test(txt) && /🔁 2 clases se movieron de día en vez de perderse\./.test(txt) && /💬 Atendí 30 conversaciones, 9 de noche mientras descansabas\./.test(txt), 'cada cifra en su línea');
-    check(/⏱️ Te ahorré cerca de 1 h 28 min esta semana\./.test(txt), 'tiempo ahorrado en horas y minutos');
+    check(/📅 Agendé 12 clases por ti, 3 de cortesía\./.test(txt) && /✅ 18 clientas confirmaron/.test(txt) && /🔁 2 clases se movieron de día en vez de perderse\./.test(txt) && /💬 Atendí 34 conversaciones\./.test(txt), 'cada cifra en su línea');
+    check(/🌙 De esas, 9 fueron de noche y 4 en el fin de semana: mientras tú descansabas o estabas con tu familia, yo contesté por ti\./.test(txt), 'lo de noche y fin de semana, como tiempo con su familia');
+    check(/⏱️ Te ahorré cerca de 1 h 28 min esta semana: es como una comida en familia sin estar pendiente del celular\./.test(txt), 'tiempo ahorrado en horas y minutos, dicho como algo que se vive');
+    check(/disfrutes a los tuyos 💛/.test(txt), 'cierra con paz y familia');
+    check(W.comoSeVive(30) === 'un café tranquilo para ti' && W.comoSeVive(150) === 'una tarde completa con tu familia' && W.comoSeVive(300) === 'más de medio día para ti y los tuyos', 'la equivalencia crece con el tiempo real, sin exagerar');
     check(!/\bno\b|nadie|perdi|cancel|falt|sin respuesta/i.test(txt.replace('en vez de perderse', '')), 'sin palabras negativas');
     process.env.PILATES_MIN_POR_CLASE = '10';
     check(W.weekStats(sunday).minutos === 14 * 10 + 18, 'los minutos por clase se pueden ajustar');

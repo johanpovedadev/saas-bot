@@ -7,6 +7,10 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ### Agregado
 
+- **El reporte semanal de Bri habla de paz y tiempo con su familia** (Johan, 20 dic 2026: "que ella vea todo lo que se
+  está ahorrando como paz y tiempo con su familia"). Cuenta las conversaciones de noche y de fin de semana ("mientras tú
+  descansabas o estabas con tu familia, yo contesté por ti") y dice el tiempo ahorrado como algo que se vive ("es como
+  una tarde completa con tu familia"), sin cambiar la cifra. Prueba: `test_bri_reporte_semanal.js`.
 - **Reporte semanal de valor para Bri** (Johan, 20 dic 2026): cada domingo entre 10:00 y 10:30 a. m., en positivo, lo
   que su asistente hizo en la semana: clases agendadas (y de cortesía), confirmaciones de la noche anterior, clases
   movidas en vez de perdidas, conversaciones atendidas (y cuántas de noche) y el tiempo ahorrado **estimado** (5 min por

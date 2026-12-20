@@ -20,7 +20,7 @@ el Calendar); *grounding* = la IA solo dice datos que existen. Para recordarlo: 
 | Semana del sábado | `services/pilatesCampaign.js` (8 a 10 a. m., hora al azar) |
 | Hora al azar de todo lo programado | `services/randomDailyTime.js` |
 | Informe de la noche para Bri | `services/pilatesNightlyReport.js` (8:00 a 8:30 p. m., hora al azar cada día; `PILATES_REPORT_FROM/_TO`) |
-| Reporte semanal de valor para Bri | `services/pilatesWeeklyValue.js` (domingos 10:00 a 10:30 a. m.; tiempo ahorrado estimado: 5 min por clase, 1 por confirmación) |
+| Reporte semanal de valor para Bri | `services/pilatesWeeklyValue.js` (domingos 10:00 a 10:30 a. m.; tiempo ahorrado estimado: 5 min por clase, 1 por confirmación; noche y fin de semana como tiempo con su familia; el tiempo también dicho como algo que se vive: café, comida en familia, tarde, medio día) |
 | Encendido | `PILATES_AI_AGENT=1` con `BUSINESS_KEY=pilates_clientas`, o el interruptor de IA de Lion Platform |
 | Pruebas | `test_pilates_agente.js` (IA simulada, base temporal) |
 
