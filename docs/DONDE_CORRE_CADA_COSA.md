@@ -39,8 +39,8 @@ llave de Telegram de Jarvis. Por eso llegan "de Jarvis" aunque el PC esté apaga
 
 | Qué | Dónde | Estado |
 |---|---|---|
-| El Jarvis que te contesta (comandos y agente) | **por confirmar**. El código lo arranca con PM2 del PC (`hermes-telegram-bot/ecosystem.config.js`, entra a Oracle por SSH con la llave del PC). Johan dijo el 20 dic 2026 que ya corre en Oracle. | Prueba: con el PC apagado, mándale **/servidor**. Si contesta, está en Oracle: corrige esta fila. |
-| Cola de desarrollo (OpenCode programa y abre PR) | PC (usa los repos del PC) | por confirmar si sigue prendida (`HERMES_COLA`) |
+| El Jarvis que te contesta (comandos y agente) | **PC, listo para pasar a Oracle.** Instalador: doble clic en `LionTelegram\deploy\oracle\instalar_jarvis_oracle.bat` (hermes-telegram-bot, PR del 20 dic 2026). En Oracle corre con PM2 `hermes` en `~/hermes-telegram-bot` y llama a `lion-ctl.sh` sin SSH (`HERMES_ORACLE_LOCAL=1`). El instalador apaga el del PC: Telegram no deja dos con la misma llave. | Prueba: con el PC apagado, mándale «¿cómo está hoy Bri?». Si contesta con el reporte, está en Oracle: cambia esta fila a **Oracle**. Se actualiza volviendo a correr el mismo `.bat`. |
+| Cola de desarrollo (OpenCode programa y abre PR) | PC (usa los repos del PC) | por confirmar si sigue prendida (`HERMES_COLA`). En Oracle el instalador la deja apagada (`HERMES_COLA=0`). |
 
 ## 3. PC de Johan (DESKTOP-939J3ID)
 
@@ -55,7 +55,7 @@ Solo corre si el PC está prendido y con internet.
 | Tarea de Cowork "Reporte del blog" (jue 5:50) | Claude con el Chrome del PC | Search Console y AdSense con sesión |
 | Importador de chats de AGentVents (cada 15 min) | PM2 del PC | **por confirmar** si sigue prendido; la escucha del 313 en Oracle ya pasa los chats al CRM |
 | Túnel de Cloudflare | PC | Para entrar al PC desde afuera |
-| Instaladores (`mudar_agentvents_oracle.bat` y otros) | doble clic en el PC | Tienen las llaves (`.env`, `empanadas/.oracle/`) |
+| Instaladores (`mudar_agentvents_oracle.bat`, `instalar_jarvis_oracle.bat` y otros) | doble clic en el PC | Tienen las llaves (`.env`, `empanadas/.oracle/`) |
 
 Las tareas de Cowork gastan la cuota semanal de Claude: el 18 dic 2026 fallaron todas por el límite semanal, no por el PC.
 
