@@ -5,6 +5,15 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ## [Sin publicar]
 
+### Agregado
+
+- **Reporte semanal de valor para Bri** (Johan, 20 dic 2026): cada domingo entre 10:00 y 10:30 a. m., en positivo, lo
+  que su asistente hizo en la semana: clases agendadas (y de cortesía), confirmaciones de la noche anterior, clases
+  movidas en vez de perdidas, conversaciones atendidas (y cuántas de noche) y el tiempo ahorrado **estimado** (5 min por
+  clase agendada o movida y 1 por confirmación; `PILATES_MIN_POR_CLASE`, `PILATES_MIN_POR_CONFIRMACION`). Si la semana
+  no tuvo movimiento no se manda. El agente ahora cuenta cada conversación una vez al día (evento `chat`, sin texto).
+  `services/pilatesWeeklyValue.js`, prueba `test_bri_reporte_semanal.js`. Se apaga con `PILATES_WEEKLY_VALUE=0`.
+
 ### Corregido
 
 - **El informe de la noche de Bri llegó 4 veces el sábado 19 dic.** La marca de "ya salió hoy" vivía solo en memoria y
