@@ -172,6 +172,8 @@ function slotDateTime(dateISO, startTime) {
 }
 
 function getOfferedSlots(dateISO) {
+    // 20 dic 2026 (Johan): en festivo Bri normalmente no da clase; solo hay cupos si ella abre ese día.
+    if (require('../../services/pilatesFestivos').closedHoliday(dateISO)) return [];
     const availability = pilatesStore.getSessionAvailability(dateISO);
     // Un horario puede valer solo ciertos días (Bri: mañana L-M-V, tarde L-V).
     const dow = new Date(`${dateISO}T12:00:00`).getDay();
