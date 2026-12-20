@@ -74,6 +74,10 @@ Las tareas de Cowork gastan la cuota semanal de Claude: el 18 dic 2026 fallaron 
 
 ## 5. Apagado a propósito
 
+- Demo del agente de citas para consultorios odontológicos (`BUSINESS_KEY=demo-odontologia`, puerto 8105): **por
+  montar**. Está el código (PR del 20 dic 2026); falta el número de demos y el PR 290 (bots en Evolution). Pasos en
+  `bot-wasap/docs/DEMO_ODONTOLOGIA.md`, sección 6. Cuando se monte, pasa a la tabla de Oracle.
+
 - GitHub Actions `social-collect.yml` y `social-inbox.yml` de AGentVents (pasaron a Oracle el 20 nov 2026).
 - Tareas de Cowork "Chats de WhatsApp → Lion Platform" (desde el 7 dic 2026) y "Leo: compras del correo" (desde el 10 nov 2026).
 - Bots de mascotas (desde el 7 nov 2026) y pescadería.

@@ -1,0 +1,15 @@
+{
+  "_nota": "Demo del agente de citas para consultorios odontológicos (20 dic 2026). Ficha: config/fichas/demo-odontologia.json. .env.demo-odontologia: BUSINESS_KEY=demo-odontologia, CITAS_AI_AGENT=1 (y WA_TRANSPORT=evolution cuando el PR 290 esté en develop). Los avisos del 'consultorio' le llegan a Johan (es la demo: así se entera de quién la prueba) y también se le muestran al que prueba. Ver docs/DEMO_ODONTOLOGIA.md.",
+  "business_name": "Consultorio Odontológico Sonrisa (demo)",
+  "business_type": "CITAS",
+  "flow_module": "citas.flow.js",
+  "catalog_source": "web",
+  "business_admin_jids": ["573138777115@c.us"],
+  "system_admin_jids": ["573138777115@c.us"],
+  "orders_admin_jids": ["573138777115@c.us"],
+  "contact_phone": "+57 313 877 7115",
+  "contact_whatsapp": "+573138777115",
+  "city": "Bogota",
+  "timezone": "America/Bogota",
+  "currency": "COP"
+}

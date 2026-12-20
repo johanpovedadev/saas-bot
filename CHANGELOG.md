@@ -20,6 +20,15 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ### Agregado
 
+- **Demo del agente de citas para consultorios odontológicos** (20 dic 2026, pedido de Johan). Un agente de citas
+  1:1 genérico (`v2/citas.agent.js`) que agenda, mueve y cancela de verdad según la duración y el profesional de cada
+  servicio, sin cruzar citas. Trae lo aprendido con Bri (calendario, festivos, fechas pasadas, su propia cita, paso a
+  una persona) y lo propio de un consultorio: nada de medicamentos ni dosis (se descarta la respuesta), urgencias al
+  consultorio o a la línea 123, autorización de datos antes de la primera cita (Ley 1581), recordatorio del día antes
+  con sí/no y reporte diario al dueño. En modo demo se presenta, avisa a Johan quién la prueba, muestra cada aviso
+  como le llega al consultorio y *reporte* enseña el reporte del dueño. Negocio nuevo = ficha nueva
+  (`config/fichas/demo-odontologia.json`). Se enciende con `CITAS_AI_AGENT=1`. Puerto 8105. Investigación, riesgos,
+  requisitos y pasos del número de demos: `bot-wasap/docs/DEMO_ODONTOLOGIA.md`. Prueba: `test_citas_agente.js`.
 - **El bot de Bri conoce los festivos de Colombia** (20 dic 2026). Se calculan sin internet
   (`services/festivosColombia.js`: Ley Emiliani + Pascua, sirve para cualquier negocio). En Bri Pilates
   (`services/pilatesFestivos.js`): un festivo no ofrece cupos ni sale como día de cortesía; si alguien lo pide, la
