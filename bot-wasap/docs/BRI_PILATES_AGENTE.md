@@ -85,7 +85,8 @@ del panel; a Bri le contesta con lo que de verdad quedó guardado.
 | "ok", "gracias" | Nada (no gasta IA). |
 
 - **Quién es Bri:** los números de "negocio" de Lion Platform o, si no hay, `business_admin_jids` de
-  `config/businesses/pilates_clientas.json`. Cualquier otro número sigue como clienta.
+  `config/businesses/pilates_clientas.json`: hoy los que terminan en **5015** y **4344**, los dos de Bri (confirmado por
+  Johan el 20 dic 2026). Cualquier otro número sigue como clienta.
 - **Si hay duda**, le pregunta a Bri (dos clientas con el mismo nombre, falta la hora, más de dos meses de una vez,
   un horario que quedaría vacío). Su respuesta se junta con el pedido de antes.
 - **Lo que se quita del horario** no borra clases ya agendadas: se le avisa cuántas hay.
