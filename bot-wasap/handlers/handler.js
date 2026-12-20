@@ -633,6 +633,16 @@ async function processIncomingMessageCore(sock, messageData, ctx) {
             if (await adminHandler.handleAdminCommand(sock, jid, text, adminSession, ctx)) {
                 return;
             }
+            // 20 dic 2026 (Johan): Bri Pilates tiene su propia asistente. Lo que Bri le pide al bot desde su número
+            // (agendarle el mes a una clienta, abrir los sábados...) se entiende y se aplica de una vez, sin pasar por
+            // Johan. Solo en pilates_clientas y solo con los números de la dueña; ver handlers/flows/pilates.owner.agent.js.
+            if (process.env.BUSINESS_KEY === 'pilates_clientas') {
+                try {
+                    if (await require('./flows/pilates.owner.agent').processMessage(sock, jid, text, adminSession, ctx)) return;
+                } catch (ownerErr) {
+                    logger.error(`[${jid}] Asistente de la dueña: ${ownerErr.message}`);
+                }
+            }
             logger.info(`[${jid}] Admin detectado — mensaje NO procesado como cliente (regla: admins siempre aparte)`);
             return;
         } else {

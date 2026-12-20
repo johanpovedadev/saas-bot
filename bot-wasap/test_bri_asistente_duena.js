@@ -1,0 +1,208 @@
+'use strict';
+
+/**
+ * Pruebas de la ASISTENTE DE BRI (handlers/flows/pilates.owner.agent.js), 20 dic 2026 — IA SIMULADA, base temporal.
+ * Nunca gasta tokens ni toca data/pilates.db. Correr: node test_bri_asistente_duena.js
+ *
+ * Pedido de Johan: Bri le escribe al bot desde su número ("agéndale a Andrea todo el mes a las 6 p. m.", "de ahora en
+ * adelante las clases son de lunes a sábado en los mismos horarios") y el cambio se aplica de una vez, sin que él lo
+ * valide. Qué se prueba:
+ *  - Solo los números de Bri; cualquier otro sigue como clienta. Solo en pilates_clientas; PILATES_OWNER_AGENT=0 apaga.
+ *  - Un "ok"/"gracias" a un aviso no gasta IA ni recibe respuesta (como antes).
+ *  - Agendar a una clienta los mismos días y hora entre dos fechas: quedan en la base, no duplica, confirma lo guardado.
+ *  - Dos clientas con el mismo nombre: le pregunta a Bri cuál, y con su respuesta agenda la correcta.
+ *  - Lunes a sábado en los mismos horarios: el horario cambia en la base y una clienta ya ve cupos el sábado.
+ *  - Un horario que quedaría vacío no se aplica: le pregunta a Bri.
+ *  - Quitarle clases a una clienta libera los cupos.
+ *  - IA caída: Bri recibe respuesta y nada cambia.
+ *  - El handler llama a la asistente solo para pilates_clientas y antes de ignorar al admin.
+ */
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bri-asistente-'));
+process.env.PILATES_DB_PATH = path.join(tmp, 'pilates.db');
+process.env.BUSINESS_KEY = 'pilates_clientas';
+process.env.NODE_ENV = 'test';
+process.env.LION_TEST = '1';
+delete process.env.GOOGLE_CALENDAR_ID;
+delete process.env.PILATES_OWNER_AGENT;
+
+const store = require('./services/pilatesStore');
+const owner = require('./handlers/flows/pilates.owner.agent');
+const flow = require('./handlers/flows/pilates_clientas.flow')._internal;
+
+let passed = 0;
+let failed = 0;
+function check(cond, msg) {
+    if (cond) { passed++; console.log(`  ✅ ${msg}`); } else { failed++; console.log(`  ❌ ${msg}`); }
+}
+
+// --- Reloj fijo: un domingo a las 10 a. m., siempre en el futuro para que los cupos no dependan del día real --------
+function nextSunday(from) {
+    const d = new Date(from.getFullYear(), from.getMonth(), from.getDate() + 30, 10, 0, 0);
+    while (d.getDay() !== 0) d.setDate(d.getDate() + 1);
+    return d;
+}
+const NOW = nextSunday(new Date());
+const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const plus = (n) => { const d = new Date(NOW); d.setDate(d.getDate() + n); return iso(d); };
+const TODAY = iso(NOW);
+
+const BRI = '573125674344@c.us';
+const OTRA = '573001112233@c.us';
+const sent = [];        // { jid, text }
+let script = [];        // respuestas de la IA simulada, en orden
+const prompts = [];
+let aiCalls = 0;
+
+owner._setDeps({
+    say: async (sock, jid, text) => { sent.push({ jid, text }); },
+    model: async (system, content) => {
+        aiCalls++;
+        prompts.push(content);
+        const step = script.shift();
+        if (!step) throw new Error('la IA simulada no tenía respuesta preparada');
+        const out = typeof step === 'function' ? step(content) : step;
+        if (out === 'throw') throw new Error('503 IA caída (simulada)');
+        return JSON.stringify(out);
+    },
+    ownerJids: () => ['573028465015@c.us', BRI],
+    aiEnabled: () => null,
+    audit: () => {},
+    history: () => [],
+    now: () => new Date(NOW)
+});
+
+async function bri(text, session, jid = BRI) {
+    const before = sent.length;
+    const handled = await owner.processMessage(null, jid, text, session, {});
+    return { handled, reply: sent.slice(before).map((m) => m.text).join('\n') };
+}
+
+const activeFor = (jid) => store.getBookingsForJidBetween(jid, TODAY, plus(60));
+
+(async () => {
+    store.upsertLocalClient('573101000001@c.us', 'Andrea Gómez', '3101000001', 4);
+    store.upsertLocalClient('573101000002@c.us', 'Lijia Torres', '3101000002', 8);
+    const ANDREA = '573101000001@c.us';
+
+    console.log('\n1) Quién cuenta como Bri');
+    check(owner.isOwner(BRI) && owner.isOwner('573028465015@lid') === true, 'los números de Bri (por dígitos) cuentan como dueña');
+    check(!owner.isOwner(OTRA), 'otro número no es la dueña');
+    check(owner.isEnabled(), 'encendida en pilates_clientas');
+    process.env.PILATES_OWNER_AGENT = '0';
+    check(!owner.isEnabled(), 'PILATES_OWNER_AGENT=0 la apaga');
+    delete process.env.PILATES_OWNER_AGENT;
+    process.env.BUSINESS_KEY = 'heladeria';
+    check(!owner.isEnabled(), 'en otro negocio no existe');
+    process.env.BUSINESS_KEY = 'pilates_clientas';
+    let r = await bri('agéndale a Andrea el mes', {}, OTRA);
+    check(r.handled === false && aiCalls === 0, 'una clienta que escribe lo mismo no llega a la asistente');
+
+    console.log('\n2) "ok" a un aviso: sin IA y sin respuesta');
+    r = await bri('Ok gracias', {});
+    check(r.handled === false && aiCalls === 0 && !r.reply, 'no gasta IA ni contesta');
+
+    console.log('\n3) Agéndale a Andrea todas las clases del mes, lunes y miércoles a las 6 p. m.');
+    const hasta = plus(13); // dos semanas: lun/mié = 4 clases
+    script = [(content) => {
+        check(content.includes('Andrea Gómez') && content.includes('Días de clase:'), 'la IA ve las clientas y el horario real');
+        return { accion: 'agendar_fijas', clienta: 'Andrea', dias: ['lunes', 'miercoles'], hora: '18:00', desde: TODAY, hasta };
+    }];
+    r = await bri('Agéndale a Andrea todas las clases de las próximas dos semanas lunes y miércoles a las 6 de la tarde', {});
+    const fechas = activeFor(ANDREA).map((b) => `${b.date_iso} ${b.start_time}`);
+    check(r.handled && fechas.length === 4 && fechas.every((f) => f.endsWith('18:00')), `quedaron 4 clases en la base (${fechas.join(', ')})`);
+    check(/Listo ✅ Le agendé a Andrea Gómez 4 clases a las 6:00 p\. m\./.test(r.reply), `confirma lo guardado: "${r.reply.split('\n')[0]}"`);
+    const ses = store.getSessionAvailability(plus(1))['18:00'];
+    check(ses && ses.booked_count === 1, 'el cupo de la clase cuenta a Andrea');
+
+    script = [{ accion: 'agendar_fijas', clienta: 'andrea gomez', dias: ['lunes', 'miercoles'], hora: '18:00', desde: TODAY, hasta }];
+    r = await bri('agéndale otra vez lo mismo a Andrea', {});
+    check(activeFor(ANDREA).length === 4 && /Ya tenía clase/.test(r.reply), 'repetir el pedido no duplica clases');
+
+    console.log('\n4) Dos clientas con el mismo nombre: pregunta cuál');
+    store.upsertLocalClient('573101000003@c.us', 'Andrea Ruiz', '3101000003', 4);
+    const session = {};
+    script = [{ accion: 'agendar_fijas', clienta: 'Andrea', dias: ['viernes'], hora: '17:00', desde: TODAY, hasta }];
+    r = await bri('ponle a Andrea los viernes a las 5 pm', session);
+    check(/Tengo 2 con ese nombre: .*Andrea Gómez.*Andrea Ruiz|Tengo 2 con ese nombre: .*Andrea Ruiz.*Andrea Gómez/.test(r.reply), `le pregunta a Bri cuál: "${r.reply}"`);
+    check(activeFor('573101000003@c.us').length === 0 && session.duenaPendiente, 'no agenda nada hasta que Bri responda');
+    script = [(content) => {
+        check(content.includes('Antes le preguntaste a Bri'), 'con la respuesta, la IA ve la pregunta y el pedido de antes');
+        return { accion: 'agendar_fijas', clienta: 'Andrea Ruiz', dias: ['viernes'], hora: '17:00', desde: TODAY, hasta };
+    }];
+    r = await bri('la Ruiz', session);
+    check(activeFor('573101000003@c.us').length === 2 && /Andrea Ruiz 2 clases/.test(r.reply), 'agenda a Andrea Ruiz (2 viernes)');
+
+    console.log('\n5) "De ahora en adelante, de lunes a sábado en los mismos horarios"');
+    let sabado = plus(6);
+    flow.refreshScheduleFromStore();
+    check(flow.getOfferedSlots(sabado).length === 0, 'antes del cambio, el sábado no tiene cupos');
+    script = [(content) => {
+        const actual = owner.currentSchedule({ store });
+        return {
+            accion: 'cambiar_horario',
+            horario: {
+                dias: ['lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'],
+                horas: actual.horas.map((h) => ({ inicio: h.inicio, fin: h.fin, cupo: h.cupo, dias: (h.dias.length ? h.dias : actual.dias).concat('sabado') }))
+            }
+        };
+    }];
+    r = await bri('De ahora en adelante las clases van a ser de lunes a sábado en los mismos horarios', {});
+    const dias = store.getScheduleDays().map((d) => d.day_key);
+    check(dias.includes('sabado') && dias.length === 6, 'el sábado quedó como día de clase en la base');
+    check(store.getScheduleSlots().length === 4 && store.getScheduleSlots().every((s) => !s.dows || String(s.dows).split(',').includes('6')), 'las 4 horas también valen el sábado (vacío = todos los días de clase)');
+    check(/Días de clase: lunes a sábado/.test(r.reply) && /Las clientas ya pueden pedir/.test(r.reply), `le muestra lo que quedó: "${r.reply.split('\n').slice(0, 2).join(' | ')}"`);
+    check(flow.getOfferedSlots(sabado).length === 4, 'una clienta ya ve 4 cupos el sábado');
+
+    console.log('\n6) Un horario que quedaría vacío no se aplica');
+    script = [{ accion: 'cambiar_horario', horario: { dias: ['lunes'], horas: [] } }];
+    r = await bri('quita todas las horas', {});
+    check(store.getScheduleSlots().length === 4 && /sin ninguna hora/.test(r.reply), 'no borra el horario y le pregunta');
+
+    console.log('\n7) Quitarle a Andrea los lunes');
+    script = [{ accion: 'cancelar_clases', clienta: 'Andrea Gómez', dias: ['lunes'], desde: TODAY, hasta }];
+    r = await bri('quítale a Andrea Gómez los lunes', {});
+    const quedan = activeFor(ANDREA);
+    check(quedan.length === 2 && quedan.every((b) => new Date(`${b.date_iso}T12:00:00`).getDay() === 3), 'le quedan solo los miércoles');
+    check(store.getSessionAvailability(plus(1))['18:00'].booked_count === 0 && /Le quité a Andrea Gómez 2 clases/.test(r.reply), 'el cupo del lunes quedó libre');
+
+    console.log('\n8) Clienta que no existe');
+    script = [{ accion: 'agendar_fijas', clienta: 'Marcela', dias: ['lunes'], hora: '06:00', desde: TODAY, hasta }];
+    r = await bri('agéndale a Marcela los lunes a las 6 am', {});
+    check(/No encontré a "Marcela"/.test(r.reply), 'le dice que no la encontró y cómo cargarla');
+
+    console.log('\n9) IA caída o respuesta rara');
+    const before = JSON.stringify(store.getScheduleSlots());
+    script = ['throw'];
+    r = await bri('pon clases los domingos', {});
+    check(r.handled && /No pude leer tu pedido/.test(r.reply) && JSON.stringify(store.getScheduleSlots()) === before, 'Bri recibe respuesta y nada cambia');
+    script = [{ accion: 'borrar_todo' }];
+    r = await bri('algo raro', {});
+    check(/No te entendí bien/.test(r.reply) && JSON.stringify(store.getScheduleSlots()) === before, 'una acción que no existe no hace nada');
+
+    console.log('\n10) Ver el horario y charla');
+    script = [{ accion: 'ver_horario' }];
+    r = await bri('¿cómo quedó el horario?', {});
+    check(/Días de clase: lunes a sábado/.test(r.reply), 'le muestra el horario');
+    script = [{ accion: 'no_es_un_cambio' }];
+    r = await bri('qué día tan bonito', {});
+    check(r.handled === false && !r.reply, 'charla sin pedido: como antes, no contesta');
+
+    console.log('\n11) Normalización');
+    check(owner.normHour('6 pm') === '18:00' && owner.normHour('06:00') === '06:00' && owner.normHour('25:00') === null, 'horas a 24 h');
+    check(owner.daysText(['lunes', 'miercoles', 'viernes']) === 'lunes, miércoles y viernes', 'días salteados');
+
+    console.log('\n12) El handler la llama solo en pilates_clientas, antes de ignorar al admin');
+    const src = fs.readFileSync(path.join(__dirname, 'handlers', 'handler.js'), 'utf8');
+    const iHook = src.indexOf("require('./flows/pilates.owner.agent').processMessage");
+    const iIgnore = src.indexOf('Admin detectado — mensaje NO procesado como cliente');
+    check(iHook > 0 && iHook < iIgnore && /BUSINESS_KEY === 'pilates_clientas'[\s\S]{0,120}pilates\.owner\.agent/.test(src), 'hook en el bloque de admins, solo para pilates_clientas');
+
+    console.log(`\n${passed} pasaron, ${failed} fallaron`);
+    try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (_) { /* limpieza */ }
+    process.exit(failed ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

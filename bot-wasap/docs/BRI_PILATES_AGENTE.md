@@ -70,6 +70,31 @@ quién viene mañana con ✅ a quien confirmó.
   seguidas, pasa el chat.
 - Una pregunta cerrada sin responder vence: la de la noche a la hora de la clase, la del sábado a los 3 días.
 
+## La asistente de Bri (20 dic 2026)
+
+**En fácil:** Bri le escribe al bot desde su número, como a una secretaria, y el cambio queda hecho sin pasar por
+Johan. La IA entiende el pedido y lo convierte en una orden; el programa la revisa y la aplica con las mismas funciones
+del panel; a Bri le contesta con lo que de verdad quedó guardado.
+
+| Bri escribe | Qué pasa |
+| --- | --- |
+| "Agéndale a Andrea todo el mes los lunes y miércoles a las 6 p. m." | Clases fijas entre dos fechas (cupo, Calendar, lista). No duplica. |
+| "Quítale a Andrea las clases de la semana que viene" | Cancela esas clases y libera los cupos. |
+| "De ahora en adelante las clases son de lunes a sábado en los mismos horarios" | Cambia días y horas del horario; las clientas ya pueden pedir esos días. |
+| "¿Cómo está el horario?" | Le muestra días y horas. |
+| "ok", "gracias" | Nada (no gasta IA). |
+
+- **Quién es Bri:** los números de "negocio" de Lion Platform o, si no hay, `business_admin_jids` de
+  `config/businesses/pilates_clientas.json`. Cualquier otro número sigue como clienta.
+- **Si hay duda**, le pregunta a Bri (dos clientas con el mismo nombre, falta la hora, más de dos meses de una vez,
+  un horario que quedaría vacío). Su respuesta se junta con el pedido de antes.
+- **Lo que se quita del horario** no borra clases ya agendadas: se le avisa cuántas hay.
+- Todo queda en el registro de auditoría (`owner_schedule_client`, `owner_cancel_client`, `owner_schedule_change`).
+- **Términos:** *intérprete* = la IA que convierte el texto en una orden; *esquema* = la forma fija de esa orden;
+  *validación* = el programa la revisa antes de tocar la base. Para recordarlo: la IA traduce, el programa firma.
+- Código: `handlers/flows/pilates.owner.agent.js`; se llama desde el bloque de admins de `handlers/handler.js`.
+  Se apaga con `PILATES_OWNER_AGENT=0` o con la IA apagada en Lion Platform. Prueba: `test_bri_asistente_duena.js`.
+
 ## Horario cargado
 
 Lunes, miércoles y viernes. Las clases van de 6 a 10 a. m., pero por ahora solo hay cupos a las **6:00** y a las **7:00**.

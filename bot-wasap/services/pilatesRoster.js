@@ -217,5 +217,8 @@ function setLocalClientByJid(jid, nombre, telefono, clasesPorMes, yaTomadas) {
 
 module.exports = {
     isConfigured, getActiveRegulars, getCreditsSummary, getClientCredit, clientJids,
-    setLocalClient, setLocalClientByJid, phoneToJid, rowJid
+    setLocalClient, setLocalClientByJid, phoneToJid, rowJid,
+    // 20 dic 2026: scripts/agendar_fijas.js y la asistente de Bri leen la lista completa de clientas (antes no estaba
+    // exportada y el script fallaba con "getRosterRows is not a function" fuera de las pruebas).
+    getRosterRows
 };
