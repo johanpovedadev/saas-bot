@@ -20,6 +20,7 @@ el Calendar); *grounding* = la IA solo dice datos que existen. Para recordarlo: 
 | Semana del sábado | `services/pilatesCampaign.js` (8 a 10 a. m., hora al azar) |
 | Hora al azar de todo lo programado | `services/randomDailyTime.js` |
 | Informe de la noche para Bri | `services/pilatesNightlyReport.js` (8:00 a 8:30 p. m., hora al azar cada día; `PILATES_REPORT_FROM/_TO`) |
+| Reporte semanal de valor para Bri | `services/pilatesWeeklyValue.js` (domingos 10:00 a 10:30 a. m.; tiempo ahorrado estimado: 5 min por clase, 1 por confirmación; noche y fin de semana como tiempo con su familia; el tiempo también dicho como algo que se vive: café, comida en familia, tarde, medio día) |
 | Encendido | `PILATES_AI_AGENT=1` con `BUSINESS_KEY=pilates_clientas`, o el interruptor de IA de Lion Platform |
 | Pruebas | `test_pilates_agente.js` (IA simulada, base temporal) |
 
@@ -103,6 +104,51 @@ del panel; a Bri le contesta con lo que de verdad quedó guardado.
   *validación* = el programa la revisa antes de tocar la base. Para recordarlo: la IA traduce, el programa firma.
 - Código: `handlers/flows/pilates.owner.agent.js`; se llama desde el bloque de admins de `handlers/handler.js`.
   Se apaga con `PILATES_OWNER_AGENT=0` o con la IA apagada en Lion Platform. Prueba: `test_bri_asistente_duena.js`.
+
+## Fechas equivocadas (20 dic 2026)
+
+Caso real: "Agendar clase para viernes 19 de dic a las 6 am", escrito cuando ese día ya había pasado (y el 19 fue
+sábado). Antes la IA no sabía qué día de la semana era cada fecha y lo mandaba a Bri como pregunta sin respuesta.
+
+- La IA recibe un **CALENDARIO**: la semana pasada y las dos que vienen, con el nombre de cada día y cuáles ya pasaron.
+- **Regla 4b**: pedir, mover o cancelar una clase nunca es "no_sabe". Si el día ya pasó o el día y el número no
+  coinciden, casi siempre es una equivocación: le dice con cariño "creo que te refieres a este viernes 25" y le ofrece
+  los cupos de ese día.
+- El programa también lo revisa (`pastDateText` / `pastDateReply` en `pilates.agent.js`): si la cita ya pasó, ofrece el
+  próximo día con ese nombre (a la misma hora si hay cupo). **Solo si insiste** en una fecha pasada, pasa a Bri.
+- Si la IA trae una cita (día y hora) pero dijo "no_sabe", el mensaje se trata como de agenda.
+- Prueba (IA simulada): `test_bri_fechas_pasadas.js`.
+
+## Festivos (20 dic 2026)
+
+Bri normalmente no da clase en festivo; ella decide abrir si varias personas lo piden (p. ej. 2 o más).
+
+- **Cálculo sin internet**: `services/festivosColombia.js` (fijos, los que se corren al lunes y los de Pascua). No
+  depende de una página ni de una librería, así que no falla si el servidor está sin conexión.
+- **Sin cupos en festivo**: `getOfferedSlots` devuelve vacío y `nextClassDays` (cortesía) lo salta. El CALENDARIO de
+  la IA lo marca "FESTIVO" y la regla 4c le dice que nunca lo ofrezca como día normal.
+- **Si alguien lo pide**: "El *viernes 25 dic* es festivo (Navidad) y normalmente Bri no da clase ese día 😊 Ya le
+  pregunto si lo abre y te cuento", con otros cupos. A Bri le llega "📅 Piden clase en festivo" con cuántas personas y
+  quiénes. El chat sigue con la asistente.
+- **Bri decide** desde su chat: "el 25 sí abro" (`abrir_festivo`) o "mejor no abro" (`cerrar_festivo`). Se guarda en
+  el registro de eventos (`festivo_abierto` / `festivo_cerrado` / `festivo_pedido`), sin tabla nueva.
+- `PILATES_FESTIVOS=0` apaga todo esto (los festivos vuelven a ser días normales).
+- Prueba (IA simulada): `test_bri_festivos.js`.
+
+## Renovación del paquete (20 dic 2026)
+
+Genérico para cualquier bot de citas con paquetes: lo que la dueña enseña vive en `services/renewalPolicy.js`
+(`data/renovacion.json`, una llave por negocio; en pruebas solo memoria).
+
+1. **Última clase**: "Llevas 12 de 12 clases de tu paquete. Con esta completas tu paquete". A Bri le llega "🎉 X completó
+   su paquete" y, si aún no lo ha enseñado, 4 preguntas (valor, cómo pagan, si pagan antes, qué decirle a la clienta).
+2. **Bri enseña** contestando en su chat: su asistente lo guarda con sus palabras (`ensenar_renovacion`).
+3. **La clienta pide otra clase**: con lo enseñado, la asistente le dice cómo renovar y le pide el comprobante; a Bri le
+   llega "🔁 X quiere renovar". Sin enseñanza, pasa a Bri como antes, con las preguntas.
+4. **Bri revisa el pago** y escribe "X pagó, renuévale 12 clases" (`renovar_paquete`): el conteo empieza desde ese momento
+   y a la clienta le llega "Bri confirmó tu pago y renovó tu paquete".
+
+El bot nunca confirma un pago. Los avisos no llevan datos sensibles de la clienta. Prueba: `test_bri_renovacion_paquete.js`.
 
 ## Horario cargado
 
