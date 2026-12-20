@@ -44,6 +44,10 @@ llave de Telegram de Jarvis. Por eso llegan "de Jarvis" aunque el PC esté apaga
 | El Jarvis que te contesta (comandos y agente) | **por confirmar**. El código lo arranca con PM2 del PC (`hermes-telegram-bot/ecosystem.config.js`, entra a Oracle por SSH con la llave del PC). Johan dijo el 20 dic 2026 que ya corre en Oracle. | Prueba: con el PC apagado, mándale **/servidor**. Si contesta, está en Oracle: corrige esta fila. |
 | Cola de desarrollo (OpenCode programa y abre PR) | PC (usa los repos del PC) | por confirmar si sigue prendida (`HERMES_COLA`) |
 
+**Parte del día doble (20 dic 2026):** llegó dos veces seguidas, señal de que hay **dos Jarvis prendidos** (PC y Oracle).
+Desde el PR del 20 dic solo el primero manda el parte (`lion-ctl.sh turno-parte`), pero los avisos del vigía también
+salen dos veces hasta apagar uno: en el PC, `pm2 stop` del Jarvis si el de Oracle ya contesta.
+
 ## 3. PC de Johan (DESKTOP-939J3ID)
 
 Solo corre si el PC está prendido y con internet.
@@ -77,3 +81,5 @@ Las tareas de Cowork gastan la cuota semanal de Claude: el 18 dic 2026 fallaron 
 - GitHub Actions `social-collect.yml` y `social-inbox.yml` de AGentVents (pasaron a Oracle el 20 nov 2026).
 - Tareas de Cowork "Chats de WhatsApp → Lion Platform" (desde el 7 dic 2026) y "Leo: compras del correo" (desde el 10 nov 2026).
 - Bots de mascotas (desde el 7 nov 2026) y pescadería.
+  Los bots de Lion Platform apagados a propósito van en `deploy/oracle/bots_apagados.txt`: así el parte del día de
+  Jarvis dice "apagado" y no "⚠️ no respondió". Al prender uno, se borra su línea en el mismo PR.

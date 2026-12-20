@@ -13,6 +13,8 @@
 #   lion-ctl.sh resumen                         -> JSON del día (parte diario): chats por bot, frenos, estados y costo de IA
 #   lion-ctl.sh publicaciones [lista|publicar <archivo> [redes]|descartar <archivo>] -> bandeja de AgentVents
 #   lion-ctl.sh competencia                     -> prueba de competencia en YouTube (a pedido, no programada)
+#   lion-ctl.sh turno-parte                     -> JSON {"turno":true} SOLO la primera vez del día: si hay dos Jarvis
+#                                                  prendidos (PC y Oracle), solo uno manda el parte automático
 #
 # Servicios: heladeria, django, bri, escucha-bri, escucha-313, evolution, lion-api, caddy, postgres, leo.
 # Técnico: "lista blanca" (allowlist). Para recordarlo: como el portero de una fiesta, solo entra quien está en la lista.
@@ -174,12 +176,27 @@ cmd_publicaciones() {
 }
 cmd_competencia() { (cd "$AV" && timeout 300 node scripts/competencia.js); }
 
+# Parte del día una sola vez (20 dic 2026: llegó dos veces). En fácil: el primer Jarvis que llega toma la ficha del día;
+# el segundo ve que ya no hay ficha y no lo manda. Técnico: "mkdir" es atómico (exclusión mutua entre procesos).
+cmd_turno_parte() {
+  local dir="$STACK/auto/estado" dia
+  dia="$(TZ=America/Bogota date +%F)"
+  mkdir -p "$dir"
+  find "$dir" -maxdepth 1 -name 'parte-enviado-*' -mtime +7 -exec rm -rf {} + 2>/dev/null
+  if mkdir "$dir/parte-enviado-$dia" 2>/dev/null; then
+    echo "{\"ok\":true,\"turno\":true,\"dia\":\"$dia\"}"
+  else
+    echo "{\"ok\":true,\"turno\":false,\"dia\":\"$dia\"}"
+  fi
+}
+
 case "${1:-}" in
   estado) cmd_estado ;;
   publicaciones) cmd_publicaciones "${2:-lista}" "${3:-}" "${4:-}" ;;
   competencia) cmd_competencia ;;
   actualizar) cmd_actualizar ;;
   resumen) cmd_resumen ;;
+  turno-parte) cmd_turno_parte ;;
   reiniciar) cmd_reiniciar "${2:-}" ;;
   logs) cmd_logs "${2:-}" "${3:-30}" ;;
   vincular) cmd_vincular "${2:-}" "${3:-qr}" "${4:-}" ;;
