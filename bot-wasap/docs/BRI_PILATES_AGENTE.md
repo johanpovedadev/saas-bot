@@ -118,6 +118,22 @@ sábado). Antes la IA no sabía qué día de la semana era cada fecha y lo manda
 - Si la IA trae una cita (día y hora) pero dijo "no_sabe", el mensaje se trata como de agenda.
 - Prueba (IA simulada): `test_bri_fechas_pasadas.js`.
 
+## Festivos (20 dic 2026)
+
+Bri normalmente no da clase en festivo; ella decide abrir si varias personas lo piden (p. ej. 2 o más).
+
+- **Cálculo sin internet**: `services/festivosColombia.js` (fijos, los que se corren al lunes y los de Pascua). No
+  depende de una página ni de una librería, así que no falla si el servidor está sin conexión.
+- **Sin cupos en festivo**: `getOfferedSlots` devuelve vacío y `nextClassDays` (cortesía) lo salta. El CALENDARIO de
+  la IA lo marca "FESTIVO" y la regla 4c le dice que nunca lo ofrezca como día normal.
+- **Si alguien lo pide**: "El *viernes 25 dic* es festivo (Navidad) y normalmente Bri no da clase ese día 😊 Ya le
+  pregunto si lo abre y te cuento", con otros cupos. A Bri le llega "📅 Piden clase en festivo" con cuántas personas y
+  quiénes. El chat sigue con la asistente.
+- **Bri decide** desde su chat: "el 25 sí abro" (`abrir_festivo`) o "mejor no abro" (`cerrar_festivo`). Se guarda en
+  el registro de eventos (`festivo_abierto` / `festivo_cerrado` / `festivo_pedido`), sin tabla nueva.
+- `PILATES_FESTIVOS=0` apaga todo esto (los festivos vuelven a ser días normales).
+- Prueba (IA simulada): `test_bri_festivos.js`.
+
 ## Horario cargado
 
 Lunes, miércoles y viernes. Las clases van de 6 a 10 a. m., pero por ahora solo hay cupos a las **6:00** y a las **7:00**.

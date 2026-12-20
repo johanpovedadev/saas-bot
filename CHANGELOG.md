@@ -20,6 +20,12 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ### Agregado
 
+- **El bot de Bri conoce los festivos de Colombia** (20 dic 2026). Se calculan sin internet
+  (`services/festivosColombia.js`: Ley Emiliani + Pascua, sirve para cualquier negocio). En Bri Pilates
+  (`services/pilatesFestivos.js`): un festivo no ofrece cupos ni sale como día de cortesía; si alguien lo pide, la
+  asistente le dice con cariño que es festivo y le ofrece otro día, y a Bri le llega el aviso con cuántas personas (y
+  quiénes) lo han pedido. Bri lo abre o lo cierra desde su chat ("el 25 sí abro"). `PILATES_FESTIVOS=0` lo apaga.
+  Prueba: `test_bri_festivos.js`.
 - **El informe del sábado de Bri trae la semana que viene**: día por día, con quién viene, y quién falta por contestar
   "¿te dejo las mismas clases?". Prueba: `test_bri_informe_sin_repetir.js`.
 

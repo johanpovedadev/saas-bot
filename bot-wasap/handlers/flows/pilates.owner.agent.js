@@ -31,8 +31,9 @@
  */
 
 const { logger } = require('../../utils/logger');
+const festivos = require('../../services/pilatesFestivos');
 
-const ACCIONES = new Set(['agendar_fijas', 'cancelar_clases', 'cambiar_horario', 'ver_horario', 'apagar_bot_chat', 'prender_bot_chat', 'preguntar', 'no_es_un_cambio']);
+const ACCIONES = new Set(['agendar_fijas', 'cancelar_clases', 'cambiar_horario', 'ver_horario', 'apagar_bot_chat', 'prender_bot_chat', 'abrir_festivo', 'cerrar_festivo', 'preguntar', 'no_es_un_cambio']);
 const MAX_MINUTOS_APAGADO = 30 * 24 * 60; // con tiempo, hasta 30 días; más que eso es "indefinidamente"
 const DOW = { domingo: 0, lunes: 1, martes: 2, miercoles: 3, jueves: 4, viernes: 5, sabado: 6 };
 const DAY_LABEL = { domingo: 'Domingo', lunes: 'Lunes', martes: 'Martes', miercoles: 'Miércoles', jueves: 'Jueves', viernes: 'Viernes', sabado: 'Sábado' };
@@ -180,11 +181,11 @@ function buildPrompt() {
         'aplica la orden y le confirma a Bri lo que quedó. No inventes clientas, días ni horas que ella no dijo.',
         '',
         'Responde SOLO un JSON con esta forma (campos que no apliquen, omítelos):',
-        '{"accion": "agendar_fijas|cancelar_clases|cambiar_horario|ver_horario|preguntar|no_es_un_cambio",',
+        '{"accion": "agendar_fijas|cancelar_clases|cambiar_horario|ver_horario|apagar_bot_chat|prender_bot_chat|abrir_festivo|cerrar_festivo|preguntar|no_es_un_cambio",',
         ' "clienta": "nombre como lo dijo Bri", "dias": ["lunes", ...], "hora": "HH:MM (24 h)",',
         ' "desde": "YYYY-MM-DD", "hasta": "YYYY-MM-DD",',
         ' "horario": {"dias": [...], "horas": [{"inicio": "HH:MM", "fin": "HH:MM", "cupo": 6, "dias": [...]}]},',
-        ' "numero": "teléfono si Bri lo da", "minutos": 30, "pregunta": "pregunta corta para Bri"}',
+        ' "numero": "teléfono si Bri lo da", "minutos": 30, "fecha": "YYYY-MM-DD", "pregunta": "pregunta corta para Bri"}',
         '',
         'Acciones:',
         '- agendar_fijas: agendarle a UNA clienta la misma clase cada semana (días + hora) entre dos fechas. "Todo este',
@@ -199,6 +200,9 @@ function buildPrompt() {
         '  "numero" con el teléfono si Bri lo da, y "minutos" si dice por cuánto (media hora = 30, dos horas = 120,',
         '  hasta mañana = minutos hasta las 6 a. m.). Si dice "indefinidamente" o no dice tiempo, omite "minutos".',
         '- prender_bot_chat: que el bot vuelva a contestarle a esa persona (clienta o numero).',
+        '- abrir_festivo: Bri sí va a dar clase un festivo ("el 25 sí abro"). "fecha" = ese festivo (mira PRÓXIMOS FESTIVOS).',
+        '  El bot vuelve a ofrecer ese día con el horario normal.',
+        '- cerrar_festivo: Bri ya no va a dar clase ese festivo que había abierto. "fecha" = ese festivo.',
         '- preguntar: falta algo que solo Bri sabe (qué clienta, qué hora, qué días). Pregunta UNA cosa, corta.',
         '- no_es_un_cambio: saludos, agradecimientos o charla que no pide ningún cambio.',
         'Días siempre en minúscula y sin tilde: lunes, martes, miercoles, jueves, viernes, sabado, domingo.',
@@ -215,12 +219,27 @@ function buildUserContent({ today, sch, clientas, pendiente, history, text }) {
         'Horario actual del estudio:',
         describeSchedule(sch),
         '',
-        `Clientas cargadas: ${clientas.length ? clientas.slice(0, 80).join(', ') : '(ninguna)'}`
+        `Clientas cargadas: ${clientas.length ? clientas.slice(0, 80).join(', ') : '(ninguna)'}`,
+        '',
+        `PRÓXIMOS FESTIVOS: ${describeHolidays(today)}`
     ];
     if (history && history.length) parts.push('', 'Últimos mensajes con Bri:', ...history.slice(-6).map((m) => `${m.fromMe ? 'Asistente' : 'Bri'}: ${String(m.text || '').slice(0, 200)}`));
     if (pendiente) parts.push('', `Antes le preguntaste a Bri: "${pendiente.pregunta}" sobre su pedido: "${pendiente.pedido}". Si su mensaje responde eso, junta las dos cosas en una sola orden.`);
     parts.push('', `Mensaje de Bri: ${text}`);
     return parts.join('\n');
+}
+
+/** Festivos de los próximos 60 días: si Bri los abrió y quién los ha pedido (20 dic 2026). */
+function describeHolidays(today) {
+    const out = [];
+    for (let i = 0; i <= 60; i++) {
+        const f = addDays(today, i);
+        const n = festivos.holidayName(f);
+        if (!n) continue;
+        const pid = festivos.requesters(f);
+        out.push(`${dateLabel(f)} = ${f} (${n}, ${festivos.isOpened(f) ? 'ABIERTO por Bri' : 'cerrado'}${pid.length ? `, lo pidieron: ${pid.join(', ')}` : ''})`);
+    }
+    return out.length ? out.join(' · ') : '(ninguno en los próximos 60 días)';
 }
 
 function parse(raw) {
@@ -498,6 +517,24 @@ async function accionPrenderBotChat(T, v) {
     return true;
 }
 
+async function accionFestivo(T, v, abrir) {
+    const f = validIso(v.fecha) ? v.fecha : null;
+    if (!f) return preguntar(T, '¿Qué festivo? Dime el día, por ejemplo "el 25".');
+    const n = festivos.holidayName(f);
+    if (!n) {
+        await T.d.say(T.sock, T.jid, `El *${dateLabel(f)}* no es festivo 😊 Si quieres cambiar las clases de ese día, dime cómo y ajusto el horario.`, T.ctx);
+        return true;
+    }
+    if (abrir) festivos.openHoliday(f, T.jid); else festivos.closeHoliday(f, T.jid);
+    const pid = festivos.requesters(f);
+    const texto = abrir
+        ? `Listo ✅ Abrí el *${dateLabel(f)}* (${n}) con el horario normal; ya lo ofrezco a quien pregunte.${pid.length ? `\nLo habían pedido: ${pid.join(', ')}. Si quieres, avísales tú.` : ''}`
+        : `Listo ✅ El *${dateLabel(f)}* (${n}) queda cerrado; no lo ofrezco.`;
+    await T.d.say(T.sock, T.jid, texto, T.ctx);
+    T.d.audit({ action: abrir ? 'owner_open_holiday' : 'owner_close_holiday', actor: T.jid, role: 'owner', text: T.pedido, details: { fecha: f, festivo: n } });
+    return true;
+}
+
 // --- Entrada ------------------------------------------------------------------------------------------------------------
 
 /**
@@ -544,6 +581,8 @@ async function processMessage(sock, jid, text, userSession, ctx) {
         case 'cambiar_horario': return accionCambiarHorario(T, v);
         case 'apagar_bot_chat': return accionApagarBotChat(T, v);
         case 'prender_bot_chat': return accionPrenderBotChat(T, v);
+        case 'abrir_festivo': return accionFestivo(T, v, true);
+        case 'cerrar_festivo': return accionFestivo(T, v, false);
         case 'ver_horario':
             await d.say(sock, jid, describeSchedule(sch), ctx);
             return true;

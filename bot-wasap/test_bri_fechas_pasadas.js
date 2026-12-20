@@ -145,9 +145,9 @@ const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0
     check(r.reply.includes('ya pasó') && owner.length === 0, 'responde que ya pasó y ofrece el próximo, sin pasar a Bri');
 
     console.log('\n5) Día y número que no coinciden ("viernes 19", que fue sábado): la IA ofrece el próximo viernes');
-    script = [{ accion: 'responder', respuesta: 'El *sábado 19* ya pasó 😊 Creo que te refieres a este *viernes 25*, ¿te aparto a las *6:00 a. m.*?' }];
+    script = [{ accion: 'responder', respuesta: 'El *sábado 19* ya pasó 😊 Este *viernes 25* es festivo (Navidad), ¿te aparto el *lunes 21* a las *6:00 a. m.*?' }];
     r = await turn(otra, 'Agendar clase para viernes 19 de dic a las 6 am', s2);
-    check(/sábado 19/.test(r.reply) && /viernes 25/.test(r.reply), `la respuesta llega tal cual (las fechas del calendario cuentan como datos reales): "${r.reply}"`);
+    check(/sábado 19/.test(r.reply) && /viernes 25/.test(r.reply) && /lunes 21/.test(r.reply), `la respuesta llega tal cual (las fechas del calendario cuentan como datos reales): "${r.reply}"`);
     check(owner.length === 0 && unanswered.length === 0, 'sin aviso a Bri');
 
     console.log('\n6) Lo de siempre sigue igual');
