@@ -2440,7 +2440,36 @@ const NIGHT_REPORT_INTERVAL = null; // Set externally
  * guardadas en la base de datos. Exportada aparte (ver _internal) para poder
  * probarla sin depender del setInterval real.
  */
+/**
+ * ¿Ya se le mandó el informe de esta noche? (20 dic 2026, Johan: "que no se envíe doble").
+ * La fecha es la de Bogotá (`todayInBogota`, "YYYY-MM-DD"), no la del servidor: en Oracle el reloj va en UTC y a las
+ * 9 p. m. de Bogotá allá ya es el día siguiente. También acepta el formato viejo (`new Date().toDateString()`, el que
+ * se guardaba antes de este arreglo) para que la noche del cambio nadie reciba el informe dos veces.
+ */
+function alreadyReportedTonight(fin, bogotaToday, now = new Date()) {
+    const last = (fin && fin.lastReportDate) || '';
+    return last !== '' && (last === bogotaToday || last === now.toDateString());
+}
+
+// Una sola barrida a la vez en este proceso: la hora de las 9 tiene 4 vueltas de 15 min y, si una barrida tarda más
+// de 15 min (muchas personas o Telegram lento), la siguiente empezaba encima y podía mandarle el informe doble a quien
+// todavía no tenía su fecha guardada.
+let nightSweepRunning = false;
+
 async function runNightReportSweep(sock, ctx) {
+    if (nightSweepRunning) {
+        logger.warn('[runNightReportSweep] ya hay una barrida en curso: esta vuelta no hace nada (evita el informe doble)');
+        return { skipped: true };
+    }
+    nightSweepRunning = true;
+    try {
+        return await nightReportSweep(sock, ctx);
+    } finally {
+        nightSweepRunning = false;
+    }
+}
+
+async function nightReportSweep(sock, ctx) {
     let users;
     try {
         users = financeAdmin.listUsers({ limit: 10000 });
@@ -2450,7 +2479,7 @@ async function runNightReportSweep(sock, ctx) {
     }
     // Solo conteos para la Oficina de agentes (services/financeOffice.js): nunca nombres ni montos.
     const cuenta = { usuarios: 0, informes: 0, recordatorios: 0, avisos: 0, errores: 0 };
-    const today = new Date().toDateString();
+    const today = todayInBogota();
     for (const u of users) {
         const jid = u.jid;
         if (!jid) continue;
@@ -2461,9 +2490,9 @@ async function runNightReportSweep(sock, ctx) {
             // usuario haya escrito recientemente.
             const fin = (session && session.finance) || financeStore.loadFinance(jid);
             if (!fin?.name) continue;
-            if ((fin.lastReportDate || '') === today) continue;
+            if (alreadyReportedTonight(fin, today)) continue;
             // Según los días sin registrar: informe, reenganche, aviso de pausa o nada (#123).
-            const bogotaToday = todayInBogota();
+            const bogotaToday = today;
             const action = financeNightPolicy.nightAction(fin, bogotaToday, { registeredOn: u.fecha_registro });
             cuenta.usuarios += 1;
             if (action === financeNightPolicy.ACTION.REPORT) {
@@ -2623,7 +2652,7 @@ function startNightReporter(sock, ctx, { oficina = false } = {}) {
 
 module.exports = {
     // Solo para pruebas (test_finance_admin_con_ia.js, test_finance_oficina.js).
-    _test: { canUseAi, oficinaTurno },
+    _test: { canUseAi, oficinaTurno, alreadyReportedTonight },
     config: {
         business: {
             id: 'FINANCE_LEO',

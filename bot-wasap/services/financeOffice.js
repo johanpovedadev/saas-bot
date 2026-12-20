@@ -128,6 +128,7 @@ async function conRegistro(trabajo, { resumen } = {}) {
 function resumenNoche(r) {
     if (!r) return 'Informe de la noche: terminó';
     if (r.error) return `Falló: ${r.error}`;
+    if (r.skipped) return 'Informe de la noche: ya había uno en curso, no se repitió';
     const partes = [];
     const n = (k, uno, varios) => { if (r[k] > 0) partes.push(`${r[k]} ${r[k] === 1 ? uno : varios}`); };
     n('informes', 'informe', 'informes');
