@@ -733,7 +733,8 @@ async function processMessage(sock, jid, text, userSession, ctx) {
         if (v.accion === 'no_sabe') {
             try { d.recordUnanswered(jid, String(v.pregunta || text).slice(0, 300), 'No está en la ficha'); } catch (_) { /* best-effort */ }
             const convo = T.customerTexts.slice(0, 3).reverse().map((t) => `"${String(t).slice(0, 120)}"`).join(' → ');
-            await d.notifyOwner(sock, ctx, `❓ *No supe responder esto*: "${String(v.pregunta || text).slice(0, 200)}"\nConversación: ${convo}\n👉 Respóndele tú aquí: ${wa(jid)}\n(Lo que le contestes en ese chat lo aprendo para la próxima.)`).catch(() => {});
+            // 20 dic 2026 (Bri, frase elegida por Johan): "no supe responder" le sonaba negativo. Misma información.
+            await d.notifyOwner(sock, ctx, `💬 *Esta pregunta te la dejo a ti, para darle la mejor respuesta*: "${String(v.pregunta || text).slice(0, 200)}"\nConversación: ${convo}\n👉 Respóndele tú aquí: ${wa(jid)}\n(Lo que le contestes en ese chat lo aprendo para la próxima.)`).catch(() => {});
         }
     } else {
         state.missStreak = 0;

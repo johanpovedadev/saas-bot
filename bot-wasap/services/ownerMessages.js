@@ -138,13 +138,18 @@ const clip = (t, n) => { const s = String(t || '').replace(/\s+/g, ' ').trim(); 
  * contexto, y ella no podía hacer nada (11 oct 2026).
  * @param {{ jid?: string, question: string, reason?: string, createdAt?: number, context?: { botSaid?: string, name?: string, cart?: string } | null }} entry
  */
-function buildUnansweredQuestionMessage(entry) {
+// 20 dic 2026 (Bri): "no supe responder" le sonaba negativo. Los negocios de esta lista reciben el mismo aviso en tono
+// amable (frase elegida por Johan: "Esta pregunta te la dejo a ti, para darle la mejor respuesta"), con la misma información. Los demás siguen igual. Para sumar un negocio: su BUSINESS_KEY.
+const SOFT_TONE_BUSINESSES = new Set(['pilates_clientas']);
+
+function buildUnansweredQuestionMessage(entry, businessKey = process.env.BUSINESS_KEY) {
     const e = entry || {};
+    const soft = SOFT_TONE_BUSINESSES.has(businessKey);
     const ctx = e.context || {};
     const who = [ctx.name, phoneLabel(e.jid)].filter(Boolean).join(' · ') || 'un cliente (WhatsApp no mostró su número)';
     const link = chatLink(e.jid);
     const lines = [
-        '❓ *Un cliente hizo una pregunta que no supe responder*',
+        soft ? '💬 *Esta pregunta te la dejo a ti, para darle la mejor respuesta*' : '❓ *Un cliente hizo una pregunta que no supe responder*',
         '',
         `👤 ${who}`,
         `💬 Escribió: "${clip(e.question, 200)}"`
@@ -152,10 +157,16 @@ function buildUnansweredQuestionMessage(entry) {
     if (ctx.botSaid) lines.push(`🤖 Yo le había dicho: "${clip(ctx.botSaid, 160)}"`);
     if (ctx.cart) lines.push(`🛒 Llevaba: ${ctx.cart}`);
     if (link) lines.push('', `👉 Abrir el chat: ${link}`);
-    lines.push('',
-        '_Responder es opcional._ Si quieres, dime aquí la respuesta correcta y la guardo para la próxima vez que pregunten esto.',
-        '_Escribe *2* (o "otra cosa") si no quieres actualizarla: se descarta sola._');
+    if (soft) {
+        lines.push('',
+            '_Si quieres, dime aquí la respuesta y la guardo para la próxima vez que pregunten esto._',
+            '_Escribe *2* (o "otra cosa") si prefieres dejarla así._');
+    } else {
+        lines.push('',
+            '_Responder es opcional._ Si quieres, dime aquí la respuesta correcta y la guardo para la próxima vez que pregunten esto.',
+            '_Escribe *2* (o "otra cosa") si no quieres actualizarla: se descarta sola._');
+    }
     return lines.join('\n');
 }
 
-module.exports = { buildHumanNeededMessage, buildUnansweredQuestionMessage, interpretLegacyReason, shouldNotify, phoneLabel, chatLink, customerName, cartLine, THROTTLE_MS, _resetThrottle };
+module.exports = { SOFT_TONE_BUSINESSES, buildHumanNeededMessage, buildUnansweredQuestionMessage, interpretLegacyReason, shouldNotify, phoneLabel, chatLink, customerName, cartLine, THROTTLE_MS, _resetThrottle };
