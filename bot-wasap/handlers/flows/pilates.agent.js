@@ -713,6 +713,16 @@ async function processMessage(sock, jid, text, userSession, ctx) {
     try { card = d.card(); } catch (e) { logger.error(`[pilates-agente] ${e.message}`); return false; }
     if (!card) return false;
 
+    // Reporte semanal de Bri (20 dic 2026): cuenta cada conversación una vez al día, y si fue de noche (9 p. m. a
+    // 6 a. m.). Solo el chat y la marca de noche, nunca el texto (ADR-014).
+    try {
+        const n = d.now();
+        const midnight = new Date(n.getFullYear(), n.getMonth(), n.getDate()).getTime();
+        if (!d.store.hasEventSince('chat', jid, midnight)) {
+            d.store.recordEvent('chat', { jid, detail: (n.getHours() >= 21 || n.getHours() < 6) ? 'noche' : 'dia' }, n.getTime());
+        }
+    } catch (_) { /* solo registro */ }
+
     const state = userSession.briAgent || (userSession.briAgent = {});
     const history = d.history(jid) || [];
     const past = history.filter((m) => !m.fromMe).slice(-6).map((m) => m.text).reverse();
