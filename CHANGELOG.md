@@ -7,6 +7,12 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ### Corregido
 
+- **El agente de Bri tomaba un pedido de clase con fecha equivocada como "pregunta para Bri"** (20 dic 2026).
+  Una persona escribió "Agendar clase para viernes 19 de dic a las 6 am": el 19 fue sábado y ya había pasado, y la IA
+  no tenía cómo saberlo, así que le llegó a Bri "Esta pregunta te la dejo a ti". Ahora la IA recibe un CALENDARIO
+  (qué día de la semana es cada fecha y cuáles ya pasaron) y la regla 4b: pedir una clase nunca es "no sé". Si el día
+  ya pasó, le dice con cariño que cree que se refiere al próximo (p. ej. "este viernes 25") y le ofrece sus cupos; solo
+  si insiste en la fecha pasada, pasa a Bri. Prueba: `test_bri_fechas_pasadas.js`.
 - **El informe de la noche de Bri llegó 4 veces el sábado 19 dic.** La marca de "ya salió hoy" vivía solo en memoria y
   cada reinicio del bot dentro de la franja (la actualización automática tras mezclar un PR) lo volvía a mandar. Ahora
   la hora sorteada y la marca quedan en disco por negocio (`data/horas_al_azar.json`, `services/randomDailyTime.js`).

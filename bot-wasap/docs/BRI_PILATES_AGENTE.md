@@ -104,6 +104,20 @@ del panel; a Bri le contesta con lo que de verdad quedó guardado.
 - Código: `handlers/flows/pilates.owner.agent.js`; se llama desde el bloque de admins de `handlers/handler.js`.
   Se apaga con `PILATES_OWNER_AGENT=0` o con la IA apagada en Lion Platform. Prueba: `test_bri_asistente_duena.js`.
 
+## Fechas equivocadas (20 dic 2026)
+
+Caso real: "Agendar clase para viernes 19 de dic a las 6 am", escrito cuando ese día ya había pasado (y el 19 fue
+sábado). Antes la IA no sabía qué día de la semana era cada fecha y lo mandaba a Bri como pregunta sin respuesta.
+
+- La IA recibe un **CALENDARIO**: la semana pasada y las dos que vienen, con el nombre de cada día y cuáles ya pasaron.
+- **Regla 4b**: pedir, mover o cancelar una clase nunca es "no_sabe". Si el día ya pasó o el día y el número no
+  coinciden, casi siempre es una equivocación: le dice con cariño "creo que te refieres a este viernes 25" y le ofrece
+  los cupos de ese día.
+- El programa también lo revisa (`pastDateText` / `pastDateReply` en `pilates.agent.js`): si la cita ya pasó, ofrece el
+  próximo día con ese nombre (a la misma hora si hay cupo). **Solo si insiste** en una fecha pasada, pasa a Bri.
+- Si la IA trae una cita (día y hora) pero dijo "no_sabe", el mensaje se trata como de agenda.
+- Prueba (IA simulada): `test_bri_fechas_pasadas.js`.
+
 ## Horario cargado
 
 Lunes, miércoles y viernes. Las clases van de 6 a 10 a. m., pero por ahora solo hay cupos a las **6:00** y a las **7:00**.
