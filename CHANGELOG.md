@@ -17,6 +17,13 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 - **El informe del sábado de Bri trae la semana que viene**: día por día, con quién viene, y quién falta por contestar
   "¿te dejo las mismas clases?". Prueba: `test_bri_informe_sin_repetir.js`.
 
+### Cambiado
+
+- **Aviso a Bri de una pregunta sin respuesta, en tono amable** (20 dic 2026). Decía "no supe responder" y a Bri le
+  sonaba negativo. Ahora dice "Esta pregunta te la dejo a ti, para darle la mejor respuesta" (frase elegida por Johan),
+  con la misma información. Solo para Bri Pilates (`SOFT_TONE_BUSINESSES` en `services/ownerMessages.js`); Mundo
+  Helados sigue igual. Prueba: `test_bri_avisos_tono_amable.js`.
+
 ### Agregado
 
 - **Bri tiene su propia asistente en el bot de Pilates** (Johan, 20 dic 2026). Bri le escribe al bot desde su número

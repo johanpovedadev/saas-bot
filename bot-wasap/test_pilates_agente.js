@@ -300,7 +300,7 @@ function activeBookings(jid) { return store.getActiveBookingByJid(jid); }
         { accion: 'no_sabe', respuesta: 'Eso también lo confirmo con Bri 🙏', pregunta_sin_respuesta: '¿y duchas?' }
     ];
     await turn(p6, 'hay parqueadero?', s6);
-    check(owner.some((t) => /No supe responder esto/.test(t) && /Conversación:/.test(t) && /lo aprendo/.test(t)), 'lo que no sabe le llega a Bri con la conversación (y que lo aprende)');
+    check(owner.some((t) => /Esta pregunta te la dejo a ti, para darle la mejor respuesta/.test(t) && !/no supe/i.test(t) && /Conversación:/.test(t) && /lo aprendo/.test(t)), 'lo que no sabe le llega a Bri con la conversación (y que lo aprende)');
     await turn(p6, 'y duchas?', s6);
     check(s6.phase === PHASE.WAITING_HUMAN, 'a la segunda vez sin poder resolver, pasa a Bri');
 
