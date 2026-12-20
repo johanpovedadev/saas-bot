@@ -85,7 +85,7 @@ function removeProfessional(businessKey, professionalId) {
 /**
  * @returns {{ok:boolean, appointment?:object, error?:string}}
  */
-function bookAppointment(businessKey, { professionalId, phone, customerName, serviceName, startsAt, durationMinutes }) {
+function bookAppointment(businessKey, { professionalId, phone, customerName, serviceName, startsAt, durationMinutes, consentAt, notes }) {
     if (!businessKey || !phone || !startsAt) return { ok: false, error: 'missing_fields' };
     const all = readAll();
     const business = ensureBusiness(all, businessKey);
@@ -109,7 +109,12 @@ function bookAppointment(businessKey, { professionalId, phone, customerName, ser
         createdAt: new Date().toISOString(),
         remindedAt: null,
         dayBeforeRemindedAt: null,
-        calendarEventId: null
+        calendarEventId: null,
+        // Demo odontología (20 dic 2026): cuándo autorizó el tratamiento de sus datos (Ley 1581) y una nota corta del
+        // agente (p. ej. "paciente menor, acudiente: X"). Opcionales: los negocios de antes no los mandan.
+        consentAt: consentAt || null,
+        notes: notes ? String(notes).slice(0, 200) : null,
+        confirmedAt: null
     };
     business.appointments.push(appointment);
     writeAll(all);
@@ -159,6 +164,7 @@ function rescheduleAppointment(businessKey, appointmentId, newStartsAt) {
     appointment.startsAt = newStartsAt;
     appointment.remindedAt = null;
     appointment.dayBeforeRemindedAt = null;
+    appointment.confirmedAt = null;
     writeAll(all);
     return { ok: true, appointment };
 }
@@ -230,6 +236,16 @@ function markDayBeforeReminded(businessKey, appointmentId) {
     writeAll(all);
 }
 
+/** El paciente confirmó su asistencia (respondió "sí" al recordatorio del día antes). */
+function markConfirmed(businessKey, appointmentId) {
+    const all = readAll();
+    const appointment = all[businessKey] && all[businessKey].appointments.find(a => a.id === appointmentId);
+    if (!appointment) return false;
+    appointment.confirmedAt = new Date().toISOString();
+    writeAll(all);
+    return true;
+}
+
 // Las operaciones que leen-modifican-escriben van con candado entre procesos
 // (varios bots comparten este archivo) - ver utils/sharedJsonFile.js.
 module.exports = sharedJsonFile.lockedExports(STORE_PATH, {
@@ -244,5 +260,6 @@ module.exports = sharedJsonFile.lockedExports(STORE_PATH, {
     listAppointments,
     getAvailableSlots,
     markReminded,
-    markDayBeforeReminded
-}, ['addProfessional', 'removeProfessional', 'bookAppointment', 'attachCalendarEvent', 'rescheduleAppointment', 'cancelAppointment', 'markReminded', 'markDayBeforeReminded']);
+    markDayBeforeReminded,
+    markConfirmed
+}, ['addProfessional', 'removeProfessional', 'bookAppointment', 'attachCalendarEvent', 'rescheduleAppointment', 'cancelAppointment', 'markReminded', 'markDayBeforeReminded', 'markConfirmed']);
