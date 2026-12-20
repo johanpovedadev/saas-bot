@@ -137,7 +137,7 @@ let realUsersSnapshot = [];
 
         // Verifica que lastReportDate se guardó en la DB para el que no tenía sesión.
         const updated = financeStore.loadFinance(JID_NO_SESSION);
-        check(updated.lastReportDate === new Date().toDateString(), 'lastReportDate se persiste en la DB tras enviar el informe (no se re-envía si el bot se reinicia otra vez hoy)');
+        check(updated.lastReportDate === todayIso, 'lastReportDate se persiste en la DB con la fecha de Bogotá tras enviar el informe (no se re-envía si el bot se reinicia otra vez hoy)');
 
         console.log(failures === 0 ? '\nTodos los tests pasaron.' : `\n${failures} FALLOS`);
         process.exitCode = failures === 0 ? 0 : 1;

@@ -110,6 +110,7 @@ function limpiar() {
         assert.strictEqual(office.resumenNoche({ usuarios: 1, informes: 1 }), 'Informe de la noche: 1 informe (1 persona)');
         assert.strictEqual(office.resumenNoche({ usuarios: 4, informes: 2, errores: 2 }), 'Informe de la noche: 2 informes y 2 con error (4 personas)');
         assert.strictEqual(office.resumenNoche(undefined), 'Informe de la noche: terminó');
+        assert.strictEqual(office.resumenNoche({ skipped: true }), 'Informe de la noche: ya había uno en curso, no se repitió');
         assert.strictEqual(office.resumenSemana(0), 'Informe del sábado: nadie para enviar');
         assert.strictEqual(office.resumenSemana(2), 'Informe del sábado: 2 enviados');
         assert.strictEqual(office.resumir('uno\ndos'), 'uno');
