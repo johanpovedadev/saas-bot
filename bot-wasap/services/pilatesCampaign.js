@@ -130,6 +130,8 @@ async function runWeekConfirmation(sock, ctx, opts = {}) {
             us.briAgent.semana = plan.length ? { step: 'si_no', clases: plan, at: now.getTime() } : null;
         }
         await send(sock, client.jid, buildWeekMessage(client.nombre, plan), ctx);
+        // 20 dic 2026: queda anotado a quién se le preguntó, para que el informe del sábado diga quién falta por contestar.
+        try { pilatesStore.recordEvent('semana_pregunta', { jid: client.jid, name: client.nombre || '' }, now.getTime()); } catch (_) { /* solo registro */ }
     }, opts);
     logger.info(`pilatesCampaign: confirmación de semana enviada a ${result.sent}/${result.total} clientas`);
     return result;

@@ -59,7 +59,9 @@ lo dice todo en un mensaje ("el lunes a las 8 de la mañana"), se salta lo que y
 - Agenda dentro de su paquete ("Llevas 2 de 4 clases este mes 💪"); si ya lo usó todo, pasa a Bri.
 
 **Informe de la noche (entre 8:00 y 8:30 p. m., hora al azar), corto:** cortesías del día, quién reprogramó **y por qué**, salud, cancelaciones, y
-quién viene mañana con ✅ a quien confirmó.
+quién viene mañana con ✅ a quien confirmó. **El sábado** trae además la semana que viene, día por día con quién viene, y
+quién falta por contestar la pregunta de la semana (20 dic 2026). Cada mensaje programado sale **una sola vez al día**
+aunque el bot se reinicie: la marca queda en `data/horas_al_azar.json`.
 
 **Siempre:**
 

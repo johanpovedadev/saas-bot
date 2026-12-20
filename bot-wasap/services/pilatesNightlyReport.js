@@ -61,7 +61,48 @@ function buildReport(now = new Date()) {
     } else {
         lines.push(`📅 Mañana (${shortDate(isoOf(tomorrow))}): sin clases agendadas.`);
     }
+    if (now.getDay() === 6) lines.push(...weekLines(now, ev));
     return lines.join('\n');
+}
+
+/**
+ * Sábado (Johan, 20 dic 2026: "los sábados debe validar las clases de toda la semana"): la semana que viene completa,
+ * día por día con quién viene, y quién todavía no contesta la pregunta "¿te dejo las mismas clases?".
+ */
+function weekLines(now, ev) {
+    const out = [];
+    const mon = new Date(now.getFullYear(), now.getMonth(), now.getDate() + ((8 - now.getDay()) % 7 || 7), 12);
+    const days = [];
+    for (let i = 0; i < 7; i++) days.push(isoOf(new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + i, 12)));
+    const week = [];
+    let total = 0;
+    for (const iso of days) {
+        const bs = pilatesStore.getBookingsForDate(iso);
+        if (!bs.length) continue;
+        total += bs.length;
+        const slots = {};
+        for (const b of bs) (slots[b.start_time] = slots[b.start_time] || []).push(`${firstName(b.name)}${b.is_cortesia ? ' 🎁' : ''}`);
+        week.push(`• ${shortDate(iso)}: ${Object.keys(slots).sort().map((h) => `${shortTime(h)} ${slots[h].join(', ')}`).join(' · ')}`);
+    }
+    out.push(`🗓️ *Semana que viene* (${shortDate(days[0])} a ${shortDate(days[6])}): ${total ? `${total} ${total === 1 ? 'clase' : 'clases'}` : 'todavía sin clases agendadas'}`);
+    out.push(...week);
+    const asked = ev.filter((e) => e.type === 'semana_pregunta');
+    if (asked.length) {
+        // Contestó si después de la pregunta hay algo suyo (sí, no, agendó, movió o canceló). Se compara por chat y por
+        // nombre, porque WhatsApp a veces la identifica con su código interno (@lid) y no con su número.
+        const key = (n) => `n:${String(n || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()}`;
+        const answered = new Set();
+        for (const e of ev.filter((x) => ['semana', 'semana_no', 'agendo', 'reprogramo', 'cancelo'].includes(x.type))) {
+            if (e.jid) answered.add(e.jid);
+            if (e.name) answered.add(key(e.name));
+        }
+        const seen = new Set();
+        const pending = asked.filter((e) => !answered.has(e.jid) && !(e.name && answered.has(key(e.name))) && !seen.has(e.jid) && seen.add(e.jid));
+        out.push(pending.length
+            ? `⏳ Falta que respondan la pregunta de la semana: ${pending.map((e) => firstName(e.name)).join(', ')}`
+            : '✅ Todas respondieron la pregunta de la semana.');
+    }
+    return out;
 }
 
 /** Envía el informe una vez por día a la hora configurada. `notify(text)` le escribe a Bri (los admins del bot). */
@@ -75,4 +116,4 @@ function startNightlyReport(sock, ctx, notify) {
     logger.info(`pilatesNightlyReport: informe cada día a una hora al azar entre ${REPORT_FROM} y ${REPORT_TO}`);
 }
 
-module.exports = { buildReport, startNightlyReport };
+module.exports = { buildReport, startNightlyReport, weekLines };
