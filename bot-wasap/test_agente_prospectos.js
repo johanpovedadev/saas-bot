@@ -22,6 +22,8 @@
  * 16. Cambios mientras la IA piensa (Johan escribe, llega otro mensaje).
  * 17–22. Hasta el pago: piloto y datos de pago tal cual, comprobante → Johan valida, sin configuración no improvisa,
  *     nunca confirma un pago, Johan sigue después de la demo, seguimiento sin comprobante, "más adelante".
+ * 23–25. Flujo GUÍA: la guía tal cual y la pregunta de su negocio sin IA, GUÍA en el segundo mensaje, chat viejo,
+ *     sin archivo de guía, y el modo de prueba (PROSPECTOS_SOLO_NUMEROS).
  */
 
 process.env.NODE_ENV = 'test';
@@ -474,6 +476,55 @@ const R = {
         m.avanzar(5 * 24 * HORA); await m.tick();
         check(m.enviados.length === n && m.avisos.some((x) => /más adelante/.test(x)), 'no le vuelve a escribir y Johan queda enterado');
         check(A.horaBogota('2026-12-22T19:00') === Date.UTC(2026, 11, 23, 0, 0) && A.horaBogota('el martes') === null, 'lee la hora de la demo en hora de Bogotá (y si no la entiende, null)');
+    }
+
+    console.log('\n23) Flujo GUÍA: llega del comentario, recibe la guía tal cual y la pregunta de su negocio (sin IA)');
+    {
+        const m = montar({ respuestas: [R.preguntaDolor] });
+        await m.llega('GUÍA');
+        m.avanzar(2 * MIN); await m.tick();
+        check(m.prompts.length === 0, 'el primer turno de GUÍA no llama a la IA (cero tokens)');
+        check(m.enviados.length === 2, 'manda dos mensajes: la guía y la pregunta');
+        check(m.enviados[0].text === A.agenteConfig({}).guia && /Guía rápida/.test(m.enviados[0].text), 'el primero es la guía, tal cual está en config/guia_agente_citas.txt');
+        check(/mejorando el producto/.test(m.enviados[1].text) && /qué negocio manejas/i.test(m.enviados[1].text), 'el segundo dice que estamos mejorando el producto y pregunta qué negocio maneja');
+        check(!/https?:|wa\.me|\$\s?\d|\d+\s?mil\b/i.test(m.enviados.map((e) => e.text).join(' ')), 'ni la guía ni la pregunta traen enlaces ni precios');
+        const st = m.agente.estado(PHONE);
+        check(st.estado === 'conversando' && st.guiaEnviada === true && st.seguimientoEn > m.ahora(), 'queda conversando, con la guía marcada y el seguimiento de 48 h programado');
+        check(m.avisos.some((x) => /pidió la GUÍA/.test(x)), 'Johan se entera por Telegram de que alguien pidió la guía');
+        await m.llega('Tengo una barbería y se me quedan mensajes sin contestar mientras corto');
+        m.avanzar(2 * MIN); await m.tick();
+        check(m.prompts.length === 1 && /YA LE MANDASTE LA GUÍA/.test(m.prompts[0]), 'desde ahí sigue la IA, que sabe que ya mandó la guía');
+        check(m.enviados.length === 3, 'no vuelve a mandar la guía');
+    }
+
+    console.log('\n24) GUÍA en el segundo mensaje ("hola" y luego "GUÍA") y chat que no es nuevo');
+    {
+        const m = montar();
+        await m.llega('Hola');
+        m.avanzar(10 * 1000);
+        await m.llega('quiero la guía');
+        m.avanzar(2 * MIN); await m.tick();
+        check(m.enviados.length === 2 && /Guía rápida/.test(m.enviados[0].text), 'si "GUÍA" llega en el segundo mensaje también recibe la guía');
+        const v = montar();
+        v.hist.set(PHONE, [{ fromMe: false, text: 'hola, ¿arreglan Mac?', timestamp: new Date(v.ahora() - 9 * 24 * HORA).toISOString() }]);
+        await v.llega('GUÍA');
+        v.avanzar(2 * MIN); await v.tick();
+        check(v.enviados.length === 0 && v.agente.estado(PHONE).estado === 'viejo', 'a un chat que ya existía no le escribe (Johan lo atiende)');
+        const sin = montar({ env: { PROSPECTOS_GUIA_PATH: '/no/existe.txt' }, respuestas: [R.preguntaNegocio] });
+        await sin.llega('GUÍA');
+        sin.avanzar(2 * MIN); await sin.tick();
+        check(sin.prompts.length === 1 && sin.enviados.length === 1, 'sin archivo de guía no improvisa una: sigue el flujo normal con la IA');
+    }
+
+    console.log('\n25) Modo de prueba: con PROSPECTOS_SOLO_NUMEROS solo les contesta a esos números');
+    {
+        const PRUEBA = '573009998877@c.us';
+        const m = montar({ env: { PROSPECTOS_SOLO_NUMEROS: '573009998877' } });
+        await m.llega('GUÍA');
+        await m.llega('GUÍA', { phone: PRUEBA });
+        m.avanzar(2 * MIN); await m.tick();
+        check(m.enviados.length === 2 && m.enviados.every((e) => e.phone === PRUEBA), 'solo el número de prueba recibe la guía y la pregunta');
+        check(m.agente.estado(PHONE) === null, 'el otro chat ni se anota: queda intacto para Johan');
     }
 
     console.log(`\n${total - fallas}/${total} pruebas pasaron`);

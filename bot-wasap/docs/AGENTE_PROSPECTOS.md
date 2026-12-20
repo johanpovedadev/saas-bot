@@ -87,6 +87,32 @@ Para apagarlo: `prospectos=0`. Variables (todas opcionales): `PROSPECTOS_SEGUIMI
 `PROSPECTOS_MAX_SEGUIMIENTOS` (1), `PROSPECTOS_MAX_RESPUESTAS` (20), `PROSPECTOS_POST_DEMO_HORAS` (2), `PROSPECTOS_PALABRAS`
 (agente, lion, video, citas, bot, fundador), `PROSPECTOS_IGNORAR` (números que nunca contesta).
 
+## Flujo GUÍA (20 dic 2026)
+
+Los pasos que dictó Johan para quien comenta **GUÍA** en Instagram, TikTok o YouTube:
+
+1. Se le responde el comentario en público: "te envié la guía por privado" (agente de comentarios de AGentVents).
+2. Le llega un privado con el enlace al WhatsApp 313, avisándole que allá le llega la guía (Instagram y Facebook;
+   en YouTube y TikTok no hay privado, así que el 313 va en la respuesta pública).
+3. Escribe "GUÍA" al 313 y **este agente** le manda la guía tal cual (`config/guia_agente_citas.txt`), sin IA.
+4. Enseguida le pregunta: "Estamos mejorando el producto y nos gustaría saber más de ti 🙌 ¿Qué negocio manejas y
+   qué es lo que más te complica hoy con los mensajes o las citas?". Su número ya queda en el 313 y en el CRM para el
+   seguimiento.
+5. Desde su respuesta sigue la IA como siempre: una pregunta a la vez hasta acordar la demo, con un seguimiento a las 48 h.
+
+En fácil: la guía es un "folleto" que el agente entrega sin pensar (no gasta IA), y la pregunta abre la conversación.
+Técnico: un turno determinístico antes del primer turno de la IA (`turnoGuia`). Para recordarlo: "primero el folleto,
+después la charla".
+
+Variables: `PROSPECTOS_GUIA_PATH` (otro archivo de guía; si no existe, no improvisa una y sigue el flujo normal),
+`PROSPECTOS_PREGUNTA_GUIA` (cambiar la pregunta) y `PROSPECTOS_SOLO_NUMEROS` (modo de prueba: solo contesta a esos
+números; en Oracle es `PROSPECTOS_SOLO_NUMEROS_313` en `~/lion-stack/.env`).
+
+### Probarlo sin molestar a nadie
+
+Con el agente prendido y `PROSPECTOS_SOLO_NUMEROS_313=57XXXXXXXXXX` (un número tuyo que nunca le haya escrito al 313),
+solo ese número recibe respuestas; los demás chats nuevos ni se tocan. Escribe "GUÍA" desde ese número.
+
 ## Para los videos
 
 Ayuda que el video diga una palabra para escribir, por ejemplo **"escríbeme AGENTE al WhatsApp"**: así el agente
