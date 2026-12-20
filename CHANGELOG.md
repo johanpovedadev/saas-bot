@@ -22,6 +22,9 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
   313 (`services/agenteProspectos.js`), se prende con `escucha_313.sh prospectos=1`. Prueba
   `test_agente_prospectos.js` (IA simulada), simulador `scripts/probar_agente_prospectos.js`. Ver
   `bot-wasap/docs/AGENTE_PROSPECTOS.md`.
+  **Hasta el pago:** después de la hora de la demo pregunta qué le pareció y manda la oferta del piloto
+  (`PROSPECTOS_PILOTO_313`, tal cual); si acepta, manda los datos de pago (`PROSPECTOS_PAGO_313`, tal cual) y pide el
+  comprobante; cuando llega, avisa a Johan para que él valide. Nunca confirma un pago ni inventa precios o cuentas.
 - **Bri tiene su propia asistente en el bot de Pilates** (Johan, 20 dic 2026). Bri le escribe al bot desde su número
   ("agéndale a Andrea todo el mes los lunes a las 6 p. m.", "quítale las clases de la semana que viene", "de ahora en
   adelante las clases son de lunes a sábado en los mismos horarios", "¿cómo está el horario?") y el cambio se aplica

@@ -9,6 +9,12 @@
  * escribir UNA vez con algo de valor. Si acuerdan la demo, si la persona pide hablar con Johan, si se molesta o si el
  * agente no está seguro, le avisa a Johan por Telegram y se queda callado en ese chat.
  *
+ * Hasta el pago (Johan, 20 dic 2026: "desde que el lead entra… hasta que yo simplemente llegara a validar que ya
+ * pagaron"): después de la hora de la demo, el agente le pregunta qué le pareció y le ofrece el piloto (el texto de
+ * PROSPECTOS_PILOTO, tal cual). Si dice que sí, le manda los datos de pago (PROSPECTOS_PAGO, tal cual) y le pide el
+ * comprobante. Cuando llega el comprobante, le dice que Johan lo revisa y le avisa a Johan para que él valide. El agente
+ * NUNCA confirma un pago ni inventa precios o cuentas: si esas dos variables están vacías, le pasa el chat a Johan.
+ *
  * Qué NO hace (a propósito):
  *  - No le habla a nadie que ya tenía chat con el 313 (amigos, clientes, la tienda): solo conversaciones NUEVAS.
  *  - No le habla a quien la IA no ve como prospecto del agente de WhatsApp (una reparación, un Mac, un saludo suelto).
@@ -30,7 +36,16 @@ const MIN = 60 * 1000;
 const HORA = 60 * MIN;
 
 // Estados de un chat. Los "finales" no vuelven a recibir mensajes del agente.
-const FINALES = new Set(['viejo', 'no_es', 'johan', 'pasado', 'demo']);
+const FINALES = new Set(['viejo', 'no_es', 'johan', 'pasado', 'pago_por_validar']);
+// Etapas en las que, si la persona deja de contestar, se le hace el seguimiento.
+const SEGUIBLES = new Set(['conversando', 'post_demo', 'pago']);
+const ETAPA = {
+    nuevo: 'primer mensaje',
+    conversando: 'conversando para acordar la demo',
+    demo: 'demo ya acordada',
+    post_demo: 'después de la demo, ya le ofreciste el piloto',
+    pago: 'ya le mandaste los datos de pago, esperas el comprobante'
+};
 
 function lista(v) {
     return String(v || '').split(',').map((x) => x.trim()).filter(Boolean);
@@ -52,7 +67,7 @@ function agenteConfig(env = process.env) {
         ignorar: new Set(lista(env.PROSPECTOS_IGNORAR || env.ESCUCHA_IGNORAR || '573138777115').map((x) => x.replace(/\D/g, ''))),
         seguimientoHoras: num(env.PROSPECTOS_SEGUIMIENTO_HORAS, 48),
         maxSeguimientos: num(env.PROSPECTOS_MAX_SEGUIMIENTOS, 1),
-        maxRespuestas: num(env.PROSPECTOS_MAX_RESPUESTAS, 12),
+        maxRespuestas: num(env.PROSPECTOS_MAX_RESPUESTAS, 20),
         // Espera antes de contestar (como una persona que agarra el celular), y para juntar varios mensajes seguidos.
         esperaMinSeg: num(env.PROSPECTOS_ESPERA_MIN_SEG, 25),
         esperaMaxSeg: num(env.PROSPECTOS_ESPERA_MAX_SEG, 70),
@@ -62,6 +77,12 @@ function agenteConfig(env = process.env) {
         // Horario del seguimiento (lunes a sábado). Nunca un domingo ni de noche.
         seguimientoDesde: num(env.PROSPECTOS_SEGUIMIENTO_DESDE, 9 * 60),
         seguimientoHasta: num(env.PROSPECTOS_SEGUIMIENTO_HASTA, 18 * 60 + 30),
+        // Hasta el pago. Johan los escribe en ~/lion-stack/.env; el agente los manda TAL CUAL, nunca los inventa.
+        // Vacíos = cuando la persona quiere arrancar, el chat pasa a Johan.
+        piloto: String(env.PROSPECTOS_PILOTO || '').replace(/\\n/g, '\n').trim(),
+        pago: String(env.PROSPECTOS_PAGO || '').replace(/\\n/g, '\n').trim(),
+        // Horas después de la hora de la demo para preguntar qué le pareció.
+        postDemoHoras: num(env.PROSPECTOS_POST_DEMO_HORAS, 2),
         storePath: env.PROSPECTOS_STORE_PATH || path.join(__dirname, '..', 'data', 'prospectos_agente.json'),
         label: env.LION_READONLY_BOT_NAME || '313'
     };
@@ -137,6 +158,7 @@ function formatearHistorial(historial) {
 function armarPrompt({ historial, estado, modo, cfg, ahora }) {
     const b = bogota(ahora);
     const nuevo = !estado || !estado.estado || estado.estado === 'nuevo';
+    const etapa = (estado && estado.estado) || 'nuevo';
     const base = [
         'Eres el agente de WhatsApp de Johan en su número 313 (Bogotá, Colombia). Escribes como Johan: español de Colombia,',
         'cercano, natural, frases cortas (máximo 3 líneas por mensaje), un emoji como mucho (🦁 está bien). Nada de textos largos.',
@@ -170,6 +192,23 @@ function armarPrompt({ historial, estado, modo, cfg, ahora }) {
             '- "no_se": no se puede saber (por ejemplo solo "hola", "info" o un audio sin contexto). Entonces respuesta vacía y accion "callar": Johan lo revisa.'
         );
     }
+    base.push('', `ETAPA DE ESTE CHAT: ${ETAPA[etapa] || etapa}${estado && estado.negocio ? `. Negocio: ${estado.negocio}` : ''}${estado && estado.demo ? `. Demo: ${estado.demo}` : ''}${etapa === 'post_demo' || etapa === 'pago' ? `. Piloto ya ofrecido: ${estado && estado.pilotoOfrecido ? 'sí' : 'no'}` : ''}.`);
+    if (modo === 'post_demo') base.push('YA PASÓ LA HORA DE LA DEMO: escríbele para saber qué le pareció.');
+    if (etapa === 'demo' && modo !== 'post_demo') {
+        base.push('La demo ya está acordada. Contesta corto lo que pregunte y recuérdale la demo. Si quiere cambiar la hora o cancelarla: accion "pasar_a_johan". No ofrezcas nada más todavía.');
+    }
+    if (modo === 'post_demo' || etapa === 'post_demo' || etapa === 'pago') {
+        base.push(
+            '',
+            'DESPUÉS DE LA DEMO (hasta el pago):',
+            cfg.piloto
+                ? '- Si aún no le has ofrecido el piloto: pregúntale corto qué le pareció la demo y ofrécele arrancar el piloto. accion = "ofrecer_piloto" (el programa manda después el texto exacto del piloto con su valor; tú NO escribas precios).'
+                : '- Todavía no hay oferta de piloto configurada: pregúntale qué le pareció y, si quiere arrancar, accion = "pasar_a_johan" con una frase de que Johan le manda los detalles.',
+            '- Si ya le ofreciste el piloto y dice que sí, quiere arrancar o pregunta cómo pagar: accion = "enviar_pago" y en respuesta una frase corta como "Listo, te dejo los datos para el pago" (el programa manda los datos exactos; tú NO escribas números de cuenta ni valores).',
+            '- Si ya tiene los datos de pago y manda el comprobante (una imagen, un documento) o dice que ya pagó: accion = "comprobante" y en respuesta algo como "¡Gracias! Johan lo revisa y te confirma". NUNCA digas que el pago está confirmado o aprobado: eso solo lo hace Johan.',
+            '- Si tiene dudas, contéstalas corto y vuelve a la pregunta. Si dice que no o que más adelante: respeta, despídete amable (sin insistir) y accion = "cerrar".'
+        );
+    }
     if (modo === 'seguimiento') {
         base.push(
             '',
@@ -184,8 +223,8 @@ function armarPrompt({ historial, estado, modo, cfg, ahora }) {
         formatearHistorial(historial) || '(vacía)',
         '',
         'Devuelve EXCLUSIVAMENTE un JSON válido, sin texto antes ni después:',
-        '{"es_prospecto":"si"|"no"|"no_se","accion":"responder"|"pasar_a_johan"|"callar","respuesta":"<lo que le escribes, o vacío>",',
-        '"negocio":"<tipo de negocio si ya lo sabes, o vacío>","demo":{"acordada":true|false,"cuando":"<día y hora acordados, o vacío>"},',
+        '{"es_prospecto":"si"|"no"|"no_se","accion":"responder"|"pasar_a_johan"|"callar"|"ofrecer_piloto"|"enviar_pago"|"comprobante"|"cerrar","respuesta":"<lo que le escribes, o vacío>",',
+        '"negocio":"<tipo de negocio si ya lo sabes, o vacío>","demo":{"acordada":true|false,"cuando":"<día y hora acordados en palabras, o vacío>","fecha_hora":"<la misma fecha y hora en formato 2026-12-22T19:00, hora de Bogotá, o vacío>"},',
         '"motivo":"<en pocas palabras por qué decidiste eso>"}'
     );
     return base.join('\n');
@@ -204,6 +243,7 @@ function motivoParaNoMandar(text) {
     if (/\b3\d{2}[\s.-]?\d{3}[\s.-]?\d{4}\b/.test(t)) return 'trae un número de teléfono';
     if (/asistente virtual/i.test(t)) return 'se presenta como asistente virtual';
     if (/\bsoy (una persona|humano|humana|johan)\b/i.test(t)) return 'dice que es una persona';
+    if (/pago (confirmado|aprobado|recibido y confirmado)|confirm(o|amos) (el|tu) pago|ya qued[oó] (pagado|activo)/i.test(t)) return 'da por confirmado un pago';
     return null;
 }
 
@@ -214,11 +254,19 @@ function leerJson(raw) {
     try { return JSON.parse(s); } catch (_) { return null; }
 }
 
+/** "2026-12-22T19:00" (hora de Bogotá) → milisegundos, o null si no se entiende. */
+function horaBogota(v) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{1,2}):(\d{2})/.exec(String(v || '').trim());
+    if (!m) return null;
+    const ms = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4] + 5, +m[5]);
+    return Number.isFinite(ms) ? ms : null;
+}
+
 function normalizarDecision(raw) {
     const d = leerJson(raw);
     if (!d || typeof d !== 'object') return null;
     const es = ['si', 'no', 'no_se'].includes(d.es_prospecto) ? d.es_prospecto : 'no_se';
-    const accion = ['responder', 'pasar_a_johan', 'callar'].includes(d.accion) ? d.accion : 'callar';
+    const accion = ['responder', 'pasar_a_johan', 'callar', 'ofrecer_piloto', 'enviar_pago', 'comprobante', 'cerrar'].includes(d.accion) ? d.accion : 'callar';
     const demo = d.demo && typeof d.demo === 'object' ? d.demo : {};
     return {
         esProspecto: es,
@@ -227,6 +275,7 @@ function normalizarDecision(raw) {
         negocio: String(d.negocio || '').trim().slice(0, 80),
         demoAcordada: demo.acordada === true,
         demoCuando: String(demo.cuando || '').trim().slice(0, 120),
+        demoEn: horaBogota(demo.fecha_hora),
         motivo: String(d.motivo || '').trim().slice(0, 200)
     };
 }
@@ -288,6 +337,13 @@ function createAgenteProspectos(cfg, deps = {}) {
             // ¿Es un mensaje que mandó el agente (el eco de Evolution)? Entonces no es Johan.
             if (st && Array.isArray(st.enviados) && a.id && st.enviados.includes(a.id)) return 'eco';
             if (st && st.enviando && String(a.text || '').trim() === String(st.enviando).trim()) return 'eco';
+            // Con la demo acordada es normal que Johan escriba (confirmar la hora): se anota y el agente no se mete,
+            // pero el chat no pasa a ser suyo todavía. Si Johan escribe después de la hora de la demo, ahí sí es suyo.
+            if (st && st.estado === 'demo') {
+                fijarEstado(d, a.phone, { johanUltimo: now(), pendiente: false });
+                guardar(d);
+                return 'johan-demo';
+            }
             // Johan escribió en el chat: desde ya es suyo (también si fue él quien escribió primero).
             if (!st || !FINALES.has(st.estado)) {
                 fijarEstado(d, a.phone, { estado: 'johan', pendiente: false, motivo: 'Johan escribió en el chat' });
@@ -297,6 +353,12 @@ function createAgenteProspectos(cfg, deps = {}) {
         }
 
         if (st && FINALES.has(st.estado)) return st.estado;
+        // Demo acordada y Johan ya está hablando con la persona: el agente no se mete hasta después de la demo.
+        if (st && st.estado === 'demo' && st.johanUltimo) {
+            fijarEstado(d, a.phone, { ultimoCliente: now() });
+            guardar(d);
+            return 'johan-habla';
+        }
 
         // Chat que ya existía antes (hay mensajes anteriores a este): no es una conversación nueva del video.
         if (!st) {
@@ -321,7 +383,7 @@ function createAgenteProspectos(cfg, deps = {}) {
         const espera = (cfg.esperaMinSeg + Math.floor(random() * Math.max(1, cfg.esperaMaxSeg - cfg.esperaMinSeg))) * 1000;
         const cuando = siguienteVentana(now() + espera, cfg.contestaDesde, cfg.contestaHasta);
         fijarEstado(d, a.phone, {
-            estado: st && st.estado ? (st.estado === 'frio' ? 'conversando' : st.estado) : 'nuevo',
+            estado: st && st.estado ? (st.estado === 'frio' ? (st.etapaAntes || 'conversando') : st.estado) : 'nuevo',
             pendiente: true,
             responderEn: cuando,
             ultimoCliente: now(),
@@ -405,15 +467,26 @@ function createAgenteProspectos(cfg, deps = {}) {
         if (decision.accion === 'callar') {
             // En una conversación ("gracias, lo pienso"): no contesta y queda el seguimiento de 48 h. En un seguimiento:
             // la IA vio que no vale la pena insistir, así que el chat queda frío sin escribir.
-            const cambios = modo === 'seguimiento'
-                ? { estado: 'frio', seguimientoEn: null }
+            let cambios = modo === 'seguimiento'
+                ? { estado: 'frio', etapaAntes: st.estado, seguimientoEn: null }
                 : { seguimientoEn: st.ultimoAgente ? programarSeguimiento(st) : null };
+            if (modo === 'post_demo') cambios = { estado: 'post_demo', seguimientoEn: programarSeguimiento({ ultimoAgente: now() }) };
             fijarEstado(d, phone, { pendiente: false, negocio: decision.negocio || st.negocio || '', ...cambios });
             guardar(d);
             return 'callar';
         }
 
         if ((st.respuestas || 0) >= cfg.maxRespuestas) decision.accion = 'pasar_a_johan';
+        // Sin oferta o sin datos de pago configurados, el agente no improvisa: le pasa el chat a Johan.
+        let faltaConfig = '';
+        if (decision.accion === 'ofrecer_piloto' && !cfg.piloto) faltaConfig = 'quiere saber del piloto y no tengo la oferta configurada (PROSPECTOS_PILOTO)';
+        if (decision.accion === 'enviar_pago' && !cfg.pago) faltaConfig = 'quiere arrancar el piloto y no tengo los datos de pago configurados (PROSPECTOS_PAGO)';
+        if (faltaConfig) {
+            decision.accion = 'pasar_a_johan';
+            decision.motivo = faltaConfig;
+            decision.respuesta = '¡Qué bien! Johan te escribe hoy mismo con los detalles para arrancar 🙌';
+        }
+        const yaHayDemo = ['demo', 'post_demo', 'pago'].includes(st.estado);
 
         const malo = motivoParaNoMandar(decision.respuesta);
         if (malo) {
@@ -429,11 +502,41 @@ function createAgenteProspectos(cfg, deps = {}) {
         if (!ok) return 'error';
 
         const negocio = d.chats[phone].negocio ? ` (${d.chats[phone].negocio})` : '';
-        if (decision.demoAcordada) {
-            fijarEstado(d, phone, { estado: 'demo', demo: decision.demoCuando || 'por confirmar', seguimientoEn: null });
+        if (decision.demoAcordada && !yaHayDemo) {
+            fijarEstado(d, phone, { estado: 'demo', demo: decision.demoCuando || 'por confirmar', demoEn: decision.demoEn, seguimientoEn: null });
             guardar(d);
-            await avisar(`📅 Agente de prospectos: ${quien}${negocio} quiere la demo: ${decision.demoCuando || 'día por confirmar'}\nConfírmale tú la hora. Desde ahora el chat es tuyo.`);
+            const despues = decision.demoEn
+                ? `Después de la demo le pregunto qué le pareció y le ofrezco el piloto${cfg.piloto ? '' : ' (aún no tengo la oferta configurada: si quiere arrancar, te lo paso)'}.`
+                : 'No entendí la hora exacta, así que después de la demo sigues tú.';
+            await avisar(`📅 Agente de prospectos: ${quien}${negocio} quiere la demo: ${decision.demoCuando || 'día por confirmar'}\nConfírmale tú la hora. ${despues}`);
             return 'demo';
+        }
+        if (decision.accion === 'ofrecer_piloto') {
+            const ok2 = await mandar(d, phone, d.chats[phone], cfg.piloto);
+            if (!ok2) return 'error';
+            fijarEstado(d, phone, { estado: 'post_demo', pilotoOfrecido: true, seguimientos: 0, seguimientoEn: programarSeguimiento(d.chats[phone]) });
+            guardar(d);
+            return 'piloto';
+        }
+        if (decision.accion === 'enviar_pago') {
+            const ok2 = await mandar(d, phone, d.chats[phone], `${cfg.pago}\n\nCuando pagues, me mandas el comprobante por aquí 🙌`);
+            if (!ok2) return 'error';
+            fijarEstado(d, phone, { estado: 'pago', seguimientos: 0, seguimientoEn: programarSeguimiento(d.chats[phone]) });
+            guardar(d);
+            await avisar(`💳 Agente de prospectos: ${quien}${negocio} quiere arrancar el piloto. Le mandé los datos de pago y le pedí el comprobante.`);
+            return 'pago';
+        }
+        if (decision.accion === 'comprobante') {
+            fijarEstado(d, phone, { estado: 'pago_por_validar', seguimientoEn: null });
+            guardar(d);
+            await avisar(`💰 Agente de prospectos: ${quien}${negocio} mandó el comprobante de pago.\nRevísalo tú en el WhatsApp y confírmale. Yo no le confirmé nada.\nÚltimo mensaje: «${corto(ultimo && ultimo.text)}»`);
+            return 'comprobante';
+        }
+        if (decision.accion === 'cerrar') {
+            fijarEstado(d, phone, { estado: 'frio', etapaAntes: d.chats[phone].estado, seguimientoEn: null });
+            guardar(d);
+            await avisar(`👋 Agente de prospectos: ${quien}${negocio} dijo que no o que más adelante. Me despedí y no le vuelvo a escribir.\nÚltimo mensaje: «${corto(ultimo && ultimo.text)}»`);
+            return 'cerrado';
         }
         if (decision.accion === 'pasar_a_johan') {
             fijarEstado(d, phone, { estado: 'pasado', motivo: decision.motivo || 'pasar a Johan', seguimientoEn: null });
@@ -442,6 +545,7 @@ function createAgenteProspectos(cfg, deps = {}) {
             return 'pasado';
         }
         const cur = d.chats[phone];
+        if (modo === 'post_demo') fijarEstado(d, phone, { estado: 'post_demo' });
         if (modo === 'seguimiento') fijarEstado(d, phone, { seguimientos: (cur.seguimientos || 0) + 1 });
         fijarEstado(d, phone, { seguimientoEn: programarSeguimiento(d.chats[phone]) });
         guardar(d);
@@ -462,9 +566,22 @@ function createAgenteProspectos(cfg, deps = {}) {
                     hechos.push([phone, await turno(d, phone, 'responder')]);
                     continue;
                 }
-                if (st.estado === 'conversando' && !st.pendiente && st.seguimientoEn && st.seguimientoEn <= t) {
+                // Después de la demo: a las N horas de la hora acordada, pregunta qué le pareció y ofrece el piloto.
+                if (st.estado === 'demo' && !st.pendiente && st.demoEn && t >= st.demoEn + cfg.postDemoHoras * HORA) {
+                    if (st.johanUltimo && st.johanUltimo > st.demoEn) {
+                        fijarEstado(d, phone, { estado: 'johan', motivo: 'Johan siguió el chat después de la demo' });
+                        guardar(d);
+                        hechos.push([phone, 'johan']);
+                        continue;
+                    }
+                    const v = siguienteVentana(t, cfg.seguimientoDesde, cfg.seguimientoHasta, (dia) => dia !== 0);
+                    if (v > t) continue;
+                    hechos.push([phone, await turno(d, phone, 'post_demo')]);
+                    continue;
+                }
+                if (SEGUIBLES.has(st.estado) && !st.pendiente && st.seguimientoEn && st.seguimientoEn <= t) {
                     if ((st.seguimientos || 0) >= cfg.maxSeguimientos) {
-                        fijarEstado(d, phone, { estado: 'frio', seguimientoEn: null });
+                        fijarEstado(d, phone, { estado: 'frio', etapaAntes: st.estado, seguimientoEn: null });
                         guardar(d);
                         const negocio = st.negocio ? ` (${st.negocio})` : '';
                         await avisar(`🧊 Agente de prospectos: ${prettyPhone(phone)}${negocio} no contestó ni el seguimiento. No le vuelvo a escribir; si quieres, retómalo tú con otra oferta.`);
@@ -541,5 +658,5 @@ function startAgenteProspectos(env = process.env, { evo, chatHistory, sendTelegr
 
 module.exports = {
     agenteConfig, createAgenteProspectos, startAgenteProspectos, armarPrompt, motivoParaNoMandar, normalizarDecision,
-    siguienteVentana, bogota, fileStore, memoryStore, geminiKey, createGeminiAi, FINALES
+    siguienteVentana, bogota, fileStore, memoryStore, geminiKey, createGeminiAi, horaBogota, FINALES
 };

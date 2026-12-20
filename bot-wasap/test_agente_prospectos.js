@@ -19,6 +19,9 @@
  * 13. "Pasar a Johan" (pide hablar con él o se molesta): manda la frase corta, avisa y se calla.
  * 14. Números ignorados (el propio 313) y la instrucción a la IA (sin precios, honesta si preguntan si es bot).
  * 15. Evolution: sendText manda al endpoint correcto y la escucha arranca sin el agente por defecto.
+ * 16. Cambios mientras la IA piensa (Johan escribe, llega otro mensaje).
+ * 17–22. Hasta el pago: piloto y datos de pago tal cual, comprobante → Johan valida, sin configuración no improvisa,
+ *     nunca confirma un pago, Johan sigue después de la demo, seguimiento sin comprobante, "más adelante".
  */
 
 process.env.NODE_ENV = 'test';
@@ -82,7 +85,13 @@ const R = {
     preguntaNegocio: { es_prospecto: 'si', accion: 'responder', respuesta: '¡Hola! Qué bueno que escribiste 🦁 ¿Qué negocio tienes?', negocio: '', demo: { acordada: false, cuando: '' }, motivo: 'vino por el video' },
     preguntaDolor: { es_prospecto: 'si', accion: 'responder', respuesta: 'Una barbería, qué bien. ¿Quién te contesta hoy el WhatsApp mientras atiendes?', negocio: 'barbería', demo: { acordada: false, cuando: '' }, motivo: 'ya sé el negocio' },
     ofreceDemo: { es_prospecto: 'si', accion: 'responder', respuesta: 'Te entiendo. ¿Te muestro en 15 minutos cómo respondería con tu barbería? ¿Martes 7 p. m. o miércoles 7:30 p. m.?', negocio: 'barbería', demo: { acordada: false, cuando: '' }, motivo: 'ofrezco demo' },
-    demoOk: { es_prospecto: 'si', accion: 'responder', respuesta: 'Listo, martes 7 p. m. Johan te escribe para confirmar 🙌', negocio: 'barbería', demo: { acordada: true, cuando: 'martes 22 dic, 7 p. m.' }, motivo: 'eligió' },
+    demoOk: { es_prospecto: 'si', accion: 'responder', respuesta: 'Listo, martes 7 p. m. Johan te escribe para confirmar 🙌', negocio: 'barbería', demo: { acordada: true, cuando: 'martes 22 dic, 7 p. m.', fecha_hora: '2026-12-22T19:00' }, motivo: 'eligió' },
+    enDemo: { es_prospecto: 'si', accion: 'responder', respuesta: 'Solo tener el celular a mano 🙌 Nos vemos el martes a las 7.', negocio: 'barbería', demo: { acordada: true, cuando: 'martes 22 dic, 7 p. m.' }, motivo: 'pregunta antes de la demo' },
+    postDemo: { es_prospecto: 'si', accion: 'ofrecer_piloto', respuesta: '¿Qué te pareció la demo? Si quieres, arrancamos con tu barbería esta semana.', negocio: 'barbería', demo: { acordada: true }, motivo: 'después de la demo' },
+    quierePagar: { es_prospecto: 'si', accion: 'enviar_pago', respuesta: 'Listo, te dejo los datos para el pago 👇', negocio: 'barbería', demo: { acordada: true }, motivo: 'aceptó el piloto' },
+    comprobante: { es_prospecto: 'si', accion: 'comprobante', respuesta: '¡Gracias! Johan lo revisa y te confirma 🙌', negocio: 'barbería', demo: { acordada: true }, motivo: 'mandó el comprobante' },
+    pagoConfirmado: { es_prospecto: 'si', accion: 'comprobante', respuesta: 'Listo, pago confirmado, ya quedó activo', negocio: 'barbería', demo: { acordada: true }, motivo: '' },
+    masAdelante: { es_prospecto: 'si', accion: 'cerrar', respuesta: 'Claro que sí, sin afán. Aquí quedo para cuando quieras 🙌', negocio: 'barbería', demo: { acordada: true }, motivo: 'más adelante' },
     amigo: { es_prospecto: 'no', accion: 'callar', respuesta: '', negocio: '', demo: { acordada: false }, motivo: 'es un amigo' },
     noSe: { es_prospecto: 'no_se', accion: 'callar', respuesta: '', negocio: '', demo: { acordada: false }, motivo: 'solo saludó' },
     conPrecio: { es_prospecto: 'si', accion: 'responder', respuesta: 'Vale $30.000 al mes, ¿te animas?', negocio: '', demo: { acordada: false }, motivo: '' },
@@ -184,7 +193,7 @@ const R = {
 
     console.log('\n7) Conversación completa hasta la demo');
     {
-        const m = montar({ respuestas: [R.preguntaNegocio, R.preguntaDolor, R.ofreceDemo, R.demoOk] });
+        const m = montar({ respuestas: [R.preguntaNegocio, R.preguntaDolor, R.ofreceDemo, R.demoOk, R.enDemo] });
         await m.llega('Hola! vi el video del león, me interesa el agente');
         m.avanzar(2 * MIN); await m.tick();
         await m.llega('tengo una barbería');
@@ -200,7 +209,9 @@ const R = {
         check(m.avisos.some((x) => /quiere la demo: martes 22 dic, 7 p\. m\./.test(x) && /barbería/.test(x)), 'avisa a Johan con el negocio y el día');
         await m.llega('¿y qué necesito?');
         m.avanzar(3 * MIN); await m.tick();
-        check(m.enviados.length === 4, 'después de la demo el chat es de Johan: el agente no sigue');
+        check(m.enviados.length === 5 && /martes/.test(m.enviados[4].text), 'antes de la demo contesta corto y le recuerda la demo');
+        check(m.avisos.filter((x) => /quiere la demo/.test(x)).length === 1, 'no vuelve a avisar la demo dos veces');
+        check(/La demo ya está acordada/.test(m.prompts[4]), 'la IA sabe que la demo ya está acordada');
     }
 
     console.log('\n8) La IA trae precio o enlace: no se manda');
@@ -356,6 +367,113 @@ const R = {
         m3.avanzar(2 * MIN); await m3.tick();
         m3.avanzar(51 * HORA); await m3.tick(); await m3.tick(); await m3.tick();
         check(m3.prompts.length === 2 && m3.agente.estado(PHONE).estado === 'frio' && m3.enviados.length === 1, 'seguimiento que la IA calla: queda frío, sin repetir');
+    }
+
+    console.log('\n17) Hasta el pago: piloto, datos de pago, comprobante');
+    const PILOTO = 'Piloto de 30 días: el agente con tus citas, yo lo dejo funcionando contigo. Valor: (el que Johan ponga)';
+    const PAGO = 'Nequi a nombre de Johan: (los datos que Johan ponga)';
+    const CONPAGO = { PROSPECTOS_PILOTO: PILOTO, PROSPECTOS_PAGO: PAGO };
+    async function hastaDemo(m) {
+        await m.llega('Hola! vi el video del león, tengo una barbería');
+        m.avanzar(2 * MIN); await m.tick();
+        await m.llega('el martes a las 7 me sirve');
+        m.avanzar(2 * MIN); await m.tick();
+    }
+    {
+        const m = montar({ env: CONPAGO, respuestas: [R.ofreceDemo, R.demoOk, R.postDemo, R.quierePagar, R.comprobante] });
+        await hastaDemo(m);
+        check(m.agente.estado(PHONE).estado === 'demo' && m.agente.estado(PHONE).demoEn === Date.UTC(2026, 11, 23, 0, 0), 'guarda la hora de la demo (martes 22 dic, 7 p. m. de Bogotá)');
+        check(m.avisos.some((x) => /le ofrezco el piloto/.test(x)), 'le dice a Johan que después de la demo sigue el agente');
+        const r1 = await m.llega('Hola, te confirmo la demo del martes a las 7', { fromMe: true, id: 'J1' });
+        check(r1 === 'johan-demo' && m.agente.estado(PHONE).estado === 'demo', 'Johan confirma la hora: el chat sigue en "demo" (no se lo quita al agente)');
+        await m.llega('perfecto, ahí estaré');
+        m.avanzar(3 * MIN); await m.tick();
+        check(m.enviados.length === 2, 'mientras Johan habla con la persona antes de la demo, el agente no se mete');
+        // Martes 22 dic: la demo a las 7 p. m.; a las 9 p. m. está fuera del horario de seguimiento: espera al miércoles 9 a. m.
+        m.avanzar((Date.UTC(2026, 11, 23, 2, 30) - m.ahora())); await m.tick();
+        check(m.enviados.length === 2, 'a las 9:30 p. m. no escribe (fuera de horario)');
+        m.avanzar(12 * HORA); await m.tick();
+        check(m.enviados.length === 4 && /Qué te pareció/.test(m.enviados[2].text) && m.enviados[3].text === PILOTO, 'al otro día pregunta qué le pareció y manda el piloto TAL CUAL');
+        check(/YA PASÓ LA HORA DE LA DEMO/.test(m.prompts[2]), 'la IA sabe que ya pasó la demo');
+        check(m.agente.estado(PHONE).estado === 'post_demo', 'queda en "post_demo"');
+        await m.llega('me gustó, arranquemos');
+        m.avanzar(2 * MIN); await m.tick();
+        check(m.enviados.length === 6 && m.enviados[5].text.startsWith(PAGO) && /comprobante/.test(m.enviados[5].text), 'manda los datos de pago TAL CUAL y pide el comprobante');
+        check(m.avisos.some((x) => /Le mandé los datos de pago/.test(x)), 'avisa a Johan que mandó los datos de pago');
+        check(/Piloto ya ofrecido: sí/.test(m.prompts[3]), 'la IA sabe que ya ofreció el piloto');
+        await m.llega('📷 Imagen: listo, ya pagué');
+        m.avanzar(2 * MIN); await m.tick();
+        check(m.enviados.length === 7 && /Johan lo revisa/.test(m.enviados[6].text), 'recibe el comprobante y dice que Johan lo revisa');
+        check(m.agente.estado(PHONE).estado === 'pago_por_validar', 'queda "pago por validar"');
+        check(m.avisos.some((x) => /mandó el comprobante/.test(x) && /Yo no le confirmé nada/.test(x)), 'avisa a Johan para que él valide el pago');
+        await m.llega('¿ya quedó?');
+        m.avanzar(3 * MIN); await m.tick();
+        check(m.enviados.length === 7, 'después del comprobante el chat es de Johan');
+    }
+
+    console.log('\n18) Sin oferta o sin datos de pago: no improvisa');
+    {
+        const m = montar({ respuestas: [R.ofreceDemo, R.demoOk, R.postDemo] });
+        await hastaDemo(m);
+        check(m.avisos.some((x) => /aún no tengo la oferta configurada/.test(x)), 'al acordar la demo avisa que falta la oferta del piloto');
+        m.avanzar(Date.UTC(2026, 11, 23, 14, 30) - m.ahora()); await m.tick();
+        check(m.enviados.length === 3 && /Johan te escribe hoy mismo/.test(m.enviados[2].text), 'sin PROSPECTOS_PILOTO: frase corta de que Johan le escribe');
+        check(m.agente.estado(PHONE).estado === 'pasado' && m.avisos.some((x) => /PROSPECTOS_PILOTO/.test(x)), 'pasa el chat a Johan y dice qué falta');
+        const m2 = montar({ env: { PROSPECTOS_PILOTO: PILOTO }, respuestas: [R.ofreceDemo, R.demoOk, R.postDemo, R.quierePagar] });
+        await hastaDemo(m2);
+        m2.avanzar(Date.UTC(2026, 11, 23, 14, 30) - m2.ahora()); await m2.tick();
+        await m2.llega('sí, arranquemos');
+        m2.avanzar(2 * MIN); await m2.tick();
+        check(!m2.enviados.some((x) => /Nequi/.test(x.text)) && m2.agente.estado(PHONE).estado === 'pasado' && m2.avisos.some((x) => /PROSPECTOS_PAGO/.test(x)), 'sin PROSPECTOS_PAGO: no manda datos de pago y le pasa el chat a Johan');
+    }
+
+    console.log('\n19) Nunca confirma un pago');
+    {
+        const m = montar({ env: CONPAGO, respuestas: [R.ofreceDemo, R.demoOk, R.postDemo, R.quierePagar, R.pagoConfirmado] });
+        await hastaDemo(m);
+        m.avanzar(Date.UTC(2026, 11, 23, 14, 30) - m.ahora()); await m.tick();
+        await m.llega('dale'); m.avanzar(2 * MIN); await m.tick();
+        const antes = m.enviados.length;
+        await m.llega('📷 Imagen'); m.avanzar(2 * MIN); await m.tick();
+        check(m.enviados.length === antes && m.avisos.some((x) => /da por confirmado un pago/.test(x)), 'si la IA escribe "pago confirmado", no sale y Johan recibe el aviso');
+    }
+
+    console.log('\n20) Johan sigue el chat después de la demo');
+    {
+        const m = montar({ env: CONPAGO, respuestas: [R.ofreceDemo, R.demoOk, R.postDemo] });
+        await hastaDemo(m);
+        m.avanzar(Date.UTC(2026, 11, 23, 1, 0) - m.ahora()); // martes 8 p. m., después de la demo
+        await m.llega('¿Qué tal te pareció? Te mando la propuesta', { fromMe: true, id: 'J2' });
+        m.avanzar(14 * HORA); await m.tick();
+        check(m.enviados.length === 2 && m.agente.estado(PHONE).estado === 'johan', 'si Johan escribe después de la demo, el agente no manda el piloto: el chat es de Johan');
+    }
+
+    console.log('\n21) Seguimiento si no manda el comprobante');
+    {
+        const m = montar({ env: CONPAGO, respuestas: [R.ofreceDemo, R.demoOk, R.postDemo, R.quierePagar, R.seguimiento, R.comprobante] });
+        await hastaDemo(m);
+        m.avanzar(Date.UTC(2026, 11, 23, 14, 30) - m.ahora()); await m.tick();
+        await m.llega('dale'); m.avanzar(2 * MIN); await m.tick();
+        const antes = m.enviados.length;
+        m.avanzar(50 * HORA); await m.tick();
+        check(m.enviados.length === antes + 1 && /SEGUIMIENTO/.test(m.prompts[m.prompts.length - 1]), 'a las 48 h sin comprobante: un seguimiento');
+        m.avanzar(3 * 24 * HORA); await m.tick();
+        check(m.agente.estado(PHONE).estado === 'frio' && m.agente.estado(PHONE).etapaAntes === 'pago', 'sin respuesta: queda frío recordando que iba en el pago');
+        await m.llega('perdón, aquí está el comprobante 📷'); m.avanzar(2 * MIN); await m.tick();
+        check(m.agente.estado(PHONE).estado === 'pago_por_validar', 'si vuelve, sigue donde iba (en el pago) y llega a "por validar"');
+    }
+
+    console.log('\n22) "Más adelante": se despide y no insiste');
+    {
+        const m = montar({ env: CONPAGO, respuestas: [R.ofreceDemo, R.demoOk, R.postDemo, R.masAdelante] });
+        await hastaDemo(m);
+        m.avanzar(Date.UTC(2026, 11, 23, 14, 30) - m.ahora()); await m.tick();
+        await m.llega('me gustó pero lo dejo para enero'); m.avanzar(2 * MIN); await m.tick();
+        const n = m.enviados.length;
+        check(/sin afán/.test(m.enviados[n - 1].text) && m.agente.estado(PHONE).estado === 'frio', 'se despide amable y queda frío');
+        m.avanzar(5 * 24 * HORA); await m.tick();
+        check(m.enviados.length === n && m.avisos.some((x) => /más adelante/.test(x)), 'no le vuelve a escribir y Johan queda enterado');
+        check(A.horaBogota('2026-12-22T19:00') === Date.UTC(2026, 11, 23, 0, 0) && A.horaBogota('el martes') === null, 'lee la hora de la demo en hora de Bogotá (y si no la entiende, null)');
     }
 
     console.log(`\n${total - fallas}/${total} pruebas pasaron`);
