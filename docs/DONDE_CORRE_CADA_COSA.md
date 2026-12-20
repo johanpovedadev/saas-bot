@@ -29,8 +29,10 @@ Evolution, RAM y disco). Se actualiza solo desde `develop` cada 10 min (`auto_ac
 | Evolution API (WhatsApp por API: `johan313`, `bri302`…) | Docker `lion-evolution` (127.0.0.1:8090) | contenedor aparte | a mano |
 | Escucha del 313 + estados automáticos + avisos a Telegram | Docker `escucha-313` | `stack/docker-compose.escucha313.yml` | auto_actualizar |
 | Leo Financiero | PM2 `bot-finance-telegram` | saas-bot | auto_actualizar |
-| AGentVents (8 tareas y el receptor de Meta) | PM2 `agentvents-*` | AGentVents `deploy/oracle/ecosystem.oracle.config.js` | `mudar_agentvents_oracle.bat` desde el PC |
+| AGentVents (10 tareas y el receptor de Meta) | PM2 `agentvents-*` | AGentVents `deploy/oracle/ecosystem.oracle.config.js` | `mudar_agentvents_oracle.bat` desde el PC |
 | Envío de ventas por el 313 | PM2 `agentvents-ventas-envio` (lun–vie 9:35) | AGentVents (PR del 20 dic 2026) | **apagado** hasta `VENTAS_ENVIO=1` |
+| Reporte del blog (Search Console + AdSense) | PM2 `agentvents-blog-reporte` (jue 5:50) | AGentVents ADR-019 (PR #45) | **espera el permiso de Google**: `autorizar_google_blog.bat` en el PC |
+| Agente del blog (deja un borrador en Blogger; publicar espera el sí) | PM2 `agentvents-blog-agente` (vie 6:10) | AGentVents ADR-019 (PR #45) | igual: sin permiso de Google avisa y no hace nada |
 
 **Ojo con los avisos de Telegram:** la escucha del 313, el bot de Bri y `auto_actualizar.sh` mandan avisos con la
 llave de Telegram de Jarvis. Por eso llegan "de Jarvis" aunque el PC esté apagado. Eso no dice dónde corre Jarvis.
@@ -51,11 +53,14 @@ Solo corre si el PC está prendido y con internet.
 | Tarea de Cowork "Ventas: enviar el plan de Jarvis" (lun–vie 8:41) | Claude con el Chrome del PC | Hasta prender el envío del servidor; las dos juntas mandarían doble |
 | Tarea de Cowork "Métricas de videos → Lion Platform" (vie 7:23 p. m.) | Claude con el Chrome del PC | Lee TikTok Studio y Meta con sesión; el recolector de AGentVents en Oracle ya mide IG, FB y YouTube por API |
 | Tarea de Cowork "Ofertas de empleo" (lun–sáb 5:52) | Claude con el Chrome del PC | LinkedIn y Computrabajo piden sesión |
-| Tarea de Cowork "Agente del blog" (vie 5:51) | Claude con el Chrome del PC | Publica en Blogger con la sesión de Google |
-| Tarea de Cowork "Reporte del blog" (jue 5:50) | Claude con el Chrome del PC | Search Console y AdSense con sesión |
+| Tarea de Cowork "Agente del blog" (vie 5:51) | Claude con el Chrome del PC | **Se apaga** cuando el permiso de Google llegue al servidor (ya existe `agentvents-blog-agente`) |
+| Tarea de Cowork "Reporte del blog" (jue 5:50) | Claude con el Chrome del PC | **Se apaga** cuando el permiso de Google llegue al servidor (ya existe `agentvents-blog-reporte`) |
 | Importador de chats de AGentVents (cada 15 min) | PM2 del PC | **por confirmar** si sigue prendido; la escucha del 313 en Oracle ya pasa los chats al CRM |
 | Túnel de Cloudflare | PC | Para entrar al PC desde afuera |
 | Instaladores (`mudar_agentvents_oracle.bat` y otros) | doble clic en el PC | Tienen las llaves (`.env`, `empanadas/.oracle/`) |
+
+El permiso de Google del blog vive en el `.env` de AGentVents (`GOOGLE_BLOG_REFRESH_TOKEN`): en el PC lo escribe
+`autorizar_google_blog.bat` y en el servidor queda en `~/agentvents/.env` (solo lo lee el usuario `ubuntu`).
 
 Las tareas de Cowork gastan la cuota semanal de Claude: el 18 dic 2026 fallaron todas por el límite semanal, no por el PC.
 
