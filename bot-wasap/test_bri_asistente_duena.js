@@ -217,7 +217,8 @@ const activeFor = (jid) => store.getBookingsForJidBetween(jid, TODAY, plus(60));
     check(!muted.isMuted('pilates_clientas', ANDREA, NOW.getTime()) && /ya le vuelve a contestar a Andrea Gómez/.test(r.reply), 'se prende otra vez');
     muted.muteChat('pilates_clientas', ANDREA, NOW.getTime() + 60000);
     muted.muteChat('pilates_clientas', ANDREA);
-    check(muted.mutedUntil('pilates_clientas', ANDREA) === null && Array.isArray(JSON.parse(fs.readFileSync(process.env.MUTED_STORE_PATH, 'utf8')).pilates_clientas), 'silenciar sin tiempo quita el vencimiento; la lista del negocio sigue siendo un arreglo (panel)');
+    check(muted.mutedUntil('pilates_clientas', ANDREA) === null && Array.isArray(JSON.parse(fs.readFileSync(process.env.MUTED_STORE_PATH, 'utf8')).pilates_clientas)
+        && Object.keys(JSON.parse(fs.readFileSync(process.env.MUTED_STORE_PATH, 'utf8'))).join() === 'pilates_clientas', 'silenciar sin tiempo quita el vencimiento; el archivo de silenciados sigue con solo llaves de negocio (panel y aislamiento)');
     muted.unmuteChat('pilates_clientas', ANDREA);
 
     console.log('\n12) Normalización');
