@@ -5,6 +5,18 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ## [Sin publicar]
 
+### Corregido
+
+- **El informe de la noche de Bri llegó 4 veces el sábado 19 dic.** La marca de "ya salió hoy" vivía solo en memoria y
+  cada reinicio del bot dentro de la franja (la actualización automática tras mezclar un PR) lo volvía a mandar. Ahora
+  la hora sorteada y la marca quedan en disco por negocio (`data/horas_al_azar.json`, `services/randomDailyTime.js`).
+  Vale también para la pregunta del sábado a las clientas y la confirmación de la noche.
+
+### Agregado
+
+- **El informe del sábado de Bri trae la semana que viene**: día por día, con quién viene, y quién falta por contestar
+  "¿te dejo las mismas clases?". Prueba: `test_bri_informe_sin_repetir.js`.
+
 ### Agregado
 
 - **Bri tiene su propia asistente en el bot de Pilates** (Johan, 20 dic 2026). Bri le escribe al bot desde su número

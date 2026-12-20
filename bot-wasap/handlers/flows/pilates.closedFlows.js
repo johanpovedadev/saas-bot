@@ -342,6 +342,8 @@ async function advanceSemana(T, w, p) {
     const { d, jid } = T;
     if (p.si_no === 'no') {
         T.state.semana = null;
+        // 20 dic 2026: contestó (que no); el informe del sábado ya no la cuenta como pendiente.
+        try { d.store.recordEvent('semana_no', { jid, name: T.profile.nombre || '' }); } catch (_) { /* solo registro */ }
         return 'Con gusto 😊 ¿Qué días y a qué hora quieres tus clases la próxima semana? (lunes, miércoles o viernes)';
     }
     if (p.si_no !== 'si') return '';
