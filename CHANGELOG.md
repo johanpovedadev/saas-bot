@@ -11,6 +11,10 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
   cada reinicio del bot dentro de la franja (la actualización automática tras mezclar un PR) lo volvía a mandar. Ahora
   la hora sorteada y la marca quedan en disco por negocio (`data/horas_al_azar.json`, `services/randomDailyTime.js`).
   Vale también para la pregunta del sábado a las clientas y la confirmación de la noche.
+- **La revisión de GitHub (CI) salía en rojo a los 15 min sin que fallara ninguna prueba** (20 dic 2026). El escáner
+  de secretos (gitleaks) corría al final y, si en esos 15 min llegaba otro push al PR, pedía commits que esa corrida no
+  tenía ("Invalid revision range"). Ahora corre aparte y en paralelo, un push nuevo cancela la corrida vieja del PR, el
+  trabajo de pruebas tiene tope de 40 min y la CI usa Node 20, como el servidor.
 
 ### Agregado
 
