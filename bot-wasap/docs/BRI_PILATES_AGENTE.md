@@ -135,6 +135,21 @@ Bri normalmente no da clase en festivo; ella decide abrir si varias personas lo 
 - `PILATES_FESTIVOS=0` apaga todo esto (los festivos vuelven a ser días normales).
 - Prueba (IA simulada): `test_bri_festivos.js`.
 
+## Renovación del paquete (20 dic 2026)
+
+Genérico para cualquier bot de citas con paquetes: lo que la dueña enseña vive en `services/renewalPolicy.js`
+(`data/renovacion.json`, una llave por negocio; en pruebas solo memoria).
+
+1. **Última clase**: "Llevas 12 de 12 clases de tu paquete. Con esta completas tu paquete". A Bri le llega "🎉 X completó
+   su paquete" y, si aún no lo ha enseñado, 4 preguntas (valor, cómo pagan, si pagan antes, qué decirle a la clienta).
+2. **Bri enseña** contestando en su chat: su asistente lo guarda con sus palabras (`ensenar_renovacion`).
+3. **La clienta pide otra clase**: con lo enseñado, la asistente le dice cómo renovar y le pide el comprobante; a Bri le
+   llega "🔁 X quiere renovar". Sin enseñanza, pasa a Bri como antes, con las preguntas.
+4. **Bri revisa el pago** y escribe "X pagó, renuévale 12 clases" (`renovar_paquete`): el conteo empieza desde ese momento
+   y a la clienta le llega "Bri confirmó tu pago y renovó tu paquete".
+
+El bot nunca confirma un pago. Los avisos no llevan datos sensibles de la clienta. Prueba: `test_bri_renovacion_paquete.js`.
+
 ## Horario cargado
 
 Lunes, miércoles y viernes. Las clases van de 6 a 10 a. m., pero por ahora solo hay cupos a las **6:00** y a las **7:00**.

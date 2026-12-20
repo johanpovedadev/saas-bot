@@ -33,6 +33,7 @@ const PHASE = require('../../utils/phases');
 const { logger } = require('../../utils/logger');
 const businessCard = require('../../v2/businessCard');
 const festivos = require('../../services/pilatesFestivos');
+const renewal = require('../../services/renewalPolicy');
 const escalationPolicy = require('../../services/escalationPolicy');
 const conversationStyle = require('../../services/conversationStyle');
 const G = require('../agent/grounding');
@@ -405,7 +406,9 @@ function confirmText({ nombre, fecha, hora, cortesia, credit, formulario }) {
         lines.push(formulario ? `Antes, llena este formulario (2 min): ${formulario}` : 'Bri te envía un formulario cortico de inscripción.');
     } else if (credit && credit.allotment) {
         const usadas = Math.min(credit.allotment, (credit.usedThisMonth || 0) + 1);
-        lines.push(`Llevas *${usadas} de ${credit.allotment}* clases este mes 💪`);
+        // 20 dic 2026: con paquete decía "este mes" aunque el paquete no va por mes.
+        lines.push(`Llevas *${usadas} de ${credit.allotment}* clases ${credit.paquete ? 'de tu paquete' : 'este mes'} 💪`);
+        if (credit.paquete && usadas >= credit.allotment) lines.push('Con esta completas tu paquete, ¡qué constancia! 🙌');
     }
     return lines.join('\n');
 }
@@ -529,6 +532,47 @@ async function pastDateReply(T, cita) {
     return txt;
 }
 
+/**
+ * PAQUETE QUE SE ACABA (20 dic 2026, Johan: "que le llegue mensaje a ella… para que le enseñe directamente al bot el
+ * tema de los cobros"). Genérico: lo que Bri enseña vive en services/renewalPolicy.js.
+ *  - Al agendar la última clase del paquete: a Bri le llega el aviso; si todavía no ha enseñado cómo renueva, en el
+ *    mismo aviso se le preguntan las 4 cosas (valor, cómo pagan, si pagan antes, qué decirle a la clienta).
+ *  - Si pide otra clase sin paquete: con lo que Bri enseñó, la asistente le dice cómo renovar con las palabras de Bri y
+ *    le pide el comprobante; Bri revisa el pago y renueva desde su chat ("X pagó, renuévale 12 clases"). El bot nunca
+ *    confirma un pago. Si Bri aún no lo ha enseñado, pasa a Bri como antes y se le hacen las preguntas.
+ * Sin datos sensibles: el aviso lleva nombre y enlace del chat, como los demás; nada de números de cuenta de la clienta.
+ */
+async function packageCompleted(T, nombre, cita) {
+    const n = T.profile.credit.allotment;
+    const ense = renewal.text();
+    const extra = ense ? 'Cuando pida otra, le digo cómo renovar con tus palabras.' : renewal.teachPrompt();
+    try {
+        await T.d.notifyOwner(T.sock, T.ctx, `🎉 *${nombre || 'Una clienta'} completó su paquete* de ${n} clases (la última: ${dateLabel(cita.fecha)} ${timeLabel(cita.hora)}).\n👉 ${wa(T.jid)}\n${extra}`);
+        if (!ense) renewal.markAsked();
+    } catch (_) { /* best-effort */ }
+    try { T.d.store.recordEvent('paquete_completo', { jid: T.jid, name: nombre, detail: String(n) }); } catch (_) { /* best-effort */ }
+}
+
+async function renewalReply(T, cita) {
+    const { profile } = T;
+    const n = profile.credit.allotment;
+    const nombre = profile.nombre || '';
+    const cuando = cita ? ` (${dateLabel(cita.fecha)} ${timeLabel(cita.hora)})` : '';
+    const ense = renewal.text();
+    if (!ense) {
+        await pasarABri(T, `Ya usó sus ${n} clases del paquete y quiere una más${cuando}.\n${renewal.teachPrompt()}`, null,
+            `Ya tomaste tus *${n} clases* de tu paquete, ¡qué constancia! 🙌 Le paso a *Bri* tu solicitud para renovarlo y ella te confirma.`);
+        renewal.markAsked();
+        return null;
+    }
+    try { T.d.store.recordEvent('renovar_pedido', { jid: T.jid, name: nombre, detail: String(n) }); } catch (_) { /* best-effort */ }
+    try {
+        await T.d.notifyOwner(T.sock, T.ctx, `🔁 *${nombre || 'Una clienta'} quiere renovar su paquete* de ${n} clases${cuando}.\n👉 ${wa(T.jid)}\n`
+            + `Ya le dije cómo renovar con tus palabras. Cuando revises el pago, escríbeme "${(nombre || 'ella').split(' ')[0]} pagó, renuévale ${n} clases".`);
+    } catch (_) { /* best-effort */ }
+    return `Ya tomaste tus *${n} clases* de tu paquete, ¡qué constancia! 🙌\n${ense}\nCuando pagues, mándame la foto del comprobante y *Bri* te confirma 🙏`;
+}
+
 /** Agenda de verdad. Devuelve el texto para la persona (o null si ya se manejó, p. ej. pasó a Bri). */
 async function toolAgendar(T, v) {
     const { d, jid, profile, av, state } = T;
@@ -575,6 +619,9 @@ async function toolAgendar(T, v) {
             `¡Qué bueno que quieras seguir! 💪 Como ya tomaste tu clase de cortesía, le paso tu solicitud a *Bri* para confirmarte tu plan y apartarte el *${dateLabel(v.cita.fecha)}* a las *${timeLabel(v.cita.hora)}*. En un momento te escribe 🙏`);
         return null;
     }
+    if (profile.tipo === 'clienta' && profile.credit && profile.credit.allotment && profile.credit.remaining <= 0 && profile.credit.paquete) {
+        return renewalReply(T, v.cita);
+    }
     if (profile.tipo === 'clienta' && profile.credit && profile.credit.allotment && profile.credit.remaining <= 0) {
         const de = profile.credit.paquete ? 'de tu paquete' : 'de este mes';
         await pasarABri(T, `Ya usó sus ${profile.credit.allotment} clases ${profile.credit.paquete ? 'del paquete' : 'del mes'} y quiere una más (${dateLabel(v.cita.fecha)} ${timeLabel(v.cita.hora)}).`, null,
@@ -595,6 +642,8 @@ async function toolAgendar(T, v) {
     if (cortesia) {
         try { await d.notifyOwner(T.sock, T.ctx, `🎁 *Nueva clase de cortesía*: ${nombre}, ${dateLabel(v.cita.fecha)} ${timeLabel(v.cita.hora)}\n👉 ${wa(jid)}`); } catch (_) { /* best-effort */ }
     }
+    const c = profile.credit;
+    if (!cortesia && c && c.paquete && c.allotment && (c.usedThisMonth || 0) + 1 >= c.allotment) await packageCompleted(T, nombre, v.cita);
     const formulario = T.card && T.card.enlaces ? T.card.enlaces.formulario_inscripcion : '';
     return confirmText({ nombre, fecha: v.cita.fecha, hora: v.cita.hora, cortesia, credit: profile.credit, formulario });
 }
@@ -607,6 +656,9 @@ async function toolAgendarVarias(T, v) {
     const fuera = [];
     const pasadas = [];
     const festivosPedidos = [];
+    if (profile.tipo === 'clienta' && profile.credit && profile.credit.paquete && profile.credit.allotment && profile.credit.remaining <= 0) {
+        return renewalReply(T, (v.citas || [])[0]); // sin paquete: primero renovar
+    }
     let remaining = profile.credit && profile.credit.allotment ? profile.credit.remaining : Infinity;
     for (const cita of v.citas) {
         const found = findSlot(T.av, cita);
@@ -761,9 +813,12 @@ async function processMessage(sock, jid, text, userSession, ctx) {
     let learned = [];
     try { learned = require('../../services/unansweredQuestionsStore').learnedAnswers(process.env.BUSINESS_KEY, 15); } catch (_) { learned = []; }
     const learnedText = learned.map((l) => `- "${l.pregunta}" -> ${l.respuesta}`).join('\n');
+    const renovar = profile.credit && profile.credit.paquete ? renewal.text() : '';
     let content = buildUserContent({ card, profile, av, history, text, style, memoryLine, pending: state.pending, today,
-        extra: [learnedText ? `LO QUE BRI YA RESPONDIÓ (úsalo igual si preguntan lo mismo):\n${learnedText}` : '', guide].filter(Boolean).join('\n\n') });
-    const sources = [businessCard.describe(card), describeProfile(profile), describeAvailability(av), describeCalendar(today), text, learnedText,
+        extra: [learnedText ? `LO QUE BRI YA RESPONDIÓ (úsalo igual si preguntan lo mismo):\n${learnedText}` : '',
+            renovar ? `CÓMO RENOVAR EL PAQUETE (palabras de Bri; dilo así si pregunta cómo renovar o pagar su paquete, y pide la foto del comprobante; tú nunca confirmas un pago):\n${renovar}` : '',
+            guide].filter(Boolean).join('\n\n') });
+    const sources = [businessCard.describe(card), describeProfile(profile), describeAvailability(av), describeCalendar(today), text, learnedText, renovar,
         av.map((x) => x.horarios.map((h) => timeLabel(h.start)).join(' ')).join(' ')].join('\n');
     let v = null;
     for (let attempt = 1; attempt <= 2; attempt++) {

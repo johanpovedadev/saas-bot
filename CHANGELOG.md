@@ -20,6 +20,8 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ### Corregido
 
+- **"Llevas 12 de 12 clases este mes" con paquete**: con paquete ahora dice "de tu paquete" (el paquete no va por mes)
+  y, en la última, "Con esta completas tu paquete".
 - **El agente de Bri tomaba un pedido de clase con fecha equivocada como "pregunta para Bri"** (20 dic 2026).
   Una persona escribió "Agendar clase para viernes 19 de dic a las 6 am": el 19 fue sábado y ya había pasado, y la IA
   no tenía cómo saberlo, así que le llegó a Bri "Esta pregunta te la dejo a ti". Ahora la IA recibe un CALENDARIO
@@ -33,6 +35,13 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ### Agregado
 
+- **Renovación del paquete que Bri le enseña al bot** (Johan, 20 dic 2026). Genérico para cualquier bot de citas
+  (`services/renewalPolicy.js`, `data/renovacion.json` por negocio). Al agendar la última clase del paquete, a Bri le
+  llega el aviso y, si aún no lo ha enseñado, 4 preguntas: valor, cómo pagan, si pagan antes y qué decirle a la
+  clienta. Ella contesta en su chat y su asistente lo guarda (`ensenar_renovacion`). Desde ahí, si una clienta sin
+  paquete pide clase, la asistente le dice cómo renovar con las palabras de Bri y le pide el comprobante; Bri confirma
+  el pago y renueva desde su chat ("X pagó, renuévale 12 clases", `renovar_paquete`), y a la clienta le llega el aviso.
+  El bot nunca confirma un pago. Prueba: `test_bri_renovacion_paquete.js` (nombres de mentira).
 - **El bot de Bri conoce los festivos de Colombia** (20 dic 2026). Se calculan sin internet
   (`services/festivosColombia.js`: Ley Emiliani + Pascua, sirve para cualquier negocio). En Bri Pilates
   (`services/pilatesFestivos.js`): un festivo no ofrece cupos ni sale como día de cortesía; si alguien lo pide, la
