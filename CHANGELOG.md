@@ -5,6 +5,16 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ## [Sin publicar]
 
+### Agregado
+
+- **Un bot puede contestar sobre Evolution API, sin Chrome** (Johan, 20 dic 2026). Con `WA_TRANSPORT=evolution` en
+  `.env.<negocio>`, `index.js` pasa a `index-evolution.js` antes de cargar whatsapp-web.js: el flujo del negocio es el
+  mismo y los mensajes van y vienen por Evolution (webhook en el mismo `LION_STATUS_PORT` del bot, ruta
+  `/evolution/<EVOLUTION_WEBHOOK_TOKEN>`). El mismo proceso puede subir los estados (`STATUS_ENABLED=1`), sin una
+  segunda instancia. Sin la variable, nada cambia: Bri y Mundo Helados siguen en Chrome. Puerto 8104 registrado para
+  el bot de prueba. Pasos: `bot-wasap/docs/BOT_EN_EVOLUTION.md`. Pruebas: `test_evolution_transport.js` (46, sin red ni
+  IA) y `test_evolution_say.js`.
+
 ### Corregido
 
 - **El informe de la noche de Bri llegó 4 veces el sábado 19 dic.** La marca de "ya salió hoy" vivía solo en memoria y

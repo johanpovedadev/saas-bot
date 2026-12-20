@@ -74,7 +74,9 @@ function readJsonBody(req) {
     });
 }
 
-function startStatusServer({ botName, businessSlug, port } = {}) {
+// extraRoute (opcional, 20 dic 2026): (req, res, url) => true si atendió la petición. Lo usa el bot sobre Evolution
+// para recibir su webhook en este mismo puerto (services/evolutionWebhook.js). Sin extraRoute, todo queda igual.
+function startStatusServer({ botName, businessSlug, port, extraRoute } = {}) {
     // Sin puerto propio NO se levanta (auditoría 1 oct 2026): antes caía por
     // defecto en 8096, que es el puerto de heladería - un bot sin
     // LION_STATUS_PORT (ej. bot-dev) que arrancara primero se quedaba con el
@@ -88,6 +90,15 @@ function startStatusServer({ botName, businessSlug, port } = {}) {
 
     const server = http.createServer(async (req, res) => {
         const url = new URL(req.url, 'http://localhost');
+
+        if (typeof extraRoute === 'function') {
+            try {
+                if (extraRoute(req, res, url)) return;
+            } catch (e) {
+                console.error(`[lion-status-server] ruta extra: ${e.message}`);
+                return sendJson(res, 500, { ok: false, error: 'internal' });
+            }
+        }
 
         // Regreso de Google cuando la dueña autoriza su calendario (16 dic 2026). Es pública a propósito (Google llega
         // aquí desde el navegador de ella, vía Caddy /oauth/bri/*); la protege el `state` de un solo uso.
