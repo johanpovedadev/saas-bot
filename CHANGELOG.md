@@ -5,6 +5,13 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ## [Sin publicar]
 
+### Cambiado
+
+- **Aviso a Bri de una pregunta sin respuesta, en tono amable** (20 dic 2026). Decía "no supe responder" y a Bri le
+  sonaba negativo. Ahora dice "Esta pregunta te la dejo a ti, para darle la mejor respuesta" (frase elegida por Johan),
+  con la misma información. Solo para Bri Pilates (`SOFT_TONE_BUSINESSES` en `services/ownerMessages.js`); Mundo
+  Helados sigue igual. Prueba: `test_bri_avisos_tono_amable.js`.
+
 ### Agregado
 
 - **Bri tiene su propia asistente en el bot de Pilates** (Johan, 20 dic 2026). Bri le escribe al bot desde su número
