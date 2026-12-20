@@ -14,6 +14,14 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ### Agregado
 
+- **Agente de prospectos del 313, apagado hasta el sí de Johan** (20 dic 2026). Contesta a quien escribe por los
+  videos de Lion: pregunta qué negocio tiene y cómo maneja las citas, ofrece una demo de 15 minutos con Johan (dos
+  opciones) y, si deja de contestar, le escribe una vez a las 48 h con algo de valor. Solo conversaciones nuevas que la
+  IA ve como prospecto; si Johan escribe en el chat, se calla. Sin precios ni enlaces, honesto si le preguntan si es un
+  bot. Avisa a Johan por Telegram (demo acordada, pidió hablar con él, no supo, no contestó). Vive en la escucha del
+  313 (`services/agenteProspectos.js`), se prende con `escucha_313.sh prospectos=1`. Prueba
+  `test_agente_prospectos.js` (IA simulada), simulador `scripts/probar_agente_prospectos.js`. Ver
+  `bot-wasap/docs/AGENTE_PROSPECTOS.md`.
 - **Bri tiene su propia asistente en el bot de Pilates** (Johan, 20 dic 2026). Bri le escribe al bot desde su número
   ("agéndale a Andrea todo el mes los lunes a las 6 p. m.", "quítale las clases de la semana que viene", "de ahora en
   adelante las clases son de lunes a sábado en los mismos horarios", "¿cómo está el horario?") y el cambio se aplica

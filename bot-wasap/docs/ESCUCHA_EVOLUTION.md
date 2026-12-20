@@ -78,3 +78,9 @@ notificaciones) y `groupsIgnore:true`.
 
 - Los 1.287 contactos `@lid` no reciben estados todavía (falta probar si Evolution acepta `@lid` en la lista).
 - Evolution usó ~315 MB de 512 MB publicando a 1.440 contactos: vigilar con dos instancias.
+
+## Agente de prospectos (apagado por defecto)
+
+Desde el 20 dic 2026 la escucha del 313 puede llevar dentro el agente de prospectos (`services/agenteProspectos.js`):
+con `PROSPECTOS_AGENTE=1` contesta solo conversaciones nuevas de gente que viene por el agente de WhatsApp. Apagado,
+la escucha sigue siendo de solo lectura. Ver `docs/AGENTE_PROSPECTOS.md`.

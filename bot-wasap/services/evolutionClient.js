@@ -83,6 +83,15 @@ function createEvolutionClient(cfg = evolutionConfig(), { fetchImpl = globalThis
             const d = await call('POST', `/chat/findContacts/${inst}`, {}, 60000);
             return Array.isArray(d) ? d : [];
         },
+        /**
+         * Manda UN mensaje de texto a un chat (lo usa solo el agente de prospectos del 313, apagado por defecto).
+         * `number` en dígitos con indicativo (57313…). Devuelve lo que responde Evolution (trae key.id).
+         */
+        async sendText(number, text) {
+            const d = await call('POST', `/message/sendText/${inst}`, { number: String(number).replace(/\D/g, ''), text: String(text) });
+            if (!d || !d.key) throw new Error('Evolution: el mensaje no devolvió confirmación');
+            return d;
+        },
         /** Sube un estado (foto o video) a la lista de invitados. Con miles de invitados tarda: margen de 10 min. */
         async sendStatus({ file, caption = '', jids }) {
             if (!jids || !jids.length) throw new Error('Evolution: lista de invitados vacía, no subo el estado');
