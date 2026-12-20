@@ -32,8 +32,9 @@
 
 const { logger } = require('../../utils/logger');
 const festivos = require('../../services/pilatesFestivos');
+const renewal = require('../../services/renewalPolicy');
 
-const ACCIONES = new Set(['agendar_fijas', 'cancelar_clases', 'cambiar_horario', 'ver_horario', 'apagar_bot_chat', 'prender_bot_chat', 'abrir_festivo', 'cerrar_festivo', 'preguntar', 'no_es_un_cambio']);
+const ACCIONES = new Set(['agendar_fijas', 'cancelar_clases', 'cambiar_horario', 'ver_horario', 'apagar_bot_chat', 'prender_bot_chat', 'abrir_festivo', 'cerrar_festivo', 'ensenar_renovacion', 'renovar_paquete', 'preguntar', 'no_es_un_cambio']);
 const MAX_MINUTOS_APAGADO = 30 * 24 * 60; // con tiempo, hasta 30 días; más que eso es "indefinidamente"
 const DOW = { domingo: 0, lunes: 1, martes: 2, miercoles: 3, jueves: 4, viernes: 5, sabado: 6 };
 const DAY_LABEL = { domingo: 'Domingo', lunes: 'Lunes', martes: 'Martes', miercoles: 'Miércoles', jueves: 'Jueves', viernes: 'Viernes', sabado: 'Sábado' };
@@ -181,11 +182,12 @@ function buildPrompt() {
         'aplica la orden y le confirma a Bri lo que quedó. No inventes clientas, días ni horas que ella no dijo.',
         '',
         'Responde SOLO un JSON con esta forma (campos que no apliquen, omítelos):',
-        '{"accion": "agendar_fijas|cancelar_clases|cambiar_horario|ver_horario|apagar_bot_chat|prender_bot_chat|abrir_festivo|cerrar_festivo|preguntar|no_es_un_cambio",',
+        '{"accion": "agendar_fijas|cancelar_clases|cambiar_horario|ver_horario|apagar_bot_chat|prender_bot_chat|abrir_festivo|cerrar_festivo|ensenar_renovacion|renovar_paquete|preguntar|no_es_un_cambio",',
         ' "clienta": "nombre como lo dijo Bri", "dias": ["lunes", ...], "hora": "HH:MM (24 h)",',
         ' "desde": "YYYY-MM-DD", "hasta": "YYYY-MM-DD",',
         ' "horario": {"dias": [...], "horas": [{"inicio": "HH:MM", "fin": "HH:MM", "cupo": 6, "dias": [...]}]},',
-        ' "numero": "teléfono si Bri lo da", "minutos": 30, "fecha": "YYYY-MM-DD", "pregunta": "pregunta corta para Bri"}',
+        ' "numero": "teléfono si Bri lo da", "minutos": 30, "fecha": "YYYY-MM-DD", "clases": 12, "texto": "lo que Bri dijo",',
+        ' "pregunta": "pregunta corta para Bri"}',
         '',
         'Acciones:',
         '- agendar_fijas: agendarle a UNA clienta la misma clase cada semana (días + hora) entre dos fechas. "Todo este',
@@ -203,6 +205,11 @@ function buildPrompt() {
         '- abrir_festivo: Bri sí va a dar clase un festivo ("el 25 sí abro"). "fecha" = ese festivo (mira PRÓXIMOS FESTIVOS).',
         '  El bot vuelve a ofrecer ese día con el horario normal.',
         '- cerrar_festivo: Bri ya no va a dar clase ese festivo que había abierto. "fecha" = ese festivo.',
+        '- ensenar_renovacion: Bri te cuenta cómo renueva un paquete (valor, cómo pagan, si pagan antes, qué decirle a la',
+        '  clienta), por ejemplo respondiendo a lo que le preguntaste (mira CÓMO RENUEVAS). En "texto" pon lo que hay que decirle',
+        '  a la clienta, en segunda persona y con las MISMAS cifras y datos que dio Bri, sin inventar nada.',
+        '- renovar_paquete: Bri confirma que una clienta pagó y le renueva el paquete ("Ana pagó, renuévale 12 clases").',
+        '  "clienta" (o "numero") y "clases" si Bri dice cuántas (si no, el mismo número de su paquete).',
         '- preguntar: falta algo que solo Bri sabe (qué clienta, qué hora, qué días). Pregunta UNA cosa, corta.',
         '- no_es_un_cambio: saludos, agradecimientos o charla que no pide ningún cambio.',
         'Días siempre en minúscula y sin tilde: lunes, martes, miercoles, jueves, viernes, sabado, domingo.',
@@ -221,7 +228,11 @@ function buildUserContent({ today, sch, clientas, pendiente, history, text }) {
         '',
         `Clientas cargadas: ${clientas.length ? clientas.slice(0, 80).join(', ') : '(ninguna)'}`,
         '',
-        `PRÓXIMOS FESTIVOS: ${describeHolidays(today)}`
+        `PRÓXIMOS FESTIVOS: ${describeHolidays(today)}`,
+        '',
+        `CÓMO RENUEVAS UN PAQUETE: ${renewal.text() ? `"${renewal.text()}"` : renewal.wasAsked()
+            ? `aún no me lo has enseñado; te pregunté: ${renewal.TEACH_QUESTIONS.join(' ')} Si su mensaje responde eso, es ensenar_renovacion.`
+            : 'aún no me lo has enseñado.'}`
     ];
     if (history && history.length) parts.push('', 'Últimos mensajes con Bri:', ...history.slice(-6).map((m) => `${m.fromMe ? 'Asistente' : 'Bri'}: ${String(m.text || '').slice(0, 200)}`));
     if (pendiente) parts.push('', `Antes le preguntaste a Bri: "${pendiente.pregunta}" sobre su pedido: "${pendiente.pedido}". Si su mensaje responde eso, junta las dos cosas en una sola orden.`);
@@ -535,6 +546,41 @@ async function accionFestivo(T, v, abrir) {
     return true;
 }
 
+async function accionEnsenarRenovacion(T, v) {
+    const texto = String(v.texto || '').trim();
+    if (!texto) return preguntar(T, `${renewal.teachPrompt()}`);
+    renewal.teach(texto, T.jid);
+    await T.d.say(T.sock, T.jid, `Listo ✅ Aprendí cómo renuevas. Cuando a una clienta se le acabe el paquete le digo:\n«${texto}»\nY le pido la foto del comprobante; el pago lo confirmas tú.`, T.ctx);
+    T.d.audit({ action: 'owner_teach_renewal', actor: T.jid, role: 'owner', text: T.pedido, details: {} });
+    return true;
+}
+
+/** Bri confirma el pago y renueva: el conteo vuelve a empezar desde hoy y a la clienta le llega el aviso. */
+async function accionRenovarPaquete(T, v) {
+    const p = await personaDe(T, v);
+    if (!p) return true;
+    const jids = await jidsDe(T.d, p.row);
+    const locales = (T.d.store.getLocalClients() || []);
+    const local = locales.find((c) => jids.includes(c.jid));
+    if (!local) {
+        await T.d.say(T.sock, T.jid, `No encuentro a ${p.row.nombre} en tu lista de clientas del bot 🙏 Cárgala primero en el panel y luego me dices.`, T.ctx);
+        return true;
+    }
+    const clases = Number.isInteger(Number(v.clases)) && Number(v.clases) > 0 && Number(v.clases) <= 60 ? Number(v.clases) : (local.allotment || 0);
+    if (!clases) return preguntar(T, `¿Cuántas clases le renuevo a ${local.nombre}?`);
+    // Desde ahora (la hora de la base es UTC, como created_at de las reservas): solo cuentan las reservas nuevas.
+    const desde = T.d.now().toISOString().replace('T', ' ').slice(0, 19);
+    T.d.store.upsertLocalClient(local.jid, local.nombre, local.telefono || '', clases);
+    T.d.store.setClientPackage(local.jid, 0, desde);
+    try { T.d.store.recordEvent('renovo', { jid: local.jid, name: local.nombre, detail: String(clases) }); } catch (_) { /* best-effort */ }
+    const nombre = String(local.nombre || '').trim().split(' ')[0];
+    let avisada = false;
+    try { await T.d.say(T.sock, local.jid, `¡Listo${nombre ? `, ${nombre}` : ''}! 🙌 Bri confirmó tu pago y renovó tu paquete: tienes *${clases} clases* nuevas. ¿Te agendo la próxima?`, T.ctx); avisada = true; } catch (_) { /* best-effort */ }
+    await T.d.say(T.sock, T.jid, `Listo ✅ Renové a ${local.nombre}: ${clases} clases desde hoy.${avisada ? ' Ya le avisé.' : ' No pude avisarle; escríbele tú, porfa.'}`, T.ctx);
+    T.d.audit({ action: 'owner_renew_package', actor: T.jid, role: 'owner', text: T.pedido, details: { clases } });
+    return true;
+}
+
 // --- Entrada ------------------------------------------------------------------------------------------------------------
 
 /**
@@ -583,6 +629,8 @@ async function processMessage(sock, jid, text, userSession, ctx) {
         case 'prender_bot_chat': return accionPrenderBotChat(T, v);
         case 'abrir_festivo': return accionFestivo(T, v, true);
         case 'cerrar_festivo': return accionFestivo(T, v, false);
+        case 'ensenar_renovacion': return accionEnsenarRenovacion(T, v);
+        case 'renovar_paquete': return accionRenovarPaquete(T, v);
         case 'ver_horario':
             await d.say(sock, jid, describeSchedule(sch), ctx);
             return true;
