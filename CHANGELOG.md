@@ -5,6 +5,20 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ## [Sin publicar]
 
+### Agregado
+
+- **Bri tiene su propia asistente en el bot de Pilates** (Johan, 20 dic 2026). Bri le escribe al bot desde su número
+  ("agéndale a Andrea todo el mes los lunes a las 6 p. m.", "quítale las clases de la semana que viene", "de ahora en
+  adelante las clases son de lunes a sábado en los mismos horarios", "¿cómo está el horario?") y el cambio se aplica
+  de una vez, sin que Johan lo valide. La IA entiende el pedido; el programa lo revisa y lo guarda con las mismas
+  funciones del panel y del bot, y le confirma a Bri lo que de verdad quedó. Si hay duda (dos Andreas, sin hora), le
+  pregunta a ella. Solo los números de "negocio" de Bri; las clientas no cambian. `handlers/flows/pilates.owner.agent.js`,
+  prueba `test_bri_asistente_duena.js` (IA simulada). Se apaga con `PILATES_OWNER_AGENT=0`.
+
+### Corregido
+
+- **`scripts/agendar_fijas.js` fallaba fuera de las pruebas**: `pilatesRoster.getRosterRows` no estaba exportada.
+
 ### Corregido
 
 - **Bri: el bot le negaba a una clienta su propia clase** (Andrea, 18 dic 2026). A las 5:47 p. m. preguntó "¿a las 6

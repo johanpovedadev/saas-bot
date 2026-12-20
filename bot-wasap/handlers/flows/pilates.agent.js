@@ -748,7 +748,7 @@ async function processMessage(sock, jid, text, userSession, ctx) {
 module.exports = {
     shorten,
     processMessage, buildPrompt, buildUserContent, validate, parse, availability, describeAvailability, profileOf,
-    describeProfile, confirmText, dateLabel, timeLabel, _setDeps, MODEL,
+    describeProfile, confirmText, dateLabel, timeLabel, _setDeps, MODEL, callModel,
     // Sin reglas fijas: el agente atiende siempre (fastpath y presentador son de los negocios con carrito).
     shouldPresentRules: () => false
 };

@@ -37,7 +37,9 @@ async function agendar(plan, { flow, store, roster }) {
     const rows = await roster.getRosterRows();
     const out = [];
     for (const c of plan.clientas) {
-        const row = rows.find((r) => norm(r.nombre).startsWith(norm(c.nombre)));
+        // c.row: la fila ya elegida (asistente de Bri, 20 dic 2026), para no volver a buscar por nombre y equivocarse
+        // de clienta cuando dos se llaman parecido.
+        const row = c.row || rows.find((r) => norm(r.nombre).startsWith(norm(c.nombre)));
         if (!row) { out.push({ nombre: c.nombre, error: 'no está en el roster' }); continue; }
         const jid = row.telefono ? roster.phoneToJid(row.telefono) : roster.rowJid(row);
         const jids = [...new Set([jid, roster.rowJid(row)].filter(Boolean))];
