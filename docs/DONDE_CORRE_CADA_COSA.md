@@ -28,7 +28,7 @@ Evolution, RAM y disco). Se actualiza solo desde `develop` cada 10 min (`auto_ac
 | Escucha de Bri (solo lectura) | Docker `escucha-bri` | `stack/docker-compose.escucha.yml` | auto_actualizar |
 | Evolution API (WhatsApp por API: `johan313`, `bri302`…) | Docker `lion-evolution` (127.0.0.1:8090) | contenedor aparte | a mano |
 | Escucha del 313 + estados automáticos + avisos a Telegram | Docker `escucha-313` | `stack/docker-compose.escucha313.yml` | auto_actualizar |
-| Leo Financiero | PM2 `bot-finance-telegram` | saas-bot | auto_actualizar |
+| Leo Financiero | PM2 `bot-finance-telegram` (avisa a la Oficina de agentes de Lion Platform con `LION_OFFICE_TOKEN`, que pone `instalar_stack.sh`) | saas-bot | auto_actualizar |
 | AGentVents (10 tareas y el receptor de Meta) | PM2 `agentvents-*` | AGentVents `deploy/oracle/ecosystem.oracle.config.js` | `mudar_agentvents_oracle.bat` desde el PC |
 | Envío de ventas por el 313 | PM2 `agentvents-ventas-envio` (lun–vie 9:35) | AGentVents (PR del 20 dic 2026) | **apagado** hasta `VENTAS_ENVIO=1` |
 | Reporte del blog (Search Console + AdSense) | PM2 `agentvents-blog-reporte` (jue 5:50) | AGentVents ADR-019 (PR #45) | **espera el permiso de Google**: `autorizar_google_blog.bat` en el PC |
