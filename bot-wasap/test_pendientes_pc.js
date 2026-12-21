@@ -15,7 +15,8 @@ const DIR = path.join(__dirname, '..', 'scripts', 'windows');
 const PS1 = path.join(DIR, 'pendientes_pc.ps1');
 const BAT = path.join(DIR, 'pendientes_pc.bat');
 let failures = 0;
-function check(ok, label) { console.log(`${ok ? '✅' : '❌'} ${label}`); if (!ok) failures++; }
+// Los ❌ van también a stderr: el corredor de CI solo muestra stderr de un test que falla.
+function check(ok, label) { console.log(`${ok ? '✅' : '❌'} ${label}`); if (!ok) { failures++; console.error(`❌ ${label}`); } }
 
 const bat = fs.readFileSync(BAT);
 const ps1 = fs.readFileSync(PS1);
@@ -79,12 +80,14 @@ $c = Claves-ConValor $f
     const bin = path.join(T, 'bin');
     fs.mkdirSync(bin);
     for (const c of ['ssh', 'scp']) { fs.writeFileSync(path.join(bin, c), '#!/bin/bash\necho NO-DEBIA-CORRER >&2; exit 9\n'); fs.chmodSync(path.join(bin, c), 0o755); }
+    // Como en la CI: sin pnpm en la máquina (el ensayo no debe pedirlo).
+    const sinPnpm = (process.env.PATH || '').split(path.delimiter).filter((d) => !fs.existsSync(path.join(d, 'pnpm'))).join(path.delimiter);
     const suelto = path.join(T, 'suelto');
     fs.mkdirSync(suelto);
     fs.copyFileSync(PS1, path.join(suelto, 'pendientes_pc.ps1'));
     fs.copyFileSync(path.join(__dirname, '..', 'deploy', 'oracle', 'llave_oficina_leo.sh'), path.join(suelto, 'llave_oficina_leo.sh'));
     const e = spawnSync('pwsh', ['-NoProfile', '-File', path.join(suelto, 'pendientes_pc.ps1'), '-Ensayo'], {
-        encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, PENDIENTES_DOCS: docs, PENDIENTES_ESTADO: path.join(T, 'estado'), TEMP: T }
+        encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${sinPnpm}`, PENDIENTES_DOCS: docs, PENDIENTES_ESTADO: path.join(T, 'estado'), TEMP: T }
     });
     const eo = `${e.stdout}${e.stderr}`;
     check(e.status === 0 && /Terminé/.test(eo), `el ensayo recorre los 10 pasos y termina ${e.status === 0 ? '' : eo.slice(-800)}`);

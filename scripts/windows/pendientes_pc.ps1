@@ -441,6 +441,7 @@ function Correr-EnVivo([string]$Exe, [string[]]$Argumentos, [string]$Carpeta) {
 function Asegurar-Dependencias([string]$Dir) {
   if (Test-Path (Join-Path $Dir 'node_modules\dotenv')) { return }
   Ojo 'AGentVents no tiene sus librerías instaladas en este PC (node_modules).'
+  if ($Ensayo) { Info '(ensayo) haría: pnpm install --frozen-lockfile'; return }
   if (-not (Tiene-Programa 'pnpm')) { Parar 'Falta pnpm para instalarlas.' 'Instálalo con: npm install -g pnpm  y vuelve a correr.' }
   if ((Correr 'pnpm' @('install', '--frozen-lockfile') $Dir) -ne 0) { Parar 'No se pudieron instalar las librerías de AGentVents.' "En $Dir corre: pnpm install" }
 }
