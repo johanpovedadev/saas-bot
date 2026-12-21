@@ -5,6 +5,12 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ## [Sin publicar]
 
+### Cambiado
+
+- **Las actualizaciones del servidor avisan por el cartero** (21 dic 2026). `auto_actualizar.sh` le entrega sus avisos
+  al cartero cuando `~/agentvents/.env` tiene `CARTERO_URL`: los ✅ ("bots actualizados") van al resumen y los ⚠️ y ❌
+  salen ya. Si el cartero no los recibe, salen directo a Telegram como antes. Prueba: `test_auto_actualizar.js` (caso 7).
+
 ### Agregado
 
 - **El cartero de avisos** (Johan, 21 dic 2026: "Sí, arranca cartero de avisos en Telegram"). Un solo programa le
