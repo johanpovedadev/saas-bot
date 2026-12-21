@@ -44,6 +44,10 @@ services:
       # 21 dic 2026 (Johan): 15 min, y solo si lo que llegó lo escribió una persona (la IA descarta los contestadores).
       ESCUCHA_SIN_RESPUESTA_MIN: ${ESCUCHA_SIN_RESPUESTA_MIN_313:-15}
       ESCUCHA_IGNORAR: ${ESCUCHA_IGNORAR_313:-573138777115}
+      # Cartero de avisos (21 dic 2026): con CARTERO_URL_313=http://127.0.0.1:8105 en ~/lion-stack/.env los avisos pasan
+      # por el cartero (un solo canal, sin repetidos). Vacío = salen directo como antes.
+      CARTERO_URL: ${CARTERO_URL_313:-}
+      CARTERO_TOKEN: ${CARTERO_TOKEN:-}
       TZ: America/Bogota
     mem_limit: 256m
     logging:

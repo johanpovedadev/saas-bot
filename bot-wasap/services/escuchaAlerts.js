@@ -245,7 +245,13 @@ function startEscuchaAlerts(env = process.env, { sendTelegram } = {}) {
     }
     const tg = sendTelegram || require('./dailyReview').sendTelegram;
     const juez = juezGemini(env);
-    const alerts = createEscuchaAlerts(cfg, { send: (text) => tg(text, { token: cfg.token, chatId: cfg.chatId }), juez });
+    // Cartero de avisos (21 dic 2026): con CARTERO_URL el aviso pasa por el cartero (un solo canal, sin repetidos);
+    // si el cartero no está, sale directo como siempre. Es urgente: alguien lleva 15 min esperando.
+    const { avisar } = require('./carteroCliente');
+    const directo = (text) => tg(text, { token: cfg.token, chatId: cfg.chatId });
+    const agente = env.CARTERO_AGENTE || 'escucha-313';
+    const send = async (text) => (await avisar({ agente, prioridad: 'urgente', texto: text }, { fallback: directo, env })).ok;
+    const alerts = createEscuchaAlerts(cfg, { send, juez });
     setInterval(() => { alerts.sweep().catch(() => {}); }, 60 * 1000).unref();
     console.log(`[escucha-alertas] avisos a Telegram prendidos (palabras: ${cfg.words.join(', ')}; sin respuesta: ${cfg.noReplyMin} min; contestadores: ${juez ? 'los decide la IA' : 'sin IA, los decide el detector'})`);
     return alerts;

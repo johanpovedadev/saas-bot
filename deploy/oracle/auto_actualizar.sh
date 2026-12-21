@@ -204,6 +204,8 @@ actualizar_saas_bot() {
   if [ -d "$LEO_TREE" ]; then
     aplicar "$src" "$LEO_TREE" "$STATE/respaldo_leo.tgz"
     pm2 restart bot-finance-telegram >/dev/null 2>&1 || true
+    # El cartero de avisos (21 dic 2026) vive en el mismo árbol: si está prendido, toma el código nuevo.
+    [ -n "$(pm2_estado cartero)" ] && { pm2 restart cartero >/dev/null 2>&1 || true; }
   fi
   sleep "$WAIT_HEALTH"
 

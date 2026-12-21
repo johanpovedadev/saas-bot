@@ -5,6 +5,16 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ## [Sin publicar]
 
+### Agregado
+
+- **El cartero de avisos** (Johan, 21 dic 2026: "Sí, arranca cartero de avisos en Telegram"). Un solo programa le
+  escribe a Johan por Telegram: los agentes le entregan el aviso y él decide. Urgente sale ya (de 10 p. m. a 6 a. m.
+  espera a la mañana), crítico sale siempre, el resto se junta en dos resúmenes al día (6:15 a. m. y 6:30 p. m.) en un
+  solo mensaje agrupado por agente, y los repetidos de las últimas 6 h se botan. La cola vive en un archivo: si
+  Telegram o el cartero fallan, nada se pierde, y sin cartero cada agente manda directo como antes. Primer agente
+  conectado: la escucha del 313 (`CARTERO_URL_313`). Corre solo en Oracle (PM2 `cartero`, 127.0.0.1:8105, registrado
+  en `config/ports.json`). Pasos: `bot-wasap/docs/CARTERO.md`. Prueba: `test_cartero.js` (59, sin Telegram ni IA).
+
 ### Seguridad
 
 - **Sale del repo un chat de WhatsApp exportado de un cliente real** (20 dic 2026). El repo es público como muestra
