@@ -150,6 +150,22 @@ Genérico para cualquier bot de citas con paquetes: lo que la dueña enseña viv
 
 El bot nunca confirma un pago. Los avisos no llevan datos sensibles de la clienta. Prueba: `test_bri_renovacion_paquete.js`.
 
+## Confirmación de la noche (21 dic 2026)
+
+Entre 7:00 y 7:30 p. m. (hora al azar) cada clienta con clase mañana recibe:
+
+> Buenas noches, Ana 🌙
+> Mañana te espero en *Bri Pilates – Movimiento Consciente* a las *6:00 a. m.* 🧘‍♀️
+> ¿Me confirmas? Escríbeme un *sí* o un 👍 y listo. Si no puedes, dime y la movemos 😊
+
+- En clases redondas (5, 10, 15, 20, 25, 30, 40, 50…) agrega "🎉 Mañana es tu clase número 10, ¡qué constancia!".
+- **La pregunta sale de la base, no de la memoria**: si contesta desde su @lid o después de un reinicio, igual queda
+  confirmada (clase de las próximas 30 h, avisada y sin confirmar). Vence a la hora de la clase.
+- Respuestas libres ("ahí estaré", "sí voy", "si señora"): las obvias sin IA, las demás las entiende la IA.
+- Si pregunta otra cosa, se le contesta y la confirmación sigue abierta (no se le repite la pregunta).
+- Una **reacción** 👍 sobre el mensaje no le llega al bot (por eso dice "escríbeme").
+- Prueba: `test_bri_confirmaciones.js`.
+
 ## Horario cargado
 
 Lunes, miércoles y viernes. Las clases van de 6 a 10 a. m., pero por ahora solo hay cupos a las **6:00** y a las **7:00**.

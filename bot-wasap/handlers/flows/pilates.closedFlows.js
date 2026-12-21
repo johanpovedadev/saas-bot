@@ -380,6 +380,15 @@ function active(T) {
     // y la del sábado a los 3 días; después la conversación vuelve a ser libre.
     if (s.confirmar && now >= new Date(`${s.confirmar.fecha}T${s.confirmar.hora}:00`)) s.confirmar = null;
     if (s.semana && s.semana.at && now - s.semana.at > WEEK_QUESTION_TTL_MS) s.semana = null;
+    // 21 dic 2026 (Johan: "no están confirmando"): la pregunta de la noche vivía solo en la memoria del chat al que se
+    // mandó. Si contestaba desde su otro identificador de WhatsApp (@lid en vez de su número) o el bot se había
+    // reiniciado, su "sí" llegaba sin contexto y no quedaba confirmada. Ahora se reconstruye desde la base: su clase de
+    // las próximas 30 horas que ya recibió el aviso de la noche y que aún no confirmó. Técnico: el estado sale de la
+    // fuente de verdad (la base), no de la memoria del proceso.
+    if (!s.confirmar) {
+        const pend = (T.profile.proximas || []).find((b) => b.avisada && !b.confirmada && b.when - now < 30 * 3600e3);
+        if (pend) s.confirmar = { step: 'si_no', bookingId: pend.id, fecha: pend.fecha, hora: pend.start, nombre: T.profile.nombre || '' };
+    }
     if (s.confirmar) return { kind: 'confirmar', st: s.confirmar };
     if (s.semana) return { kind: 'semana', st: s.semana };
     if (T.profile.tipo === 'nueva' && !T.profile.proximas.length) {
@@ -489,7 +498,13 @@ async function afterAi(T, v, text) {
             await T.h.send(`${T.firstTurn && !(charla && ia) ? `${HELLO}\n` : ''}${body}`, charla && ia ? 'cortesia_charla' : 'cortesia_sin_info');
             return true;
         }
-        if (a.kind === 'confirmar' && a.st.step === 'si_no') { await T.h.send('¿Me confirmas con un *sí* si vienes mañana, o con un *no* para reprogramar? 🙏', 'confirmar'); return true; }
+        // 21 dic 2026: si dijo otra cosa (una pregunta, un comentario), se le contesta como siempre y la confirmación
+        // sigue abierta; antes se le repetía "¿Me confirmas con un sí…?" y eso se sentía robótico. Solo si no se le
+        // entendió nada, se le pregunta de nuevo, con calidez.
+        if (a.kind === 'confirmar' && a.st.step === 'si_no' && v.accion === 'no_entendi') {
+            await T.h.send('¿Vienes mañana? Escríbeme un *sí* o un 👍 y listo 😊 Si no puedes, dime y la movemos.', 'confirmar');
+            return true;
+        }
         return false;
     }
     if (msg) await T.h.send(a.kind === 'cortesia' && T.firstTurn ? `${HELLO}\n${msg.replace(/^¡Qué bien! 🙌 /, '')}` : msg, a.kind);

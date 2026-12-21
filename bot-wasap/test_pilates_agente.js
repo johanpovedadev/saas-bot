@@ -169,9 +169,12 @@ function activeBookings(jid) { return store.getActiveBookingByJid(jid); }
     const manana = cupos.filter((c) => c.horas.includes('06:00') && c.horas.includes('07:00'));
     const dia1 = manana[0];
     const otro = manana.find((c) => c.fecha !== dia1.fecha && c.fecha !== op2) || manana[1];
-    script = [{ accion: 'agendar', respuesta: 'Listo', cita: { fecha: otro.fecha, hora: '07:00' } }];
+    // 21 dic 2026: un día distinto al de su cortesía (op2). Con los festivos (25 dic) quedaban pocos días de mañana en la
+    // lista y "otro" caía en el mismo día de su cortesía; ahí el bot, con razón, contestaba "ya tienes clase ese día".
+    const otroDia = cupos.find((c) => c.horas.includes('07:00') && c.fecha !== op2) || otro;
+    script = [{ accion: 'agendar', respuesta: 'Listo', cita: { fecha: otroDia.fecha, hora: '07:00' } }];
     owner.length = 0;
-    r = await turn(nueva, `y el ${otro.etiqueta.split(' ')[0]} a las 7?`, sNueva);
+    r = await turn(nueva, `y el ${otroDia.etiqueta.split(' ')[0]} a las 7?`, sNueva);
     check(activeBookings(nueva).length === 1, 'no agenda una segunda cortesía');
     check(/Bri/.test(r.reply) && sNueva.phase === PHASE.WAITING_HUMAN, 'le pasa la solicitud a Bri');
     check(owner.some((t) => /Necesita plan/i.test(t)), 'Bri sabe que debe confirmarle el plan');
@@ -320,7 +323,7 @@ function activeBookings(jid) { return store.getActiveBookingByJid(jid); }
     for (const jid of Object.values(conf)) ctxR.sessions[jid] = {};
     const avisos = [];
     await reminders.checkAndSendDayBeforeReminders(null, ctxR, { minDelayMs: 0, maxDelayMs: 1, say: async (sock, jid, text) => { avisos.push({ jid, text }); } });
-    check(avisos.filter((a) => Object.values(conf).includes(a.jid)).length === 3 && /confirmar tu asistencia de mañana a las \*6:00 a\. m\.\*/.test(avisos[0].text), `aviso de las 7 p. m.: "${avisos[0].text.split('\n')[1]}"`);
+    check(avisos.filter((a) => Object.values(conf).includes(a.jid)).length === 3 && /Mañana te espero en .* a las \*6:00 a\. m\.\*/.test(avisos[0].text), `aviso de las 7 p. m.: "${avisos[0].text.split('\n')[1]}"`);
     const ia1 = prompts.length;
     r = await turn(conf.si, 'Sí', ctxR.sessions[conf.si]);
     check(/Te espero mañana/.test(r.reply) && store.getBookingById('conf_si').attendance_confirmed === 1, '"sí": queda confirmada');
