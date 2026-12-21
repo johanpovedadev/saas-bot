@@ -89,6 +89,9 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ### Cambiado
 
+- **La CI ahora corre las pruebas del inventario Django** (20 dic 2026). Las 5 pruebas de `inventario/tests.py`
+  existían pero GitHub nunca las corría. Corren con Python 3.12, el mismo del contenedor de Django en Oracle, con una
+  hoja de Google simulada (sin red). También corre `manage.py check`.
 - **Aviso a Bri de una pregunta sin respuesta, en tono amable** (20 dic 2026). Decía "no supe responder" y a Bri le
   sonaba negativo. Ahora dice "Esta pregunta te la dejo a ti, para darle la mejor respuesta" (frase elegida por Johan),
   con la misma información. Solo para Bri Pilates (`SOFT_TONE_BUSINESSES` en `services/ownerMessages.js`); Mundo

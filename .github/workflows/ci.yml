@@ -67,3 +67,22 @@ jobs:
           cd admin-panel
           if [ -f package-lock.json ] ; then npm ci ; else npm install ; fi
           for t in test_*.js ; do echo "== $t" ; node "$t" || exit 1 ; done
+
+      # El inventario Django (Mundo Helados) tenía 5 pruebas que la CI nunca corría. Mismo Python que su
+      # contenedor en Oracle (deploy/oracle/stack/Dockerfile.django usa python:3.12-slim). Las variables son de
+      # mentira: las pruebas usan una hoja de Google simulada y nunca salen a la red.
+      - name: Set up Python 3.12 (igual que el contenedor de Django)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: Run Django inventario tests
+        env:
+          GOOGLE_SHEET_ID: prueba-sin-red
+          SHEET_NAME_PRODUCTS: Productos
+          SHEET_TAB_DOMICILIOS: Domicilios
+        run: |
+          pip install -r requirements.txt
+          python manage.py check
+          python manage.py test inventario
