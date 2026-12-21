@@ -111,7 +111,7 @@ function main(env = process.env) {
         messages: (phone) => chatHistory.getRecentMessages(phone),
         extra: webhookRoute(webhookToken, (actions) => {
             const n = applyActions(actions);
-            // Avisos a Telegram (MAC, GUÍA, conversación nueva, sin respuesta). Solo avisan: nunca escriben en WhatsApp.
+            // Avisos a Telegram (MAC y GUÍA al instante; sin respuesta a los 15 min si escribió una persona). Solo avisan.
             if (alerts) for (const a of actions) alerts.onMessage(a).catch(() => {});
             return n;
         })
