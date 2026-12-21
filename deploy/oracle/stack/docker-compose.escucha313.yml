@@ -35,12 +35,16 @@ services:
       # Para volver a usar el vigilante automático: BLOG_ESTADOS_313=1 en ~/lion-stack/.env.
       BLOG_ESTADOS: ${BLOG_ESTADOS_313:-0}
       STATUS_KEY: service_store_vip
-      # Avisos a Telegram (Jarvis): MAC, GUÍA, conversación nueva y chats sin respuesta. Solo avisan, nunca escriben.
+      # Avisos a Telegram (Jarvis): UN aviso cuando alguien lleva 15 min sin respuesta, con el motivo (MAC, GUÍA, cita,
+      # conversación nueva). Nada inmediato y nada por el saludo automático de otro negocio: eso lo decide la IA con la
+      # llave GEMINI_API_KEY de bot-wasap/.env (ESCUCHA_JUEZ_IA_313=0 la apaga y entonces avisa todo). 21 dic 2026.
+      # Solo avisan, nunca escriben.
       ESCUCHA_ALERTAS: ${ESCUCHA_ALERTAS_313:-1}
       ESCUCHA_TELEGRAM_TOKEN: ${BRI_TELEGRAM_TOKEN:-}
       ESCUCHA_TELEGRAM_CHAT: ${BRI_TELEGRAM_CHAT:-}
       ESCUCHA_PALABRAS: ${ESCUCHA_PALABRAS_313:-mac,macbook,imac,guia,fundador}
-      ESCUCHA_SIN_RESPUESTA_MIN: ${ESCUCHA_SIN_RESPUESTA_MIN_313:-30}
+      ESCUCHA_SIN_RESPUESTA_MIN: ${ESCUCHA_SIN_RESPUESTA_MIN_313:-15}
+      ESCUCHA_JUEZ_IA: ${ESCUCHA_JUEZ_IA_313:-1}
       ESCUCHA_IGNORAR: ${ESCUCHA_IGNORAR_313:-573138777115}
       TZ: America/Bogota
     mem_limit: 256m
