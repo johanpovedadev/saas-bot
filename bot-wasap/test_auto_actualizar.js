@@ -29,7 +29,19 @@ function makeVersion(sha, files) {
     execFileSync('tar', ['-czf', tgz, '-C', path.join(T, 'src', sha), 'saas-bot-x']);
     repo.tarballs[sha] = tgz;
 }
+// El cartero de avisos y Telegram, falsos (21 dic 2026): anotan lo que les llega.
+const recibidos = { cartero: [], telegram: [] };
 const server = http.createServer((req, res) => {
+    if (req.method === 'POST' && (req.url === '/aviso' || /^\/bot[^/]+\/sendMessage$/.test(req.url))) {
+        let b = '';
+        req.on('data', (c) => { b += c; });
+        req.on('end', () => {
+            if (req.url === '/aviso') { recibidos.cartero.push({ body: JSON.parse(b), llave: req.headers['x-cartero'] }); return res.end('{"ok":true,"resultado":"en-cola"}'); }
+            recibidos.telegram.push(decodeURIComponent(b.replace(/\+/g, ' ')));
+            return res.end('{"ok":true}');
+        });
+        return;
+    }
     if (req.url.startsWith('/repos/johanpovedadev/saas-bot/commits/develop')) return res.end(repo.sha);
     if (req.url.startsWith('/repos/johanpovedadev/saas-bot/commits/')) return res.end(JSON.stringify({ commit: {}, message: 'x' }) + '\n  "message": "Merge #999: arreglo de prueba",');
     const m = req.url.match(/^\/johanpovedadev\/saas-bot\/tar\.gz\/(\w+)$/);
@@ -69,7 +81,7 @@ for (const tree of [HEL, LEO]) {
 w(path.join(STACK, 'docker-compose.yml'), 'services: {}\n');
 
 // El script corre aparte (async): si se corriera con spawnSync, el GitHub falso de este mismo proceso no podría responder.
-function run() {
+function run(extra = {}) {
     fs.rmSync(CALLS, { force: true });
     return new Promise((resolve) => {
         const child = spawn('bash', [SCRIPT], {
@@ -77,7 +89,9 @@ function run() {
             PATH: `${BIN}:${process.env.PATH}`, HOME,
             AUTO_GITHUB_API: `http://127.0.0.1:${server.address().port}`,
             AUTO_CODELOAD: `http://127.0.0.1:${server.address().port}`,
-            AUTO_WAIT_HEALTH: '0', AUTO_SUDO: '', AUTO_AGENTVENTS: path.join(HOME, 'no-existe')
+            AUTO_WAIT_HEALTH: '0', AUTO_SUDO: '', AUTO_AGENTVENTS: path.join(HOME, 'no-existe'),
+            AUTO_TELEGRAM_API: `http://127.0.0.1:${server.address().port}`,
+            ...extra
         }
         });
         let stdout = '';
@@ -166,6 +180,33 @@ server.listen(0, '127.0.0.1', async () => {
         out = await run(); if (process.env.KEEP) console.log(out.stdout, out.stderr);
         check(r(path.join(HEL, 'bot-wasap/index.js')).includes('v3c'), '6) si Bri no arranca con la nueva, vuelve a la anterior para todos (código compartido)');
         check(/no arrancó bien en lion-bri-bri-bot-1/.test(r(path.join(STACK, 'auto/estado/ultimo_aviso.txt')) || ''), '6) y el aviso dice cuál falló');
+
+        // 7. Cartero de avisos (21 dic 2026): con CARTERO_URL en el .env de AGentVents, el aviso va al cartero; un ✅
+        // va al resumen. Si el cartero no contesta, sale directo a Telegram como antes.
+        fs.rmSync(DEAD);
+        const AV = path.join(HOME, 'agentvents');
+        const port = server.address().port;
+        w(path.join(AV, '.env'), `HERMES_BOT_TOKEN=tok\nHERMES_CHAT_ID=99\nCARTERO_URL=http://127.0.0.1:${port}/\nCARTERO_TOKEN=llave\n`);
+        repo.sha = '8'.repeat(40);
+        makeVersion(repo.sha, { 'bot-wasap/index.js': 'console.log("v6");\n', 'bot-wasap/package-lock.json': '{"v":1}', 'bot-wasap/package.json': PKG });
+        out = await run({ AUTO_AGENTVENTS: AV }); if (process.env.KEEP) console.log(out.stdout, out.stderr);
+        const c7 = recibidos.cartero[recibidos.cartero.length - 1];
+        check(c7 && c7.body.agente === 'auto-actualizar' && c7.body.prioridad === 'resumen' && /Bots actualizados solos/.test(c7.body.texto), '7) el ✅ va al cartero, para el resumen');
+        check(c7 && c7.llave === 'llave', '7) con la llave del cartero');
+        check(recibidos.telegram.length === 0, '7) y no sale directo a Telegram');
+        // 7b. Cartero caído: va directo.
+        w(path.join(AV, '.env'), 'HERMES_BOT_TOKEN=tok\nHERMES_CHAT_ID=99\nCARTERO_URL=http://127.0.0.1:1\n');
+        repo.sha = '7'.repeat(40);
+        makeVersion(repo.sha, { 'bot-wasap/index.js': 'console.log("v7"\n', 'bot-wasap/package-lock.json': '{"v":1}', 'bot-wasap/package.json': PKG });
+        out = await run({ AUTO_AGENTVENTS: AV }); if (process.env.KEEP) console.log(out.stdout, out.stderr);
+        check(recibidos.telegram.some((t) => /chat_id=99/.test(t) && /NO se subió/.test(t)), '7b) si el cartero no contesta, el aviso sale directo a Telegram');
+        // 7c. Sin CARTERO_URL: directo, como siempre.
+        w(path.join(AV, '.env'), 'HERMES_BOT_TOKEN=tok\nHERMES_CHAT_ID=99\n');
+        const antes = recibidos.cartero.length;
+        repo.sha = '6'.repeat(40);
+        makeVersion(repo.sha, { 'bot-wasap/index.js': 'console.log("v8");\n', 'bot-wasap/package-lock.json': '{"v":1}', 'bot-wasap/package.json': PKG });
+        out = await run({ AUTO_AGENTVENTS: AV }); if (process.env.KEEP) console.log(out.stdout, out.stderr);
+        check(recibidos.cartero.length === antes && recibidos.telegram.some((t) => /Bots actualizados solos/.test(t)), '7c) sin CARTERO_URL sale directo, como antes');
     } catch (e) {
         failures++;
         console.error('Error en la prueba:', e.stack || e.message);

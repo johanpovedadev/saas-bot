@@ -38,9 +38,11 @@ Con `CARTERO_TOKEN` puesto, cada llamada lleva el encabezado `X-Cartero` con esa
 |---|---|---|---|
 | Escucha del 313 (sin respuesta a los 15 min, MAC/GUÍA) | saas-bot | urgente | `CARTERO_URL_313=http://127.0.0.1:8105` en `~/lion-stack/.env` |
 | Tareas de AGentVents (informes, plan, oficina, blog…) | AGentVents | según la tarea | `CARTERO_URL=http://127.0.0.1:8105` en `~/agentvents/.env` |
+| Actualizaciones del servidor (`auto_actualizar.sh`) | saas-bot | ✅ resumen; ⚠️ y ❌ urgente | lee el mismo `CARTERO_URL` de `~/agentvents/.env` |
+| Jarvis: vigía de PM2 y del servidor, parte del día, aviso de dos Jarvis | hermes-telegram-bot | caídas crítico; "se normalizó" y el parte, resumen; el resto urgente | `CARTERO_URL=http://127.0.0.1:8105` en el `.env` de Jarvis |
 
-Pendiente, en otro PR: el vigía y el parte de Jarvis, `auto_actualizar.sh` y la escucha de Bri. Los avisos de Bri a
-Jarvis son a propósito para soporte: se pasan solo si Johan lo pide.
+Fuera a propósito: los avisos de Bri a Jarvis (son para soporte; se pasan solo si Johan lo pide), las respuestas de
+Jarvis a tus comandos y la cola de desarrollo (tienen botones).
 
 **Agente nuevo** (por ejemplo el resumen de los grupos de tecnología del 313): manda
 `{ "agente": "grupos-313", "prioridad": "resumen", "texto": "…" }` y sale en su propia sección del resumen. Si el
