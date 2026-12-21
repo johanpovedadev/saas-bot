@@ -10,7 +10,7 @@
 **Técnico:** inventario de despliegue (*deployment inventory*). Truco para recordarlo: "antes de mover algo, mira el
 mapa; después de moverlo, corrige el mapa".
 
-Última revisión: 20 dic 2026, hecha desde el código (`deploy/oracle/`, `ecosystem*.config.js`) y lo que Johan dijo.
+Última revisión: 21 dic 2026 (cartero), antes 20 dic 2026, hecha desde el código (`deploy/oracle/`, `ecosystem*.config.js`) y lo que Johan dijo.
 
 ## 1. Servidor de Oracle (siempre prendido)
 
@@ -32,7 +32,11 @@ Evolution, RAM y disco). Se actualiza solo desde `develop` cada 10 min (`auto_ac
 | AGentVents (10 tareas y el receptor de Meta) | PM2 `agentvents-*` | AGentVents `deploy/oracle/ecosystem.oracle.config.js` | `mudar_agentvents_oracle.bat` desde el PC |
 | Envío de ventas por el 313 | PM2 `agentvents-ventas-envio` (lun–vie 9:35) | AGentVents (PR del 20 dic 2026) | **apagado** hasta `VENTAS_ENVIO=1` |
 | Reporte del blog (Search Console + AdSense) | PM2 `agentvents-blog-reporte` (jue 5:50) | AGentVents ADR-019 (PR #45) | **espera el permiso de Google**: `autorizar_google_blog.bat` en el PC |
+| Cartero de avisos (el único que escribe a Telegram; urgentes ya, el resto en resúmenes 6:15 a. m. y 6:30 p. m.) | PM2 `cartero` (127.0.0.1:8105) | saas-bot `bot-wasap/cartero.js` (21 dic 2026) | **por prender**: `pm2 start ~/saas-bot/deploy/oracle/ecosystem.oracle.config.js --only cartero`. Ver `bot-wasap/docs/CARTERO.md` |
 | Agente del blog (deja un borrador en Blogger; publicar espera el sí) | PM2 `agentvents-blog-agente` (vie 6:10) | AGentVents ADR-019 (PR #45) | igual: sin permiso de Google avisa y no hace nada |
+
+**Cartero (21 dic 2026):** los agentes que tienen `CARTERO_URL` le entregan el aviso al cartero en vez de escribir
+directo. Sin `CARTERO_URL`, o con el cartero apagado, siguen mandando directo como antes.
 
 **Ojo con los avisos de Telegram:** la escucha del 313, el bot de Bri y `auto_actualizar.sh` mandan avisos con la
 llave de Telegram de Jarvis. Por eso llegan "de Jarvis" aunque el PC esté apagado. Eso no dice dónde corre Jarvis.
