@@ -172,7 +172,9 @@ function upcomingBookings(d, jids) {
         if (!s) return null;
         const when = new Date(`${s.date_iso}T${s.start_time}:00`);
         if (when < now) return null;
-        return { id: b.id, fecha: s.date_iso, start: s.start_time, etiqueta: `${dateLabel(s.date_iso)} ${timeLabel(s.start_time)}`, when, cortesia: !!b.is_cortesia, booking: b };
+        return { id: b.id, fecha: s.date_iso, start: s.start_time, etiqueta: `${dateLabel(s.date_iso)} ${timeLabel(s.start_time)}`, when, cortesia: !!b.is_cortesia, booking: b,
+            // 21 dic 2026: para reconstruir la pregunta de la noche desde la base (ver pilates.closedFlows active()).
+            avisada: !!s.day_before_reminded, confirmada: !!b.attendance_confirmed };
     }).filter(Boolean).sort((a, b) => a.when - b.when);
 }
 

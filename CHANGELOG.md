@@ -36,6 +36,13 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ### Corregido
 
+- **Las clientas de Bri casi no quedaban confirmadas** (21 dic 2026). La pregunta de la noche vivía solo en la memoria
+  del chat al que se mandó: si la clienta contestaba desde su otro identificador de WhatsApp (@lid en vez de su número)
+  o el bot se había reiniciado (cada actualización lo reinicia), su "sí" llegaba sin contexto y no quedaba
+  confirmada. Ahora la pregunta se reconstruye desde la base (clase de las próximas 30 h, avisada y sin confirmar).
+  Si responde otra cosa, se le contesta y la confirmación sigue abierta (antes se le repetía "¿Me confirmas con un
+  sí…?"). Prueba: `test_bri_confirmaciones.js`. `test_pilates_agente.js` ya no elige para la segunda cortesía el mismo
+  día de la primera (pasaba con los festivos de fin de año).
 - **El parte del día de Jarvis decía "0 chats en 24 h" en Bri, Mundo Helados y Service Store aunque los bots sí
   atendían** (20 dic 2026). Dos causas:
   1. La lista de chats que lee el parte (`/leads`, `lion-leads-readonly.js`) vivía solo en memoria, y la actualización
@@ -89,6 +96,9 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ### Cambiado
 
+- **Mensaje de confirmación de la noche más cálido** (Johan, 21 dic 2026: "¿será que está muy robótico?"): "Mañana te
+  espero en *Bri Pilates* a las *6:00 a. m.* 🧘‍♀️ ¿Me confirmas? Escríbeme un *sí* o un 👍 y listo. Si no puedes, dime y
+  la movemos 😊". En las clases redondas (5, 10, 15, 20…) la felicita: "🎉 Mañana es tu clase número 10, ¡qué constancia!".
 - **La CI ahora corre las pruebas del inventario Django** (20 dic 2026). Las 5 pruebas de `inventario/tests.py`
   existían pero GitHub nunca las corría. Corren con Python 3.12, el mismo del contenedor de Django en Oracle, con una
   hoja de Google simulada (sin red). También corre `manage.py check`.
