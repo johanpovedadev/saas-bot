@@ -46,7 +46,17 @@ const NOMBRES = {
     referentes: 'Espía de referentes',
     'blog-reporte': 'Reportero del blog',
     'blog-agente': 'Escritor del blog',
-    'grupos-313': 'Grupos de tecnología del 313'
+    'grupos-313': 'Grupos de tecnología del 313',
+    // Los nombres que salen de las tareas de AGentVents en PM2 (agentvents-<nombre>).
+    ventas: 'Informe de ventas',
+    marketing: 'Informe de marketing',
+    'redes-mensajes': 'Mensajes de redes',
+    'redes-metricas': 'Recolector de métricas',
+    'ventas-envio': 'Vendedor del 313',
+    'youtube-comentarios': 'Agente de comentarios',
+    webhooks: 'Agente de comentarios',
+    'analista-mensajes': 'Estadísticas de ventas',
+    agentvents: 'AGentVents'
 };
 
 /** Hora y minuto en Bogotá (UTC-5, sin horario de verano) y la fecha. */
