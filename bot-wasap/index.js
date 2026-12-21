@@ -69,6 +69,11 @@ const QR_PATH = path.join(__dirname, 'assets', BUSINESS_KEY, 'qr_code.png');
 // botName/businessSlug reales del negocio (antes hardcodeados a "Empanadas
 // Bot (dev)" para TODOS los negocios — hacía imposible distinguirlos desde
 // Lion Platform, que los identifica por este nombre).
+// Parte del día de Jarvis (20 dic 2026): la lista de chats (/leads) se guarda en disco para no perderla en cada
+// reinicio de auto_actualizar.sh. LION_LEADS_PERSIST=0 lo apaga. Solo fechas y nivel de interés, nunca el texto.
+if (process.env.LION_LEADS_PERSIST !== '0') {
+    try { require('./lion-leads-readonly').enablePersistence(); } catch (e) { console.error('[leads] no se pudo abrir el guardado:', e.message); }
+}
 const lionEnvConfig = require('./config/env.loader');
 require('./lion-status-server').startStatusServer({
     botName: lionEnvConfig.business.name,

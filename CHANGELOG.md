@@ -20,6 +20,19 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ### Corregido
 
+- **El parte del día de Jarvis decía "0 chats en 24 h" en Bri, Mundo Helados y Service Store aunque los bots sí
+  atendían** (20 dic 2026). Dos causas:
+  1. La lista de chats que lee el parte (`/leads`, `lion-leads-readonly.js`) vivía solo en memoria, y la actualización
+     automática reinicia los bots cada vez que entra algo a `develop`. Ahora cada bot la guarda en su propio archivo
+     (`data/lion_leads_<negocio>_<puerto>.json`) y la recupera al arrancar. Solo fechas y nivel de interés, nunca el
+     texto del cliente; lo que lleva más de 35 días quieto se borra (`LEADS_RETENTION_DAYS`). `LION_LEADS_PERSIST=0`
+     lo apaga.
+  2. El agente de Bri (`pilates.agent.js`) y la recepcionista v2 atienden el turno antes del paso de handler.js que
+     anota el mensaje, así que lo que escribía la clienta nunca quedaba anotado: el chat no contaba, Lion Platform solo
+     veía las respuestas del bot y la IA no veía los mensajes anteriores de la clienta. Ahora lo anotan antes de
+     responder.
+- **Pescadería salía como "⚠️ no respondió" en el parte**, aunque está apagada a propósito. Los bots de
+  `deploy/oracle/bots_apagados.txt` salen ahora como "apagado".
 - **"Llevas 12 de 12 clases este mes" con paquete**: con paquete ahora dice "de tu paquete" (el paquete no va por mes)
   y, en la última, "Con esta completas tu paquete".
 - **El agente de Bri tomaba un pedido de clase con fecha equivocada como "pregunta para Bri"** (20 dic 2026).
@@ -39,6 +52,9 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ### Agregado
 
+- **`lion-ctl.sh turno-parte`**: el parte del día llegó dos veces el 20 dic (lo más probable: un Jarvis en el PC y otro
+  en Oracle). El primer Jarvis que pide el turno del día lo manda; el segundo no. Prueba: `test_lion_ctl.js`.
+- Pruebas: `test_parte_chats_reales.js` (IA simulada).
 - **Renovación del paquete que Bri le enseña al bot** (Johan, 20 dic 2026). Genérico para cualquier bot de citas
   (`services/renewalPolicy.js`, `data/renovacion.json` por negocio). Al agendar la última clase del paquete, a Bri le
   llega el aviso y, si aún no lo ha enseñado, 4 preguntas: valor, cómo pagan, si pagan antes y qué decirle a la

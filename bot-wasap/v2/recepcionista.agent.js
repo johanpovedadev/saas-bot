@@ -44,6 +44,8 @@ function realDeps() {
     return {
         say: (...a) => require('../services/bot_core').say(...a),
         history: (jid) => require('../lion-chat-readonly').getRecentMessages(jid),
+        // Anota el mensaje de la clienta (historial, lead y registro), como hace handler.js en el flujo de reglas.
+        logIncoming: (jid, text, session) => require('../handlers/modules/message.handler').logIncomingMessage(jid, text, session),
         notifyOwner: async (sock, ctx, text) => {
             const ns = require('../services/notificationService');
             const admins = [...new Set([...ns.getOrdersAdminJids(), ...ns.getBusinessAdminJids()])];
@@ -222,7 +224,12 @@ async function processMessage(sock, jid, text, userSession, ctx) {
     try { card = d.card(); } catch (e) { logger.error(`[recepcionista] ${e.message}`); return false; }
     if (!card) return false;
 
-    const history = d.history(jid) || [];
+    // Copia: el historial que ve la IA es el de ANTES de este mensaje (el mensaje actual va aparte).
+    const history = (d.history(jid) || []).slice();
+    // 20 dic 2026: este agente atiende el turno antes del paso "5. Log de conversación" de handler.js, así que lo
+    // que escribía el cliente nunca quedaba anotado: Lion Platform solo veía las respuestas del bot, el parte de
+    // Jarvis contaba 0 chats y la IA no veía los mensajes anteriores del cliente. Se anota aquí, antes de responder.
+    try { d.logIncoming(jid, text, userSession); } catch (e) { logger.warn(`[recepcionista] no se pudo anotar el mensaje: ${e.message}`); }
     const past = history.filter((m) => !m.fromMe).slice(-6).map((m) => m.text).reverse();
     const T = { sock, jid, userSession, ctx, card, d, customerTexts: [text, ...past] };
     const lastBot = (history.filter((m) => m.fromMe).slice(-1)[0] || {}).text || '';

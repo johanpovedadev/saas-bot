@@ -129,6 +129,8 @@ if (!STATUS_TOKEN) {
 
 // #186: historial guardado y cifrado. Sin LION_READONLY_ENCRYPTION_KEY no se
 // guarda nada en disco (el escucha sigue igual, solo en RAM).
+// Lista de chats (/leads) guardada en disco: sobrevive a los reinicios (parte del día de Jarvis, 20 dic 2026).
+if (process.env.LION_LEADS_PERSIST !== '0') leadsTracker.enablePersistence();
 let store = null;
 try {
     store = openStore();
