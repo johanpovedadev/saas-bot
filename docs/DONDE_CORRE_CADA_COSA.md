@@ -28,7 +28,7 @@ Evolution, RAM y disco). Se actualiza solo desde `develop` cada 10 min (`auto_ac
 | Escucha de Bri (solo lectura) | Docker `escucha-bri` | `stack/docker-compose.escucha.yml` | auto_actualizar |
 | Evolution API (WhatsApp por API: `johan313`, `bri302`…) | Docker `lion-evolution` (127.0.0.1:8090) | contenedor aparte | a mano |
 | Escucha del 313 + estados automáticos + avisos a Telegram | Docker `escucha-313` | `stack/docker-compose.escucha313.yml` | auto_actualizar |
-| Leo Financiero | PM2 `bot-finance-telegram` (avisa a la Oficina de agentes de Lion Platform con `LION_OFFICE_TOKEN`, que pone `instalar_stack.sh`) | saas-bot | auto_actualizar |
+| Leo Financiero | PM2 `bot-finance-telegram` (avisa a la Oficina de agentes de Lion Platform con `LION_OFFICE_TOKEN`, que pone `instalar_stack.sh` o, sin mudanza, `deploy/oracle/llave_oficina_leo.sh`) | saas-bot | auto_actualizar |
 | AGentVents (10 tareas y el receptor de Meta) | PM2 `agentvents-*` | AGentVents `deploy/oracle/ecosystem.oracle.config.js` | `mudar_agentvents_oracle.bat` desde el PC |
 | Envío de ventas por el 313 | PM2 `agentvents-ventas-envio` (lun–vie 9:35) | AGentVents (PR del 20 dic 2026) | **apagado** hasta `VENTAS_ENVIO=1` |
 | Reporte del blog (Search Console + AdSense) | PM2 `agentvents-blog-reporte` (jue 5:50) | AGentVents ADR-019 (PR #45) | **espera el permiso de Google**: `autorizar_google_blog.bat` en el PC |
@@ -62,6 +62,7 @@ Solo corre si el PC está prendido y con internet.
 | Importador de chats de AGentVents (cada 15 min) | PM2 del PC | **por confirmar** si sigue prendido; la escucha del 313 en Oracle ya pasa los chats al CRM |
 | Túnel de Cloudflare | PC | Para entrar al PC desde afuera |
 | Instaladores (`mudar_agentvents_oracle.bat` y otros) | doble clic en el PC | Tienen las llaves (`.env`, `empanadas/.oracle/`) |
+| Todos los pendientes en orden (`scripts/windows/pendientes_pc.bat`, 21 dic 2026) | doble clic en el PC | Trae develop en los 5 repos, revisa el `.env` de AGentVents y corre los instaladores de AGentVents, Lion Platform, la llave de Leo y Jarvis; para en el primer error |
 
 El permiso de Google del blog vive en el `.env` de AGentVents (`GOOGLE_BLOG_REFRESH_TOKEN`): en el PC lo escribe
 `autorizar_google_blog.bat` y en el servidor queda en `~/agentvents/.env` (solo lo lee el usuario `ubuntu`).
