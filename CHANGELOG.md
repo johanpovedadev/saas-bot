@@ -5,6 +5,15 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ## [Sin publicar]
 
+### Seguridad
+
+- **Sale del repo un chat de WhatsApp exportado de un cliente real** (20 dic 2026). El repo es público como muestra
+  de los proyectos, y `bot-wasap/Chat de WhatsApp con C Seguimiento.txt` traía nombre, dirección y teléfono de un
+  cliente de Mundo Helados. Nada lo usaba. `.gitignore` ya no deja subir chats exportados (`Chat de WhatsApp con *.txt`,
+  `WhatsApp Chat with *.txt`, `.vcf`) y `test_sin_chats_exportados.js` falla si un chat vuelve a entrar, aunque le
+  cambien el nombre (busca la cabecera que WhatsApp pone al exportar). Ojo: sigue en el historial de git hasta que se
+  reescriba.
+
 ### Agregado
 
 - **El reporte semanal de Bri habla de paz y tiempo con su familia** (Johan, 20 dic 2026: "que ella vea todo lo que se
