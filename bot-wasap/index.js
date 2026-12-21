@@ -28,6 +28,18 @@ process.env.BUSINESS_KEY = RAW_BUSINESS_KEY;
     }
 }
 
+// Motor de WhatsApp por negocio (20 dic 2026, utils/waTransport.js): con WA_TRANSPORT=evolution en .env.<negocio> el
+// bot corre sobre Evolution API, sin Chrome (index-evolution.js). Sin esa variable, todo sigue aquí igual que siempre.
+// Se decide ANTES de cargar whatsapp-web.js para no abrir Chrome ni cargar puppeteer en un bot de Evolution.
+require('./config/env.loader');
+if (require('./utils/waTransport').chooseTransport() === 'evolution') {
+    require('./index-evolution').startEvolutionBot().catch((err) => {
+        console.error('Fallo al iniciar el bot (Evolution):', err && err.stack ? err.stack : err);
+        process.exit(1);
+    });
+    return; // eslint-disable-line no-unreachable -- CommonJS: el resto de este archivo es el motor whatsapp-web.js
+}
+
 const { Client, LocalAuth, Message } = require('whatsapp-web.js');
 
 // PATCH: WhatsApp Web renombró el getter id._serialized → id.$1 (2026).
