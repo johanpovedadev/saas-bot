@@ -5,15 +5,78 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ## [Sin publicar]
 
+### Seguridad
+
+- **Sale del repo un chat de WhatsApp exportado de un cliente real** (20 dic 2026). El repo es público como muestra
+  de los proyectos, y `bot-wasap/Chat de WhatsApp con C Seguimiento.txt` traía nombre, dirección y teléfono de un
+  cliente de Mundo Helados. Nada lo usaba. `.gitignore` ya no deja subir chats exportados (`Chat de WhatsApp con *.txt`,
+  `WhatsApp Chat with *.txt`, `.vcf`) y `test_sin_chats_exportados.js` falla si un chat vuelve a entrar, aunque le
+  cambien el nombre (busca la cabecera que WhatsApp pone al exportar). Ojo: sigue en el historial de git hasta que se
+  reescriba.
+
+### Agregado
+
+- **El reporte semanal de Bri habla de paz y tiempo con su familia** (Johan, 20 dic 2026: "que ella vea todo lo que se
+  está ahorrando como paz y tiempo con su familia"). Cuenta las conversaciones de noche y de fin de semana ("mientras tú
+  descansabas o estabas con tu familia, yo contesté por ti") y dice el tiempo ahorrado como algo que se vive ("es como
+  una tarde completa con tu familia"), sin cambiar la cifra. Prueba: `test_bri_reporte_semanal.js`.
+- **Reporte semanal de valor para Bri** (Johan, 20 dic 2026): cada domingo entre 10:00 y 10:30 a. m., en positivo, lo
+  que su asistente hizo en la semana: clases agendadas (y de cortesía), confirmaciones de la noche anterior, clases
+  movidas en vez de perdidas, conversaciones atendidas (y cuántas de noche) y el tiempo ahorrado **estimado** (5 min por
+  clase agendada o movida y 1 por confirmación; `PILATES_MIN_POR_CLASE`, `PILATES_MIN_POR_CONFIRMACION`). Si la semana
+  no tuvo movimiento no se manda. El agente ahora cuenta cada conversación una vez al día (evento `chat`, sin texto).
+  `services/pilatesWeeklyValue.js`, prueba `test_bri_reporte_semanal.js`. Se apaga con `PILATES_WEEKLY_VALUE=0`.
+
 ### Corregido
 
+- **El parte del día de Jarvis decía "0 chats en 24 h" en Bri, Mundo Helados y Service Store aunque los bots sí
+  atendían** (20 dic 2026). Dos causas:
+  1. La lista de chats que lee el parte (`/leads`, `lion-leads-readonly.js`) vivía solo en memoria, y la actualización
+     automática reinicia los bots cada vez que entra algo a `develop`. Ahora cada bot la guarda en su propio archivo
+     (`data/lion_leads_<negocio>_<puerto>.json`) y la recupera al arrancar. Solo fechas y nivel de interés, nunca el
+     texto del cliente; lo que lleva más de 35 días quieto se borra (`LEADS_RETENTION_DAYS`). `LION_LEADS_PERSIST=0`
+     lo apaga.
+  2. El agente de Bri (`pilates.agent.js`) y la recepcionista v2 atienden el turno antes del paso de handler.js que
+     anota el mensaje, así que lo que escribía la clienta nunca quedaba anotado: el chat no contaba, Lion Platform solo
+     veía las respuestas del bot y la IA no veía los mensajes anteriores de la clienta. Ahora lo anotan antes de
+     responder.
+- **Pescadería salía como "⚠️ no respondió" en el parte**, aunque está apagada a propósito. Los bots de
+  `deploy/oracle/bots_apagados.txt` salen ahora como "apagado".
+- **"Llevas 12 de 12 clases este mes" con paquete**: con paquete ahora dice "de tu paquete" (el paquete no va por mes)
+  y, en la última, "Con esta completas tu paquete".
+- **El agente de Bri tomaba un pedido de clase con fecha equivocada como "pregunta para Bri"** (20 dic 2026).
+  Una persona escribió "Agendar clase para viernes 19 de dic a las 6 am": el 19 fue sábado y ya había pasado, y la IA
+  no tenía cómo saberlo, así que le llegó a Bri "Esta pregunta te la dejo a ti". Ahora la IA recibe un CALENDARIO
+  (qué día de la semana es cada fecha y cuáles ya pasaron) y la regla 4b: pedir una clase nunca es "no sé". Si el día
+  ya pasó, le dice con cariño que cree que se refiere al próximo (p. ej. "este viernes 25") y le ofrece sus cupos; solo
+  si insiste en la fecha pasada, pasa a Bri. Prueba: `test_bri_fechas_pasadas.js`.
 - **El informe de la noche de Bri llegó 4 veces el sábado 19 dic.** La marca de "ya salió hoy" vivía solo en memoria y
   cada reinicio del bot dentro de la franja (la actualización automática tras mezclar un PR) lo volvía a mandar. Ahora
   la hora sorteada y la marca quedan en disco por negocio (`data/horas_al_azar.json`, `services/randomDailyTime.js`).
   Vale también para la pregunta del sábado a las clientas y la confirmación de la noche.
+- **La revisión de GitHub (CI) salía en rojo a los 15 min sin que fallara ninguna prueba** (20 dic 2026). El escáner
+  de secretos (gitleaks) corría al final y, si en esos 15 min llegaba otro push al PR, pedía commits que esa corrida no
+  tenía ("Invalid revision range"). Ahora corre aparte y en paralelo, un push nuevo cancela la corrida vieja del PR, el
+  trabajo de pruebas tiene tope de 40 min y la CI usa Node 20, como el servidor.
 
 ### Agregado
 
+- **`lion-ctl.sh turno-parte`**: el parte del día llegó dos veces el 20 dic (lo más probable: un Jarvis en el PC y otro
+  en Oracle). El primer Jarvis que pide el turno del día lo manda; el segundo no. Prueba: `test_lion_ctl.js`.
+- Pruebas: `test_parte_chats_reales.js` (IA simulada).
+- **Renovación del paquete que Bri le enseña al bot** (Johan, 20 dic 2026). Genérico para cualquier bot de citas
+  (`services/renewalPolicy.js`, `data/renovacion.json` por negocio). Al agendar la última clase del paquete, a Bri le
+  llega el aviso y, si aún no lo ha enseñado, 4 preguntas: valor, cómo pagan, si pagan antes y qué decirle a la
+  clienta. Ella contesta en su chat y su asistente lo guarda (`ensenar_renovacion`). Desde ahí, si una clienta sin
+  paquete pide clase, la asistente le dice cómo renovar con las palabras de Bri y le pide el comprobante; Bri confirma
+  el pago y renueva desde su chat ("X pagó, renuévale 12 clases", `renovar_paquete`), y a la clienta le llega el aviso.
+  El bot nunca confirma un pago. Prueba: `test_bri_renovacion_paquete.js` (nombres de mentira).
+- **El bot de Bri conoce los festivos de Colombia** (20 dic 2026). Se calculan sin internet
+  (`services/festivosColombia.js`: Ley Emiliani + Pascua, sirve para cualquier negocio). En Bri Pilates
+  (`services/pilatesFestivos.js`): un festivo no ofrece cupos ni sale como día de cortesía; si alguien lo pide, la
+  asistente le dice con cariño que es festivo y le ofrece otro día, y a Bri le llega el aviso con cuántas personas (y
+  quiénes) lo han pedido. Bri lo abre o lo cierra desde su chat ("el 25 sí abro"). `PILATES_FESTIVOS=0` lo apaga.
+  Prueba: `test_bri_festivos.js`.
 - **El informe del sábado de Bri trae la semana que viene**: día por día, con quién viene, y quién falta por contestar
   "¿te dejo las mismas clases?". Prueba: `test_bri_informe_sin_repetir.js`.
 

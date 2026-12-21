@@ -735,6 +735,26 @@ function recordEvent(type, { jid = null, name = null, detail = null } = {}, at =
     try { database.prepare(`INSERT INTO pilates_events (at, type, jid, name, detail) VALUES (?, ?, ?, ?, ?)`).run(at, type, jid, name, detail ? String(detail).slice(0, 300) : null); return true; } catch (err) { logger.error(`pilatesStore: recordEvent error: ${err.message}`); return false; }
 }
 
+/**
+ * Reservas creadas entre dos momentos (ms), para el reporte semanal de Bri (20 dic 2026). created_at se guarda en UTC
+ * ("YYYY-MM-DD HH:MM:SS", datetime('now') de SQLite), así que se compara en UTC.
+ */
+function getBookingsCreatedBetween(fromMs, toMs) {
+    const database = getDb();
+    if (!database) return [];
+    const utc = (ms) => new Date(ms).toISOString().slice(0, 19).replace('T', ' ');
+    try {
+        return database.prepare(`SELECT * FROM pilates_bookings WHERE created_at >= ? AND created_at < ?`).all(utc(fromMs), utc(toMs));
+    } catch (err) { logger.error(`pilatesStore: getBookingsCreatedBetween error: ${err.message}`); return []; }
+}
+
+/** ¿Ya hay un evento de ese tipo para ese chat desde `sinceMs`? (para contar cada conversación una vez al día) */
+function hasEventSince(type, jid, sinceMs) {
+    const database = getDb();
+    if (!database) return false;
+    try { return !!database.prepare(`SELECT 1 FROM pilates_events WHERE type = ? AND jid = ? AND at >= ? LIMIT 1`).get(type, jid, sinceMs); } catch (_) { return false; }
+}
+
 function getEventsSince(ts) {
     const database = getDb();
     if (!database) return [];
@@ -796,6 +816,7 @@ module.exports = {
     countBookingsSince, setClientPackage,
     ensureRoom,
     confirmAttendance, getBookingsForDate, getBookingsForJidBetween, recordEvent, getEventsSince,
+    getBookingsCreatedBetween, hasEventSince,
     saveBooking, markCalendarSynced, getBookingsByJid, getAllBookings, hasUsedCortesia,
     findOrCreateSession, setSessionCalendarEvent, incrementSessionCount, decrementSessionCount,
     getSessionAvailability, getActiveBookingByJid, getBookingById, rescheduleBooking,

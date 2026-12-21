@@ -102,10 +102,11 @@ const check = (ok, name) => { if (ok) { passed++; console.log(`  ✅ ${name}`); 
     console.log('\n6) Paquete agotado y pide OTRO día: pasa a Bri y habla de "paquete", no de "mes"');
     ahora = new Date('2027-01-08T08:00:00');
     const s5 = {};
-    script = [{ accion: 'agendar', respuesta: 'Claro', cita: { fecha: '2027-01-11', hora: '07:00' } }];
-    libres = (iso) => (iso === '2027-01-11' ? [{ start: '07:00', end: '08:00', label: '7:00 am', free: 4 }] : []);
+    // 20 dic 2026: era el lunes 11 ene 2027, que es festivo (Reyes Magos) y ahora no tiene clase; se usa el miércoles 13.
+    script = [{ accion: 'agendar', respuesta: 'Claro', cita: { fecha: '2027-01-13', hora: '07:00' } }];
+    libres = (iso) => (iso === '2027-01-13' ? [{ start: '07:00', end: '08:00', label: '7:00 am', free: 4 }] : []);
     owner.length = 0;
-    r = await turn(LID, 'me agendas el lunes a las 7?', s5);
+    r = await turn(LID, 'me agendas el miércoles a las 7?', s5);
     check(/Ya tomaste tus \*12 clases\* de tu paquete/.test(r) && !/de este mes/.test(r), `habla de su paquete: "${r.split('\n')[0]}"`);
     check(owner.some((t) => /del paquete/.test(t)) && s5.phase === PHASE.WAITING_HUMAN, 'a Bri le llega la solicitud de la clase extra');
     check(store.getActiveBookingByJid(LID).length === 0 && store.getActiveBookingByJid(NUM).length === 1, 'no agenda por encima del paquete');

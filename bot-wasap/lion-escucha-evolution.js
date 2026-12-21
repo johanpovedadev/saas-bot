@@ -82,6 +82,7 @@ function main(env = process.env) {
     }
     const evo = createEvolutionClient(evolutionConfig(env));
 
+    if (env.LION_LEADS_PERSIST !== '0') leadsTracker.enablePersistence(leadsTracker.defaultStorePath(env));
     let store = null;
     try { store = openStore(); } catch (err) { console.error('[escucha-evolution] no se pudo abrir el historial guardado:', err.message); }
     if (store) {

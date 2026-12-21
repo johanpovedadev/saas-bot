@@ -25,7 +25,7 @@ const fake = (name, body) => fs.writeFileSync(path.join(bin, name), `#!/bin/bash
 fake('sudo', 'if [ "$1" = grep ]; then shift; exec grep "$@"; fi\n"$@"');
 fake('docker', `case "$1" in
  ps) if [ "$2" = "-aq" ]; then echo a1; else echo lion-evolution; echo lion-bri-bri-bot-1; echo lion-stack-postgres-1; fi;;
- exec) printf 'Bri Pilates (agente)|http://localhost:8098|tok-bri\nService Store VIP|http://localhost:8099|tok-313\n';;
+ exec) printf 'Bri Pilates (agente)|http://localhost:8098|tok-bri\nService Store VIP|http://localhost:8099|tok-313\nPescadería Bot|http://localhost:8095|tok-pes\n';;
  inspect) echo "/lion-bri-bri-bot-1|2|running|2026-12-06T05:00:00"; echo "/lion-evolution|0|running|2026-12-05T01:00:00";;
  stats) echo "lion-bri-bri-bot-1|300MiB / 1GiB|29%|1%";;
  logs) echo "linea normal"; echo "LION_STATUS_TOKEN=secreto123"; echo "[freno-bots] chat 57300 silenciado 12 h: x"; echo "[estados] publicado 01.jpg";;
@@ -34,6 +34,7 @@ esac`);
 fake('curl', `case "$*" in
  *8098/leads*) echo '{"ok":true,"leads":[{"lastActivityAt":"'$(date -u +%Y-%m-%dT%H:%M:%SZ)'","intentionLevel":"HIGH"},{"lastActivityAt":"2020-01-01T00:00:00Z"}]}';;
  *8099/leads*) echo 'no json';;
+ *8095/leads*) echo '';;
  *) echo '[{"name":"johan313","connectionStatus":"open","ownerJid":"573138777115@s.whatsapp.net"}]';;
 esac`);
 fake('pm2', 'echo \'[{"name":"bot-finance-telegram","pm2_env":{"status":"online","restart_time":3}},{"name":"agentvents-ventas","pm2_env":{"status":"stopped","cron_restart":"10 8 * * 1","exit_code":0}}]\'');
@@ -75,9 +76,18 @@ const bri = (res.bots || []).find((b) => /Bri/.test(b.bot)) || {};
 check(bri.chats_24h === 1 && bri.interes_alto === 1 && bri.total === 2, 'resumen: cuenta solo los chats de las últimas 24 h por bot');
 check(((res.bots || []).find((b) => /Service/.test(b.bot)) || {}).error === 'no respondió', 'resumen: un bot que no responde no tumba el parte');
 check(res.frenos_bot_contra_bot >= 1 && res.estados_publicados >= 1, 'resumen: cuenta frenos bot contra bot y estados publicados');
-check(!/tok-bri|tok-313/.test(r.out), 'resumen: nunca imprime los tokens de los bots');
+check(!/tok-bri|tok-313|tok-pes/.test(r.out), 'resumen: nunca imprime los tokens de los bots');
+const pes = (res.bots || []).find((b) => /Pescader/.test(b.bot)) || {};
+check(pes.apagado === true && !pes.error, 'resumen: un bot apagado a propósito (bots_apagados.txt) sale como apagado, no como alarma');
 const hel = (res.ia || []).find((x) => x.negocio === 'heladeria') || {};
 check(hel.ayer_usd === 0.21 && hel.ayer_llamadas === 120, 'resumen: costo de IA de ayer por negocio (del historial de geminiGuard)');
+
+// Parte del día una sola vez: con dos Jarvis prendidos, solo el primero toma el turno del día.
+r = run('turno-parte');
+let t1 = {}; try { t1 = JSON.parse(r.out.trim()); } catch (_) {}
+r = run('turno-parte');
+let t2 = {}; try { t2 = JSON.parse(r.out.trim()); } catch (_) {}
+check(t1.ok && t1.turno === true && t2.ok && t2.turno === false && t1.dia === t2.dia, 'turno-parte: el primero del día manda el parte, el segundo no');
 
 // Bandeja de publicaciones de AgentVents: solo nombres simples y redes de la lista.
 fs.mkdirSync(path.join(home, 'agentvents/scripts'), { recursive: true });

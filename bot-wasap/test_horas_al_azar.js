@@ -39,7 +39,10 @@ check(r && r.getHours() === 20 && r.getMinutes() <= 30, `el informe sale entre 8
 const ctx3 = {};
 check(firstDue(ctx3, 'sabado', new Date(2026, 11, 7), '08:00', '10:00', { days: [6] }) === null, 'la pregunta del sábado no sale un lunes');
 const sab = firstDue(ctx3, 'sabado', new Date(2026, 11, 12), '08:00', '10:00', { days: [6] });
-check(sab && sab.getHours() >= 8 && sab.getHours() < 10, `el sábado sale entre 8 y 10 a. m. (${sab && sab.toTimeString().slice(0, 5)})`);
+// La hora sorteada lleva segundos (p. ej. 9:59:30) y aquí se revisa minuto a minuto, así que la primera vez que toca puede
+// ser justo 10:00 (como el 7:31 de la confirmación arriba). Antes se exigía < 10 y fallaba ~2 de cada 100 corridas (CI, 20 dic 2026).
+const sabMin = sab ? sab.getHours() * 60 + sab.getMinutes() : -1;
+check(sab && sabMin >= 8 * 60 && sabMin <= 10 * 60, `el sábado sale entre 8 y 10 a. m. (${sab && sab.toTimeString().slice(0, 5)})`);
 
 const ctx4 = {};
 const tarde = new Date(2026, 11, 7, 23, 50);
