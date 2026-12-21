@@ -158,6 +158,11 @@ async function startEvolutionBot() {
 
     adapter = new EvolutionAdapter({ logger });
 
+    // Igual que index.js (20 dic 2026): la lista de chats (/leads) se guarda en disco para no perderla al reiniciar.
+    if (process.env.LION_LEADS_PERSIST !== '0') {
+        try { require('./lion-leads-readonly').enablePersistence(); } catch (e) { console.error('[leads] no se pudo abrir el guardado:', e.message); }
+    }
+
     // Servidor de estado del bot (Lion Platform) + la puerta del webhook en el mismo puerto.
     const server = require('./lion-status-server').startStatusServer({
         botName: envConfig.business.name,

@@ -32,6 +32,7 @@ const TEST_STORE_ENV = {
     ONBOARDING_STORE_PATH: path.join(TEST_DATA_DIR, 'onboarding_progress.json'),
     MUTED_STORE_PATH: path.join(TEST_DATA_DIR, 'muted_chats.json'),
     DAILY_ACTIVITY_STORE_PATH: path.join(TEST_DATA_DIR, 'daily_activity.json'),
+    LION_LEADS_STORE_PATH: path.join(TEST_DATA_DIR, 'lion_leads.json'),
     OWNER_STATS_STORE_PATH: path.join(TEST_DATA_DIR, 'owner_stats.json'),
     HOURS_STORE_PATH: path.join(TEST_DATA_DIR, 'business_hours.json'),
     SETTINGS_STORE_PATH: path.join(TEST_DATA_DIR, 'business_settings.json'),

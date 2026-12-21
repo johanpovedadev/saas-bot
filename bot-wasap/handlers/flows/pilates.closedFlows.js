@@ -114,7 +114,8 @@ function nextClassDays(fromIso, n = 2) {
     const out = [];
     for (let i = 1; i <= 14 && out.length < n; i++) {
         const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() + i, 12);
-        if (CLASS_DOWS.includes(d.getDay())) out.push(isoOf(d));
+        // Festivo (20 dic 2026): no se ofrece como día de cortesía, salvo que Bri lo haya abierto.
+        if (CLASS_DOWS.includes(d.getDay()) && !require('../../services/pilatesFestivos').closedHoliday(isoOf(d))) out.push(isoOf(d));
     }
     return out;
 }
@@ -353,7 +354,8 @@ async function advanceSemana(T, w, p) {
     const fail = [];
     for (const c of w.clases) {
         const slot = (d.offeredSlots(c.fecha) || []).find((s) => s.start === c.start);
-        const cuando = `${T.h.dateLabel(c.fecha)} ${T.h.timeLabel(c.start)}`;
+        const festivo = require('../../services/pilatesFestivos').closedHoliday(c.fecha);
+        const cuando = `${T.h.dateLabel(c.fecha)} ${T.h.timeLabel(c.start)}${festivo ? ` (festivo: ${festivo})` : ''}`;
         if (!slot) { fail.push(cuando); continue; }
         const res = await d.commitBooking(jid, nombre, String(jid).split('@')[0], T.h.dayKeyOf(c.fecha), c.fecha, slot, false);
         (res && res.ok ? ok : fail).push(cuando);

@@ -8,9 +8,33 @@ on:
   push:
     branches: [ main, develop, 'release/**', 'hotfix/**' ]
 
+# En un PR, un push nuevo cancela la corrida vieja (que ya no sirve). Antes la vieja seguía 15 min y, al
+# final, el escáner de secretos pedía la lista de commits del PR, que ya traía el commit nuevo (que esa corrida no
+# tenía): "Invalid revision range" y la revisión salía en rojo aunque las pruebas pasaran (20 dic 2026, PR 282 y 287).
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  # El escáner de secretos va en su propio trabajo y en paralelo: termina en segundos, justo después del push,
+  # en vez de esperar los 15 minutos de pruebas.
+  secretos:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run gitleaks
+        uses: zricethezav/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
   test-and-scan:
     runs-on: ubuntu-latest
+    # Si una prueba se queda colgada, la corrida falla a los 40 min con un error claro (no 6 horas, el tope de GitHub).
+    timeout-minutes: 40
     env:
       GOOGLE_SERVICE_ACCOUNT_B64: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_B64 }}
     steps:
@@ -21,7 +45,9 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '18'
+          # La misma versión del contenedor del servidor (deploy: node:20-bookworm-slim). Con 18, better-sqlite3 y ky
+          # avisaban "Unsupported engine" en cada corrida.
+          node-version: '20'
 
       - name: Install root dependencies
         run: |
@@ -41,12 +67,3 @@ jobs:
           cd admin-panel
           if [ -f package-lock.json ] ; then npm ci ; else npm install ; fi
           for t in test_*.js ; do echo "== $t" ; node "$t" || exit 1 ; done
-
-      - name: Run gitleaks
-        uses: zricethezav/gitleaks-action@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          args: detect --source . --exit-code 1
-
-  # Early exit to avoid merging secrets

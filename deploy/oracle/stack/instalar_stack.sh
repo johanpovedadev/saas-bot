@@ -58,6 +58,9 @@ grep -q '^PUBLIC_HOST=' .env && sed -i "s/^PUBLIC_HOST=.*/PUBLIC_HOST=$HOST/" .e
 chmod 600 .env lion-api/lion-api.env
 . ./.env
 grep -q '^MEDIA_TOKEN=' .env || echo "MEDIA_TOKEN=media-$(openssl rand -hex 12)" >> .env
+# Llave de la Oficina de agentes (20 dic 2026): Leo Financiero le avisa a Lion Platform cuándo trabaja. Se crea una
+# sola vez y vive en este .env (lion-api.env se reemplaza en cada mudanza desde el PC; este no).
+grep -q '^LION_OFFICE_TOKEN=' .env || echo "LION_OFFICE_TOKEN=oficina-$(openssl rand -hex 24)" >> .env
 MEDIA_TOKEN="$(grep -h '^MEDIA_TOKEN=' .env | cut -d= -f2-)"
 mkdir -p "$HOME/agentvents/data/publicar/pendientes"
 sed -e "s/{{HOST}}/$HOST/" -e "s/{{QR_TOKEN}}/$QR_TOKEN/" -e "s/{{MEDIA_TOKEN}}/$MEDIA_TOKEN/" Caddyfile.plantilla > Caddyfile
@@ -87,6 +90,22 @@ sudo docker compose up -d
 for i in $(seq 1 40); do curl -fsS 127.0.0.1:8081/api/v1/health >/dev/null 2>&1 && break; sleep 5; done
 sudo docker compose ps
 echo "API: $(curl -fsS 127.0.0.1:8081/api/v1/health || echo 'NO RESPONDE')"
+
+echo "== Leo Financiero -> Oficina de agentes"
+# Le pasa a Leo (PM2, ~/saas-bot) la misma llave, solo si no la tiene, y lo reinicia para que la lea. Nunca toca
+# otra línea de .env.finance. Si Leo no está en este servidor, no hace nada.
+LEO_ENV="$HOME/saas-bot/bot-wasap/.env.finance"
+OFICINA_TOKEN="$(grep -h '^LION_OFFICE_TOKEN=' .env | cut -d= -f2-)"
+if [ -f "$LEO_ENV" ] && [ -n "$OFICINA_TOKEN" ]; then
+  if grep -q '^LION_OFFICE_TOKEN=' "$LEO_ENV"; then
+    echo "Leo ya tiene su llave de la oficina"
+  else
+    printf '\n# Oficina de agentes de Lion Platform (la puso instalar_stack.sh)\nLION_OFFICE_TOKEN=%s\n' "$OFICINA_TOKEN" >> "$LEO_ENV"
+    command -v pm2 >/dev/null && pm2 restart bot-finance-telegram >/dev/null 2>&1 && echo "Leo reiniciado con su llave" || echo "Reinicia Leo: pm2 restart bot-finance-telegram"
+  fi
+else
+  echo "Leo no está en este servidor ($LEO_ENV): no se toca"
+fi
 echo "Django: $(curl -s -o /dev/null -w '%{http_code}' 127.0.0.1:8000/ || true)"
 echo "CRM:        https://$HOST"
 echo "QR heladeria: https://$HOST/$QR_TOKEN/qr_code.png"
