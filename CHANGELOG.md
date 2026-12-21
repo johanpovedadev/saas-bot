@@ -5,6 +5,16 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ## [Sin publicar]
 
+### Cambiado
+
+- **Los avisos del 313 esperan 15 minutos y no saltan por el saludo automático de otro negocio** (Johan, 21 dic 2026:
+  "me está llegando apenas envían el mensaje... déjalo después de 15 minutos... si son la respuesta rápida, esos no").
+  La escucha del 313 ya no manda avisos inmediatos (MAC, GUÍA, cita, conversación nueva): cada mensaje que entra
+  espera 15 min (antes 30) y, si nadie le contestó, llega UN aviso con el motivo. Si Johan, su respuesta rápida o la IA
+  de Meta contestan antes, no llega nada. Si lo que llegó es el mensaje automático de un prospecto (el que sale solo
+  cuando el 313 le escribe), la IA lo reconoce y no avisa; sin IA, avisa igual (ningún chat se pierde). Variables:
+  `ESCUCHA_SIN_RESPUESTA_MIN_313` (15) y `ESCUCHA_JUEZ_IA_313` (1). Prueba: `test_escucha_alertas.js` (31, IA simulada).
+
 ### Seguridad
 
 - **Sale del repo un chat de WhatsApp exportado de un cliente real** (20 dic 2026). El repo es público como muestra
