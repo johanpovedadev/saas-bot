@@ -260,6 +260,26 @@ const activeFor = (jid) => store.getBookingsForJidBetween(jid, TODAY, plus(60));
     clasesM = activeFor(MARTHA).map((b) => `${b.date_iso} ${b.start_time}`);
     check(/está llena/.test(r.reply) && clasesM.join() === `${martes} 08:00`, `no la deja sin clase: "${r.reply}"`);
 
+    console.log('\n16) Clases que agenda o mueve Bri: el enlace sale 10 min antes, igual que las de las clientas');
+    const links = require('./services/pilatesClassLinks');
+    const enviados = [];
+    const linkDeps = (at) => ({
+        store, say: async (sk, jid, text) => enviados.push({ jid, text }), wait: async () => {},
+        timeLabel: (h) => owner.normHour(h) && h, now: () => at.getTime(),
+        calendar: { ensureMeet: async () => '', findMeetLink: async () => 'https://meet.google.com/clase-prueba' }
+    });
+    // La clase movida por Bri (martes 8 a. m.): 10 min antes le llega el enlace a Martha.
+    await links.checkAndSendLinks(null, {}, { deps: linkDeps(new Date(`${martes}T07:50:00`)) });
+    check(enviados.some((m) => m.jid === MARTHA && /meet\.google\.com\/clase-prueba/.test(m.text)), 'Martha recibe el enlace de su clase de las 8 a. m.');
+    // La clase vieja de las 6 p. m. ya no tiene a nadie: no se manda ningún enlace.
+    const antes6 = enviados.length;
+    await links.checkAndSendLinks(null, {}, { deps: linkDeps(new Date(`${martes}T17:50:00`)) });
+    check(enviados.length === antes6, 'a las 6 p. m. ya no le llega nada (su clase vieja quedó libre)');
+    // Las que agendó Bri con "agéndale" (Andrea, lunes 6 p. m.) también reciben su enlace.
+    const lunes = activeFor(ANDREA).find((b) => b.start_time === '18:00');
+    await links.checkAndSendLinks(null, {}, { deps: linkDeps(new Date(`${lunes.date_iso}T17:52:00`)) });
+    check(enviados.some((m) => m.jid === ANDREA && /meet\.google\.com/.test(m.text)), 'Andrea (agendada por Bri) recibe su enlace');
+
     console.log(`\n${passed} pasaron, ${failed} fallaron`);
     try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (_) { /* limpieza */ }
     process.exit(failed ? 1 : 0);
