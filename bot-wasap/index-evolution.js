@@ -129,7 +129,8 @@ function learnFromOwner(sock, ctx, logger) {
                     const sentByBot = require('./lion-chat-readonly').getRecentMessages(jid).some((m) => m.fromMe && String(m.text || '').trim() === body.trim());
                     if (sentByBot) return;
                     if (humanOwned) require('./services/customerMemory').recordOwnerReply(BUSINESS_KEY, body);
-                    require('./services/unansweredQuestionsStore').answerFromOwnerChat(BUSINESS_KEY, jid, body);
+                    // 22 dic 2026: solo se aprende si la IA dice que la respuesta sirve para todos (no la cita de una persona).
+                    require('./services/ownerReplyLearning').learnFromOwnerReply(BUSINESS_KEY, jid, body).catch(() => {});
                 } catch (e) { logger.debug(`Memoria: ${e.message}`); }
             }, 4000);
         } catch (e) { logger.debug(`Memoria: message_create: ${e.message}`); }

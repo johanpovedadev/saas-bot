@@ -824,7 +824,7 @@ async function processMessage(sock, jid, text, userSession, ctx) {
     const learnedText = learned.map((l) => `- "${l.pregunta}" -> ${l.respuesta}`).join('\n');
     const renovar = profile.credit && profile.credit.paquete ? renewal.text() : '';
     let content = buildUserContent({ card, profile, av, history, text, style, memoryLine, pending: state.pending, today,
-        extra: [learnedText ? `LO QUE BRI YA RESPONDIÓ (úsalo igual si preguntan lo mismo):\n${learnedText}` : '',
+        extra: [learnedText ? `LO QUE BRI YA RESPONDIÓ (respuestas generales; úsalas igual si preguntan lo mismo, pero nunca le confirmes a nadie una cita, un pago o algo de otra persona):\n${learnedText}` : '',
             renovar ? `CÓMO RENOVAR EL PAQUETE (palabras de Bri; dilo así si pregunta cómo renovar o pagar su paquete, y pide la foto del comprobante; tú nunca confirmas un pago):\n${renovar}` : '',
             guide].filter(Boolean).join('\n\n') });
     const sources = [businessCard.describe(card), describeProfile(profile), describeAvailability(av), describeCalendar(today), text, learnedText, renovar,
