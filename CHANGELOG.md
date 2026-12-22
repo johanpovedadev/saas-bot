@@ -19,6 +19,10 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ### Agregado
 
+- **Aviso de novedades para Bri, una sola vez** (Johan, 22 dic 2026, texto aprobado por él). Al arrancar, el bot le manda a
+  los números de Bri (los mismos del informe de la noche) lo nuevo de su asistente: horario, horas que no están,
+  festivos, clases a mano y cómo mover una clase. Queda la marca en la base y no se repite aunque el bot reinicie.
+  Nuevo `services/pilatesOwnerNews.js` (apagable con `PILATES_OWNER_NEWS=0`); prueba `test_bri_novedades.js`.
 - **Horario nuevo de Bri** (Johan, 22 dic 2026): lunes a viernes 5, 6, 7, 8 y 9 a. m. y 5 y 6 p. m.; sábados 7, 8 y 9 a. m.
   y 5 y 6 p. m.; 6 personas por clase. Se aplica una sola vez en la base (`pilatesStore.applyScheduleUpdates`, marca en
   `pilates_events`); después Bri lo sigue cambiando desde su asistente o el panel. Ficha actualizada (sábados con clase).

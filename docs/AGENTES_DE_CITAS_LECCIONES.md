@@ -102,6 +102,12 @@ frase que dice qué se va a hacer. La regla también está en el prompt de la IA
   llegar muy tarde").
 - **Dónde:** `services/festivosColombia.js`, `services/pilatesFestivos.js`, `services/pilatesDayBeforeReminders.js`.
 
+## 8b. Contarle a la dueña lo nuevo
+
+- Cuando cambia algo que la dueña usa (horario, frases para su asistente), se le avisa **una sola vez** por el mismo
+  canal donde maneja su agenda, con el texto aprobado por Johan y ejemplos de qué escribir. La marca queda en la base para
+  que un reinicio no lo repita. **Dónde:** `services/pilatesOwnerNews.js`.
+
 ## 9. Cómo se prueba un caso real
 
 1. Reproducir el caso en una prueba con **IA simulada** y datos de prueba (nunca nombres ni números reales).
