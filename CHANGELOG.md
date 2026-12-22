@@ -59,6 +59,10 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
   de Bri esa hora ya tiene un evento con el nombre de la clienta; si sí, le confirma "Ya tienes tu clase". Un evento con
   el nombre de otra persona no cuenta, y si el calendario falla todo sigue como antes. Nuevo
   `calendarService.findClientEvent`.
+- **Un "Gracias" ya no le llega a la dueña como "sigue esperando a que lo atiendan"** (Johan, 22 dic 2026). Mientras un
+  chat espera a una persona, un mensaje que solo cierra la conversación ("Gracias", "Gracias Bri", "ok listo", "👍") no
+  genera aviso ni respuesta y no alarga la espera. Si además pide algo ("Gracias, pero no me llega el enlace"), sí se
+  avisa. Nuevo `services/closingMessage.js` (sin IA, sirve para todos los bots); prueba en `test_espera_humana.js` (3b).
 - **Sin enlace de Meet, la clienta ya no se queda esperando sin saber** (caso Martha, 22 dic 2026). Si la clase no tiene
   enlace en el calendario, a la clienta le llega "En un momento *Bri* te manda el enlace para entrar" y a Bri el aviso de
   siempre. Prueba de los dos: `test_bri_clase_a_mano.js` (IA simulada y calendario falso).

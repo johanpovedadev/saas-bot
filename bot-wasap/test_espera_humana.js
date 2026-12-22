@@ -9,6 +9,7 @@
 const assert = require('assert');
 process.env.BUSINESS_KEY = 'heladeria';
 process.env.FINANCE_DB_PATH = require('path').join(require('os').tmpdir(), 'leo_espera_test_' + process.pid + '.db');
+process.env.WAITING_HUMAN_STORE_PATH = require('path').join(require('os').tmpdir(), 'espera_test_' + process.pid + '.json');
 
 const handler = require('./handlers/handler.js');
 const flowRegistry = require('./handlers/flowRegistry');
@@ -72,6 +73,23 @@ const makeSock = (b) => ({ sendMessage: async (jid, text) => { b.push({ jid, tex
             await handler.processIncomingMessage(sk, { from: jid2, text: 'hola de nuevo' }, ctx2);
             check(ctx2.sessions[jid2].phase !== PHASE.WAITING_HUMAN, '3) a las 3 h sin movimiento el bot retoma la conversación');
             check(!waitingHumanStore.isWaiting('heladeria', jid2), '3) y sale de la lista de espera del panel');
+        }
+
+        // 3b. 22 dic 2026 (Bri Pilates): un "Gracias" mientras espera no es volver a pedir una persona
+        {
+            const avisos = [];
+            notificationService.notifyHumanNeeded = async (sk, c, info) => { avisos.push(info); return true; };
+            const ctx3 = makeCtx(); const jid3 = '573000006003@c.us'; const out = []; const sk = makeSock(out);
+            sessionService.resetChat(jid3, ctx3);
+            ctx3.sessions[jid3].phase = PHASE.WAITING_HUMAN;
+            ctx3.sessions[jid3].frustrationTimestamp = Date.now();
+            waitingHumanStore.markWaiting('heladeria', jid3, 'prueba');
+            for (const t of ['Gracias', 'Gracias Bri', 'ok listo 👍', '🙏']) await handler.processIncomingMessage(sk, { from: jid3, text: t }, ctx3);
+            check(avisos.length === 0 && out.length === 0, '3b) "Gracias", "ok listo", "🙏": ni aviso a la dueña ni respuesta al cliente');
+            check(ctx3.sessions[jid3].phase === PHASE.WAITING_HUMAN && !ctx3.sessions[jid3].waitingLastMsgAt, '3b) sigue esperando, sin alargar la espera');
+            await handler.processIncomingMessage(sk, { from: jid3, text: 'Gracias, pero no me llega el enlace' }, ctx3);
+            check(avisos.length === 1 && /enlace/.test(avisos[0].said), '3b) si además pide algo, sí se le avisa a la dueña');
+            notificationService.notifyHumanNeeded = async () => true;
         }
 
         // 4. Copia por Telegram
