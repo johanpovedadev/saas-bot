@@ -188,6 +188,21 @@ Prueba: `test_duena_respuesta_personal.js`.
   que Bri se lo manda en un momento y a Bri le avisa.
 - Prueba: `test_bri_clase_a_mano.js`.
 
+## Horario, tono, festivos y clases a mano (22 dic 2026)
+
+- **Horario:** L-V 5, 6, 7, 8 y 9 a. m. y 5 y 6 p. m.; sábado 7, 8 y 9 a. m. y 5 y 6 p. m.; 6 por clase. Se aplicó una vez
+  en la base; Bri lo sigue cambiando con su asistente ("de ahora en adelante…") o desde el panel.
+- **Tono:** nada de "no hay disponibilidad". Hora fuera del horario o llena: el bot ofrece los horarios disponibles y dice
+  que pronto se amplían; si la clienta vuelve a pedir esa hora, "Le pregunto a Bri si te puede abrir ese horario" y pasa
+  a Bri.
+- **Festivos:** se abren por aforo. La clienta queda anotada; a Bri le llega "Van 3 de 6". Bri: "el 25 sí abro" → el bot
+  les avisa a las anotadas.
+- **Clases que Bri pone a mano** en su calendario (evento con Meet o que diga "pilates"/"clase", con el nombre de la
+  clienta): cada 10 min el bot las copia a su base. Reciben la confirmación de la noche y el enlace de Meet de SU evento,
+  y cuentan en el cupo y en el paquete. Si Bri borra el evento, se quitan. Si el nombre es de varias clientas, el bot le
+  pide a Bri el nombre completo. Apagar: `PILATES_CALENDAR_IMPORT=0`.
+- Pruebas: `test_bri_calendario_a_mano.js`, `test_bri_festivos.js`, `test_pilates_agente.js` (5).
+
 ## Horario cargado
 
 Lunes, miércoles y viernes. Las clases van de 6 a 10 a. m., pero por ahora solo hay cupos a las **6:00** y a las **7:00**.

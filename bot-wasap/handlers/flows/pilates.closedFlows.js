@@ -25,7 +25,9 @@ const WEEK_QUESTION_TTL_MS = 3 * 24 * 60 * 60 * 1000;
 // Neutro: todavía no sabemos si escribe un hombre o una mujer (Johan, 5 dic 2026).
 const HELLO = '¡Hola! 😊 Te saluda *Bri Pilates – Movimiento Consciente*.';
 const NO_INFO = 'Te agendo la cortesía y en la cortesía te cuento todo 😊';
-const OUT_OF_SCHEDULE = 'En este momento no tenemos disponibilidad en ese horario. Sin embargo, deseamos brindarte el mejor servicio, te conecto con la persona encargada 🙏';
+// 22 dic 2026 (Johan): nada de "no tenemos disponibilidad". Antes de esta frase la clienta ya vio los horarios que hay
+// (lenguaje positivo: primero lo que sí se puede); esta es para cuando insiste en esa hora y Bri decide si la abre.
+const OUT_OF_SCHEDULE = 'Le pregunto a *Bri* si te puede abrir ese horario y te cuento 🙏';
 const EMPATHY = ['Deseo que puedas resolverlo pronto 💛', 'Deseo que te sientas mejor 💛', 'Ánimo, todo va a salir bien 💛', 'Gracias por avisarme, que todo se resuelva pronto 💛'];
 const HEALTH_RE = /\b(dolor|duele|lesi[oó]n|lesionad|enferm[ao]\b|me siento mal|gripa|fiebre|cirug|embaraz|molestia|mareo|migra[ñn]|espalda|rodilla|cuello|tobillo|m[eé]dic)/i;
 const OTHER_PERSON_RE = /\b(hij[oa]|mam[aá]|pap[aá]|esposo|esposa|novio|novia|herman[oa]|beb[eé]|abuel[oa]|familiar|perro|gato)\b/i;

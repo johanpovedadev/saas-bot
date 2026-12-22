@@ -12,10 +12,14 @@ En fácil: es la lista de "esto ya nos pasó, que no vuelva a pasar".
 
 - **Qué pasó (Patricia, 22 dic):** ya tenía su clase de las 6 p. m., puesta a mano por Bri en su Google Calendar. La
   pidió otra vez y el bot le dijo "no tenemos disponibilidad", porque esa clase no estaba en la base del bot.
-- **Regla:** antes de negar un cupo o de agendar, revisar también el calendario de la dueña. Si a esa hora hay una cita
-  con el nombre de la persona, es suya: confirmarla, no negarla ni duplicarla. La dueña debe poner el nombre de la
-  persona en el evento.
-- **Dónde:** `services/calendarService.js#findClientEvent`, `handlers/flows/pilates.agent.js` (PR #309).
+- **Reglas:**
+  - Lo que la dueña agenda a mano en su calendario se copia a la base del bot y sigue el mismo camino que cualquier
+    cita: cuenta en el cupo y en el paquete, recibe la confirmación y el enlace. Si la dueña lo borra o lo mueve, la copia
+    se quita. Solo cuenta un evento de la dueña con enlace o que diga que es una clase, y con el nombre de UNA persona de
+    la lista (si hay dos con ese nombre, se le pide el nombre completo).
+  - Antes de negar un cupo o de agendar, mirar también el calendario de la dueña.
+- **Dónde:** `services/pilatesCalendarImport.js`, `services/calendarService.js#findClientEvent` (PR #309 y el de esta
+  lección).
 
 ## 2. Mover no es agendar (también para la dueña)
 
@@ -62,12 +66,33 @@ En fácil: es la lista de "esto ya nos pasó, que no vuelva a pasar".
 - **Regla:** buscar las citas con todos los identificadores de la persona.
 - **Dónde:** `services/pilatesRoster.js#clientJids`, `upcomingBookings` en `pilates.agent.js`.
 
-## 7. Cupo por cita
+## 7. Cupo por cita y horario
 
-- **Hoy:** cada clase de Bri admite 6 personas (Bri, 2 dic 2026; Johan lo confirmó el 22 dic). El bot no deja pasar de
-  ahí. Las citas que la dueña pone a mano en su calendario **no** se cuentan en ese cupo.
-- **Regla para agentes nuevos:** el cupo lo dice la dueña y se guarda en el horario (no en el código). Si la dueña agenda
-  por fuera del bot, esas citas también deberían ocupar cupo.
+- Bri: 6 personas por clase (confirmado por Johan, 22 dic). Las citas que la dueña pone a mano también ocupan cupo
+  (lección 1). El cupo y el horario viven en la base y los cambia la dueña; un cambio de horario que hacemos nosotros se
+  aplica UNA vez con marca, para no pisar lo que ella cambie después (`pilatesStore.applyScheduleUpdates`).
+
+## 7b. Decir que no sin decir "no" (tono)
+
+Johan, 22 dic 2026: "que ya las cosas no sean negativas… más cordial, más diplomático". Buenas prácticas de atención al
+cliente (Call Centre Helper, HubSpot, Help Scout, Shopify):
+
+1. Empezar por lo que SÍ se puede ("Los horarios disponibles en este momento son…").
+2. Dar siempre una alternativa concreta.
+3. Nunca "no está disponible", "no se puede", "lamentablemente", "eso no lo puedo hacer".
+4. Dejar la puerta abierta ("si prefieres esa hora, le pregunto a Bri").
+5. Cerrar con un paso claro ("¿Cuál te queda mejor?").
+
+Cómo lo aplica el bot: la primera vez ofrece lo que hay; si la persona insiste en lo mismo, pasa a la dueña con una
+frase que dice qué se va a hacer. La regla también está en el prompt de la IA (no solo en frases fijas).
+**Dónde:** `offerOrAskBri` y regla 7k en `handlers/flows/pilates.agent.js`.
+
+## 7c. Festivos y fechas especiales por aforo
+
+- Solo hay clase si se completa el grupo. La persona queda anotada ("la clase se abre si se completa el grupo; ya te
+  anoté y te aviso"), la dueña ve "Van 3 de 6" y decide; si abre, el bot les avisa a las anotadas.
+- **Dónde:** `holidayReply` en `pilates.agent.js`, `services/pilatesFestivos.js` (`aforo`, `requesterChats`),
+  `accionFestivo` en `pilates.owner.agent.js`.
 
 ## 8. Fechas que la persona dice mal, festivos y horarios
 

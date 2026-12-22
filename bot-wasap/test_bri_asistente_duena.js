@@ -36,6 +36,12 @@ const store = require('./services/pilatesStore');
 const owner = require('./handlers/flows/pilates.owner.agent');
 const flow = require('./handlers/flows/pilates_clientas.flow')._internal;
 
+// 22 dic 2026: la base nueva trae el horario ampliado de Bri. Esta prueba revisa la lógica con el horario de antes
+// (mañana L-M-V 6 y 7, tarde L-V 5 y 6), así que lo fija al empezar.
+const HORARIO_VIEJO = [[['lunes', 'Lunes', 1], ['martes', 'Martes', 2], ['miercoles', 'Miércoles', 3], ['jueves', 'Jueves', 4], ['viernes', 'Viernes', 5]],
+    [['06:00', '07:00', '1,3,5'], ['07:00', '08:00', '1,3,5'], ['17:00', '18:00', '1,2,3,4,5'], ['18:00', '19:00', '1,2,3,4,5']]];
+store.replaceSchedule(...HORARIO_VIEJO);
+
 let passed = 0;
 let failed = 0;
 function check(cond, msg) {

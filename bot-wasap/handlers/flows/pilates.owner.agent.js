@@ -623,9 +623,19 @@ async function accionFestivo(T, v, abrir) {
         return true;
     }
     if (abrir) festivos.openHoliday(f, T.jid); else festivos.closeHoliday(f, T.jid);
-    const pid = festivos.requesters(f);
+    // 22 dic 2026 (Johan): al abrir un festivo por aforo, el bot les avisa a las que se anotaron para que agenden.
+    let avisadas = [];
+    if (abrir) {
+        for (const p of festivos.requesterChats(f)) {
+            const primer = String(p.name || '').trim().split(/\s+/)[0];
+            try {
+                await T.d.say(T.sock, p.jid, `¡Buenas noticias${primer ? `, ${primer}` : ''}! 🎉 Se completó el grupo y Bri abre clase el *${dateLabel(f)}* (${n}). ¿A qué hora te agendo?`, T.ctx);
+                avisadas.push(p.name || String(p.jid).split('@')[0]);
+            } catch (_) { /* best-effort */ }
+        }
+    }
     const texto = abrir
-        ? `Listo ✅ Abrí el *${dateLabel(f)}* (${n}) con el horario normal; ya lo ofrezco a quien pregunte.${pid.length ? `\nLo habían pedido: ${pid.join(', ')}. Si quieres, avísales tú.` : ''}`
+        ? `Listo ✅ Abrí el *${dateLabel(f)}* (${n}) con el horario normal; ya lo ofrezco a quien pregunte.${avisadas.length ? `\nYa les avisé a las que se anotaron: ${avisadas.join(', ')}.` : ''}`
         : `Listo ✅ El *${dateLabel(f)}* (${n}) queda cerrado; no lo ofrezco.`;
     await T.d.say(T.sock, T.jid, texto, T.ctx);
     T.d.audit({ action: abrir ? 'owner_open_holiday' : 'owner_close_holiday', actor: T.jid, role: 'owner', text: T.pedido, details: { fecha: f, festivo: n } });

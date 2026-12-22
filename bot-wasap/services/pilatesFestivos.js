@@ -57,4 +57,23 @@ function requesters(dateIso) {
     return out;
 }
 
-module.exports = { holidayName, closedHoliday, isOpened, openHoliday, closeHoliday, recordRequest, requesters, enabled };
+/** Quiénes lo pidieron, con su chat (para avisarles si Bri abre ese día). */
+function requesterChats(dateIso) {
+    const since = Date.now() - REQ_WINDOW_MS;
+    const seen = new Set();
+    return eventsFor(dateIso, ['festivo_pedido']).filter((e) => e.at >= since && e.jid && !seen.has(e.jid) && seen.add(e.jid))
+        .map((e) => ({ jid: e.jid, name: e.name || '' }));
+}
+
+/**
+ * Aforo de una clase en festivo (Johan, 22 dic 2026: "solo se trabaja por aforo; si se llena el cupo se dicta la clase").
+ * Es el cupo de una clase del horario (hoy 6).
+ */
+function aforo() {
+    try {
+        const caps = (store.getScheduleSlots() || []).map((x) => Number(x.capacity)).filter((n) => n > 0);
+        return caps.length ? Math.max(...caps) : 6;
+    } catch (_) { return 6; }
+}
+
+module.exports = { holidayName, closedHoliday, isOpened, openHoliday, closeHoliday, recordRequest, requesters, requesterChats, aforo, enabled };

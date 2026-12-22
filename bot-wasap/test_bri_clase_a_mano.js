@@ -122,12 +122,12 @@ const briEvent = (id, summary, dateISO, hhmm) => events.set(id, { id, summary, s
     console.log('\n4) El evento de OTRA persona a esa hora no cuenta como suyo');
     pide6pm(); owner.length = 0;
     r = await turn(ANA, 'Se podría hoy a las 6pm?', {});
-    check(!/Ya tienes tu clase/.test(r) && owner.some((t) => /no está disponible/.test(t)), 'a Ana (sin clase a esa hora) se le pasa a Bri como antes');
+    check(!/Ya tienes tu clase/.test(r) && owner.some((t) => /fuera del horario o sin cupo/.test(t)), 'a Ana (sin clase a esa hora) se le pasa a Bri como antes');
 
     console.log('\n5) Si el calendario falla, sigue como antes');
     calendarDown = true; pide6pm(); owner.length = 0;
     r = await turn(PATRICIA, 'hoy a las 6pm?', {});
-    check(owner.some((t) => /no está disponible/.test(t)), 'pasa a Bri sin romperse');
+    check(owner.some((t) => /fuera del horario o sin cupo/.test(t)), 'pasa a Bri sin romperse');
     calendarDown = false;
 
     console.log('\n6) Sin enlace de Meet, la clienta sabe que Bri se lo manda');
