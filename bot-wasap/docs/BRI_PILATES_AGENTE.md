@@ -82,6 +82,7 @@ del panel; a Bri le contesta con lo que de verdad quedó guardado.
 | Bri escribe | Qué pasa |
 | --- | --- |
 | "Agéndale a Andrea todo el mes los lunes y miércoles a las 6 p. m." | Clases fijas entre dos fechas (cupo, Calendar, lista). No duplica. |
+| "Pásale a Martha la clase del martes para las 8 a. m." | Mueve esa clase (22 dic 2026): reserva la nueva, cancela la vieja, libera el cupo y les avisa a las dos. Si la nueva está llena, no toca la vieja. |
 | "Quítale a Andrea las clases de la semana que viene" | Cancela esas clases y libera los cupos. |
 | "De ahora en adelante las clases son de lunes a sábado en los mismos horarios" | Cambia días y horas del horario; las clientas ya pueden pedir esos días. |
 | "¿Cómo está el horario?" | Le muestra días y horas. |

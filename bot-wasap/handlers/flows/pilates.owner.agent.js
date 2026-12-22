@@ -34,7 +34,7 @@ const { logger } = require('../../utils/logger');
 const festivos = require('../../services/pilatesFestivos');
 const renewal = require('../../services/renewalPolicy');
 
-const ACCIONES = new Set(['agendar_fijas', 'cancelar_clases', 'cambiar_horario', 'ver_horario', 'apagar_bot_chat', 'prender_bot_chat', 'abrir_festivo', 'cerrar_festivo', 'ensenar_renovacion', 'renovar_paquete', 'preguntar', 'no_es_un_cambio']);
+const ACCIONES = new Set(['agendar_fijas', 'mover_clase', 'cancelar_clases', 'cambiar_horario', 'ver_horario', 'apagar_bot_chat', 'prender_bot_chat', 'abrir_festivo', 'cerrar_festivo', 'ensenar_renovacion', 'renovar_paquete', 'preguntar', 'no_es_un_cambio']);
 const MAX_MINUTOS_APAGADO = 30 * 24 * 60; // con tiempo, hasta 30 días; más que eso es "indefinidamente"
 const DOW = { domingo: 0, lunes: 1, martes: 2, miercoles: 3, jueves: 4, viernes: 5, sabado: 6 };
 const DAY_LABEL = { domingo: 'Domingo', lunes: 'Lunes', martes: 'Martes', miercoles: 'Miércoles', jueves: 'Jueves', viernes: 'Viernes', sabado: 'Sábado' };
@@ -182,9 +182,9 @@ function buildPrompt() {
         'aplica la orden y le confirma a Bri lo que quedó. No inventes clientas, días ni horas que ella no dijo.',
         '',
         'Responde SOLO un JSON con esta forma (campos que no apliquen, omítelos):',
-        '{"accion": "agendar_fijas|cancelar_clases|cambiar_horario|ver_horario|apagar_bot_chat|prender_bot_chat|abrir_festivo|cerrar_festivo|ensenar_renovacion|renovar_paquete|preguntar|no_es_un_cambio",',
+        '{"accion": "agendar_fijas|mover_clase|cancelar_clases|cambiar_horario|ver_horario|apagar_bot_chat|prender_bot_chat|abrir_festivo|cerrar_festivo|ensenar_renovacion|renovar_paquete|preguntar|no_es_un_cambio",',
         ' "clienta": "nombre como lo dijo Bri", "dias": ["lunes", ...], "hora": "HH:MM (24 h)",',
-        ' "desde": "YYYY-MM-DD", "hasta": "YYYY-MM-DD",',
+        ' "desde": "YYYY-MM-DD", "hasta": "YYYY-MM-DD", "origen": {"fecha": "YYYY-MM-DD", "hora": "HH:MM"},',
         ' "horario": {"dias": [...], "horas": [{"inicio": "HH:MM", "fin": "HH:MM", "cupo": 6, "dias": [...]}]},',
         ' "numero": "teléfono si Bri lo da", "minutos": 30, "fecha": "YYYY-MM-DD", "clases": 12, "texto": "lo que Bri dijo",',
         ' "pregunta": "pregunta corta para Bri"}',
@@ -193,6 +193,10 @@ function buildPrompt() {
         '- agendar_fijas: agendarle a UNA clienta la misma clase cada semana (días + hora) entre dos fechas. "Todo este',
         '  mes" = desde hoy hasta el último día del mes. "La próxima semana" = de lunes a domingo de la semana que viene.',
         '  Si Bri no dice los días, usa los días de clase del horario actual.',
+        '- mover_clase: cambiarle a UNA clienta UNA clase que ya tiene a otro día u hora ("pásale a Martha la clase de',
+        '  mañana a las 8 a. m.", "muévele a Ana la del jueves para el viernes a las 6"). "fecha" y "hora" = la clase NUEVA.',
+        '  "origen" = la clase que tenía (fecha y hora si Bri las dijo; si no, omítelo y se toma su próxima clase).',
+        '  Si la clienta ya tiene clase y Bri pide otra hora para ese día, es mover_clase, NO agendar_fijas.',
         '- cancelar_clases: quitarle a una clienta sus clases entre dos fechas (dias y hora solo si Bri los dijo).',
         '- cambiar_horario: cambia los días de clase o las horas. Devuelve en "horario" el horario COMPLETO como debe',
         '  quedar: copia lo que no cambia del horario actual y aplica solo lo que Bri pidió. "En los mismos horarios" =',
@@ -373,6 +377,88 @@ async function accionAgendarFijas(T, v) {
 
     try { T.d.store.recordEvent('duena_agendo', { jid: jidOf(T.d, c.row), name: nombre, detail: `${nuevas.length} clases ${daysText(dias)} ${hora} ${desde}..${r.hasta}` }); } catch (_) { /* solo registro */ }
     T.d.audit({ action: 'owner_schedule_client', actor: T.jid, role: 'owner', text: T.pedido, details: { clienta: nombre, dias, hora, desde, hasta: r.hasta, agendadas: nuevas.length, yaTenia: ya.length, fallidas: fallo.length } });
+    return true;
+}
+
+/**
+ * Mover UNA clase de una clienta (22 dic 2026, caso Martha). Bri pidió pasar la clase de las 6 p. m. a las 8 a. m.; el
+ * asistente solo sabía AGENDAR, vio que ese día ya tenía clase ("ya tenía clase ese día") y no hizo nada: la clase
+ * siguió a las 6 p. m. y el bot le mandó a Martha el recordatorio y el enlace de las 6.
+ * En fácil: mover = soltar la silla vieja y tomar la nueva, en ese orden y sin que se pierda ninguna.
+ * Técnico: busca la reserva de origen, reserva la nueva (si no se puede, no toca la vieja), cancela la vieja, libera su
+ * cupo y le avisa a la clienta y a Bri.
+ */
+async function accionMoverClase(T, v) {
+    const c = await clientaOPreguntar(T, v);
+    if (!c.row) return true;
+    const nombre = String(c.row.nombre).trim();
+    const fecha = /^\d{4}-\d{2}-\d{2}$/.test(String(v.fecha || '')) ? v.fecha : null;
+    const hora = normHour(v.hora);
+    if (!fecha || !hora) return preguntar(T, `¿Para qué día y hora le paso la clase a ${nombre}?`);
+    const nueva = new Date(`${fecha}T${hora}:00`);
+    if (nueva <= T.d.now()) return preguntar(T, `Esa hora ya pasó. ¿Para cuándo le paso la clase a ${nombre}?`);
+
+    const main = jidOf(T.d, c.row);
+    let jids = [main, c.row.jid].filter(Boolean);
+    try { jids = [...new Set(jids.concat(await T.d.roster.clientJids(main) || []))]; } catch (_) { /* con los que hay */ }
+    const now = T.d.now();
+    const hasta = addDays(T.today, 60);
+    const seen = new Set();
+    let futuras = [].concat(...jids.map((j) => T.d.store.getBookingsForJidBetween(j, T.today, hasta) || []))
+        .filter((b) => !seen.has(b.id) && seen.add(b.id))
+        .filter((b) => new Date(`${b.date_iso}T${b.start_time}:00`) > now)
+        .sort((a, b) => `${a.date_iso}${a.start_time}`.localeCompare(`${b.date_iso}${b.start_time}`));
+    const o = v.origen && typeof v.origen === 'object' ? v.origen : {};
+    const oFecha = /^\d{4}-\d{2}-\d{2}$/.test(String(o.fecha || '')) ? o.fecha : null;
+    const oHora = normHour(o.hora);
+    if (oFecha) futuras = futuras.filter((b) => b.date_iso === oFecha);
+    if (oHora) futuras = futuras.filter((b) => b.start_time === oHora);
+    if (!oFecha && !oHora) {
+        // Sin origen: la del mismo día de la nueva, si tiene; si no, su próxima clase.
+        const delDia = futuras.filter((b) => b.date_iso === fecha);
+        futuras = delDia.length ? delDia : futuras.slice(0, 1);
+    }
+    if (!futuras.length) {
+        await T.d.say(T.sock, T.jid, `${nombre} no tiene una clase por delante que pueda mover${oFecha ? ` el ${dateLabel(oFecha)}` : ''}. Si quieres agendarle una nueva, dime "agéndale".`, T.ctx);
+        return true;
+    }
+    if (futuras.length > 1) {
+        return preguntar(T, `${nombre} tiene ${futuras.length} clases ese día: ${futuras.map((b) => timeLabel(b.start_time)).join(', ')}. ¿Cuál le muevo?`);
+    }
+    const vieja = futuras[0];
+    if (vieja.date_iso === fecha && vieja.start_time === hora) {
+        await T.d.say(T.sock, T.jid, `${nombre} ya tiene su clase el ${dateLabel(fecha)} a las ${timeLabel(hora)} ✅`, T.ctx);
+        return true;
+    }
+
+    try { T.d.flow().refreshScheduleFromStore(); } catch (_) { /* sin base: horarios por defecto */ }
+    const { slotPara } = require('../../scripts/agendar_fijas');
+    const slot = slotPara(T.d.flow(), hora);
+    const dayKey = Object.keys(DOW).find((k) => DOW[k] === new Date(`${fecha}T12:00:00`).getDay());
+    // Primero la nueva: si no se puede, la vieja queda como estaba (nunca se queda sin clase).
+    let r = null;
+    try { r = await T.d.flow().commitBooking(main, nombre, c.row.telefono || '', dayKey, fecha, slot, !!vieja.is_cortesia); } catch (e) { r = { ok: false, reason: e.message }; }
+    if (!r || !r.ok) {
+        await T.d.say(T.sock, T.jid, `No pude pasar a ${nombre} al ${dateLabel(fecha)} a las ${timeLabel(hora)} (${(r && r.reason) === 'llena' ? 'esa clase está llena' : 'hubo un error'}). Su clase del ${dateLabel(vieja.date_iso)} a las ${timeLabel(vieja.start_time)} sigue igual.`, T.ctx);
+        return true;
+    }
+    T.d.store.cancelBooking(vieja.id);
+    try { await T.d.flow().releaseBooking(vieja); } catch (e) { logger.warn(`asistente Bri: liberar cupo ${vieja.id}: ${e.message}`); }
+
+    const enHorario = currentSchedule(T.d).horas.some((h) => h.inicio === hora);
+    let avisada = false;
+    const primer = nombre.split(/\s+/)[0];
+    try {
+        await T.d.say(T.sock, main, `¡Hola ${primer}! 😊 Bri movió tu clase: ahora es el *${dateLabel(fecha)}* a las *${timeLabel(hora)}* ✅ El enlace te llega unos minutos antes.`, T.ctx);
+        avisada = true;
+    } catch (_) { /* best-effort */ }
+    await T.d.say(T.sock, T.jid, [
+        `Listo ✅ Pasé a ${nombre} del ${dateLabel(vieja.date_iso)} ${timeLabel(vieja.start_time)} al ${dateLabel(fecha)} ${timeLabel(hora)}`,
+        enHorario ? '' : `Las ${timeLabel(hora)} no está en el horario de clases, así que la creé solo para ella.`,
+        avisada ? 'Ya le avisé.' : 'No pude avisarle; escríbele tú, porfa.'
+    ].filter(Boolean).join('\n'), T.ctx);
+    try { T.d.store.recordEvent('duena_movio', { jid: main, name: nombre, detail: `${vieja.date_iso} ${vieja.start_time} -> ${fecha} ${hora}` }); } catch (_) { /* solo registro */ }
+    T.d.audit({ action: 'owner_move_class', actor: T.jid, role: 'owner', text: T.pedido, details: { clienta: nombre, de: `${vieja.date_iso} ${vieja.start_time}`, a: `${fecha} ${hora}` } });
     return true;
 }
 
@@ -623,6 +709,7 @@ async function processMessage(sock, jid, text, userSession, ctx) {
     logger.info(`[asistente Bri] acción=${v.accion}`);
     switch (v.accion) {
         case 'agendar_fijas': return accionAgendarFijas(T, v);
+        case 'mover_clase': return accionMoverClase(T, v);
         case 'cancelar_clases': return accionCancelarClases(T, v);
         case 'cambiar_horario': return accionCambiarHorario(T, v);
         case 'apagar_bot_chat': return accionApagarBotChat(T, v);
