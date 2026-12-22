@@ -177,6 +177,16 @@ Si esa clienta tenía una pregunta pendiente, el bot sí aprende de la respuesta
 pero no se enseña a las demás. Si la IA no puede decidir, no se aprende. Archivo: `services/ownerReplyLearning.js`.
 Prueba: `test_duena_respuesta_personal.js`.
 
+## Clases que Bri agenda a mano (22 dic 2026)
+
+- Antes de decir "no hay cupo" o de agendar, el bot mira el **calendario de Bri**: si a esa hora hay un evento con el
+  nombre de la clienta (puesto a mano por Bri), le confirma "¡Sí! Ya tienes tu clase…" y no la pasa a Bri.
+- Un evento con el nombre de otra persona no cuenta. Si el calendario no responde, el bot sigue como antes.
+- Para que funcione, el evento de Bri debe llevar el **primer nombre** de la clienta (como "Pilates Patricia").
+- **Enlace de Meet**: unos 10 min antes de la clase el bot manda el enlace. Si no lo encuentra, a la clienta le dice
+  que Bri se lo manda en un momento y a Bri le avisa.
+- Prueba: `test_bri_clase_a_mano.js`.
+
 ## Horario cargado
 
 Lunes, miércoles y viernes. Las clases van de 6 a 10 a. m., pero por ahora solo hay cupos a las **6:00** y a las **7:00**.
