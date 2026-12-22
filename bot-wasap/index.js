@@ -603,8 +603,9 @@ const startBot = async () => {
                     if (sentByBot) return;
                     if (humanOwned && require('./services/customerMemory').recordOwnerReply(BUSINESS_KEY, body)) logger.info('Memoria: guardé una respuesta de la dueña como ejemplo de tono');
                     // Aprender de la dueña (3 dic 2026): si este chat se le pasó por una pregunta que el bot no supo, su
-                    // respuesta queda como la respuesta de esa pregunta (unansweredQuestionsStore#answerFromOwnerChat).
-                    require('./services/unansweredQuestionsStore').answerFromOwnerChat(BUSINESS_KEY, jid, body);
+                    // respuesta queda como la respuesta de esa pregunta (services/ownerReplyLearning.js).
+                    // 22 dic 2026: solo se aprende si la IA dice que la respuesta sirve para todos (no la cita de una persona).
+                    require('./services/ownerReplyLearning').learnFromOwnerReply(BUSINESS_KEY, jid, body).catch(() => {});
                 } catch (e) { logger.debug(`Memoria: no se pudo guardar la respuesta de la dueña: ${e.message}`); }
             }, 4000);
         } catch (e) {

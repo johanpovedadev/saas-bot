@@ -166,6 +166,17 @@ Entre 7:00 y 7:30 p. m. (hora al azar) cada clienta con clase mañana recibe:
 - Una **reacción** 👍 sobre el mensaje no le llega al bot (por eso dice "escríbeme").
 - Prueba: `test_bri_confirmaciones.js`.
 
+## Lo que Bri escribe a mano en un chat (22 dic 2026)
+
+Lo que Bri escribe desde el número del negocio en el chat de una clienta **no es una orden para el bot**: no agenda,
+no mueve ni confirma nada. Para cambiar la agenda, Bri le escribe a su asistente desde 4344 o 5015 (por ejemplo
+"Agéndale a Martha mañana martes a las 8 a. m.").
+
+Si esa clienta tenía una pregunta pendiente, el bot sí aprende de la respuesta de Bri, pero solo si es **general**
+(sirve para cualquiera). Si es **personal** (una cita, un pago, algo de esa persona), queda guardada como respondida
+pero no se enseña a las demás. Si la IA no puede decidir, no se aprende. Archivo: `services/ownerReplyLearning.js`.
+Prueba: `test_duena_respuesta_personal.js`.
+
 ## Horario cargado
 
 Lunes, miércoles y viernes. Las clases van de 6 a 10 a. m., pero por ahora solo hay cupos a las **6:00** y a las **7:00**.

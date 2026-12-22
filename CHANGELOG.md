@@ -52,6 +52,14 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ### Corregido
 
+- **El bot ya no aprende como respuesta general lo que Bri le escribe a una sola clienta** (Johan, 22 dic 2026: "Sí,
+  arréglalo"). Cuando la dueña contesta a mano en el chat de una clienta que tenía una pregunta pendiente, antes esa
+  respuesta quedaba como "lo que Bri ya respondió" para todas. Ahora la IA primero mira si la respuesta sirve para
+  cualquiera (horarios, precios, dirección) o es solo para esa persona (una cita, un pago, un cambio): las personales
+  no se enseñan y, si la IA falla, tampoco (la pregunta queda pendiente). Ejemplo: "ya te agendé martes 8am" ya no se le
+  repite a otra clienta. Nuevo `services/ownerReplyLearning.js` (sirve para todos los bots); prueba
+  `test_duena_respuesta_personal.js` con IA simulada.
+
 - **Las clientas de Bri casi no quedaban confirmadas** (21 dic 2026). La pregunta de la noche vivía solo en la memoria
   del chat al que se mandó: si la clienta contestaba desde su otro identificador de WhatsApp (@lid en vez de su número)
   o el bot se había reiniciado (cada actualización lo reinicia), su "sí" llegaba sin contexto y no quedaba
