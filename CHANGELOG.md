@@ -7,12 +7,31 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ### Cambiado
 
+- **Tono cordial y en positivo en el bot de Bri** (Johan, 22 dic 2026: "que ya las cosas no sean negativas"). Ya no dice
+  "En este momento no tenemos disponibilidad…". Si piden una hora fuera del horario o llena, ofrece los horarios
+  disponibles ("¡Claro! 😊 Los horarios disponibles en este momento son… Pronto vamos a ampliar los horarios. ¿Cuál te
+  queda mejor?"); si la clienta vuelve a pedir esa misma hora, "Le pregunto a *Bri* si te puede abrir ese horario y te
+  cuento 🙏" y pasa a Bri. La IA tiene la regla 7k (empezar por lo que sí, alternativa concreta, paso claro; nunca "no se
+  puede" ni "lamentablemente"). Pruebas: `test_pilates_agente.js` (5), `test_bri_clase_a_mano.js`.
 - **Las actualizaciones del servidor avisan por el cartero** (21 dic 2026). `auto_actualizar.sh` le entrega sus avisos
   al cartero cuando `~/agentvents/.env` tiene `CARTERO_URL`: los ✅ ("bots actualizados") van al resumen y los ⚠️ y ❌
   salen ya. Si el cartero no los recibe, salen directo a Telegram como antes. Prueba: `test_auto_actualizar.js` (caso 7).
 
 ### Agregado
 
+- **Horario nuevo de Bri** (Johan, 22 dic 2026): lunes a viernes 5, 6, 7, 8 y 9 a. m. y 5 y 6 p. m.; sábados 7, 8 y 9 a. m.
+  y 5 y 6 p. m.; 6 personas por clase. Se aplica una sola vez en la base (`pilatesStore.applyScheduleUpdates`, marca en
+  `pilates_events`); después Bri lo sigue cambiando desde su asistente o el panel. Ficha actualizada (sábados con clase).
+- **Las clases que Bri pone a mano en su calendario siguen el mismo camino que las demás** (Johan, 22 dic 2026). Cada
+  10 minutos el bot lee el calendario de Bri de hoy y mañana; si un evento suyo (con Meet, o que diga "pilates"/"clase")
+  nombra a una sola clienta de la lista, lo copia a la base: cuenta en el cupo y en su paquete, le llega la confirmación de
+  la noche y el enlace de Meet de SU evento. Si Bri borra o mueve el evento, la copia se quita. Nombre repetido: no
+  adivina y le pide a Bri el nombre completo. Si ya pasó su paquete o tenía otra clase ese día, Bri recibe una nota.
+  Nuevo `services/pilatesCalendarImport.js` (apagable con `PILATES_CALENDAR_IMPORT=0`); prueba
+  `test_bri_calendario_a_mano.js` (calendario falso).
+- **Festivos por aforo** (Johan, 22 dic 2026: "solo se trabaja por aforo"). La clienta queda anotada y se le dice que la
+  clase se abre si se completa el grupo; a Bri le llega "Van 3 de 6". Si Bri abre ("el 25 sí abro"), el bot les avisa a
+  las anotadas para que agenden. Prueba: `test_bri_festivos.js`.
 - **Lecciones para todos los agentes de citas** (Johan, 22 dic 2026): `docs/AGENTES_DE_CITAS_LECCIONES.md` reúne lo
   aprendido con Bri Pilates (agenda puesta a mano, mover no es agendar, enlace de Meet, "gracias" en espera, respuestas
   personales, identificadores de WhatsApp, cupo por cita, fechas y festivos) para los agentes de citas que vengan.

@@ -36,6 +36,12 @@ delete process.env.GOOGLE_CALENDAR_ID;
 
 const PHASE = require('./utils/phases');
 const store = require('./services/pilatesStore');
+
+// 22 dic 2026: la base nueva trae el horario ampliado de Bri. Esta prueba revisa la lógica con el horario de antes
+// (mañana L-M-V 6 y 7, tarde L-V 5 y 6), así que lo fija al empezar.
+const HORARIO_VIEJO = [[['lunes', 'Lunes', 1], ['martes', 'Martes', 2], ['miercoles', 'Miércoles', 3], ['jueves', 'Jueves', 4], ['viernes', 'Viernes', 5]],
+    [['06:00', '07:00', '1,3,5'], ['07:00', '08:00', '1,3,5'], ['17:00', '18:00', '1,2,3,4,5'], ['18:00', '19:00', '1,2,3,4,5']]];
+store.replaceSchedule(...HORARIO_VIEJO);
 const agent = require('./handlers/flows/pilates.agent');
 
 let passed = 0;
@@ -218,13 +224,18 @@ function activeBookings(jid) { return store.getActiveBookingByJid(jid); }
     check(activeBookings(clienta).length === 2 && dosDias.every((x) => r.reply.includes(x.etiqueta)), `agenda las dos: "${r.reply.replace(/\n/g, ' / ')}"`);
     for (const b of activeBookings(clienta)) store.cancelBooking(b.id);
 
-    console.log('\n5) Hora fuera de la agenda: la frase de Bri y pasa a ella');
+    console.log('\n5) Hora fuera de la agenda (22 dic 2026, tono positivo): primero los horarios que hay; si insiste, pasa a Bri');
     owner.length = 0;
     script = [{ accion: 'agendar', respuesta: 'Listo', cita: { fecha: dia1.fecha, hora: '09:00' } }];
     r = await turn(clienta, 'a las 9 se puede?', sCl);
     check(activeBookings(clienta).length === 0, 'no agenda un horario sin cupo');
-    check(/no tenemos disponibilidad en ese horario/.test(r.reply) && /persona encargada/.test(r.reply), 'responde con la frase de Bri');
-    check(sCl.phase === PHASE.WAITING_HUMAN && owner.some((t) => /no está disponible/.test(t)), 'y Bri recibe la solicitud');
+    check(/Los horarios disponibles en este momento son/.test(r.reply) && /Pronto vamos a ampliar/.test(r.reply) && !/no tenemos disponibilidad|no está disponible|no se puede/i.test(r.reply),
+        `le ofrece los horarios en positivo: "${r.reply.split('\n')[0]}"`);
+    check(owner.length === 0 && sCl.phase !== PHASE.WAITING_HUMAN, 'la primera vez no molesta a Bri');
+    script = [{ accion: 'agendar', respuesta: 'Listo', cita: { fecha: dia1.fecha, hora: '09:00' } }];
+    r = await turn(clienta, 'es que necesito a las 9', sCl);
+    check(/Le pregunto a \*Bri\* si te puede abrir ese horario/.test(r.reply), `si insiste, se lo pregunta a Bri: "${r.reply}"`);
+    check(sCl.phase === PHASE.WAITING_HUMAN && owner.some((t) => /insiste en esa hora/.test(t)), 'y Bri recibe la solicitud');
 
     console.log('\n5c) Embarazo o lesión (persona nueva): explica la valoración y pasa a Bri');
     const emb = '573001110011@c.us';

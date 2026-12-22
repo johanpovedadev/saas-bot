@@ -65,7 +65,12 @@ async function checkAndSendLinks(sock, ctx, { notifyOwner = async () => {}, min 
         const classLink = session.calendar_event_id ? await d.calendar.ensureMeet(session.calendar_event_id) : '';
         const links = [];
         for (const b of bookings) {
-            links.push(classLink
+            // 22 dic 2026: una clase que Bri puso a mano (copiada de su calendario) va con el Meet de SU evento.
+            let propio = '';
+            if (String(b.id).startsWith('cal_') && b.calendar_event_id && d.calendar.getEvent) {
+                try { propio = d.calendar.meetLinkOf(await d.calendar.getEvent(b.calendar_event_id)) || ''; } catch (_) { propio = ''; }
+            }
+            links.push(propio || classLink
                 || (await d.calendar.findMeetLink(session.date_iso, session.start_time, b.name, bookings.map((x) => x.name)))
                 || process.env.PILATES_MEET_LINK || '');
         }

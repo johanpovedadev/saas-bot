@@ -164,11 +164,50 @@ function getDb() {
             insertSlot.run('slot_1700', '17:00', '18:00', 6, '1,2,3,4,5');
             insertSlot.run('slot_1800', '18:00', '19:00', 6, '1,2,3,4,5');
         }
+        applyScheduleUpdates(db);
         logger.info(`pilatesStore: DB opened at ${DB_PATH}`);
         return db;
     } catch (err) {
         logger.error(`pilatesStore: Failed to open DB: ${err.message}`);
         return null;
+    }
+}
+
+/**
+ * Horario nuevo de Bri (Johan, 22 dic 2026): lunes a viernes 5, 6, 7, 8 y 9 a. m. y 5 y 6 p. m.; sábado 7, 8 y 9 a. m.
+ * y 5 y 6 p. m.; 6 personas por clase. Se aplica UNA sola vez por base (queda la marca en pilates_events); después Bri
+ * lo sigue cambiando desde su asistente o el panel, y esto no lo vuelve a pisar.
+ * En fácil: como pegar el horario nuevo en la cartelera una vez; si luego Bri lo cambia, se respeta lo de ella.
+ */
+const SCHEDULE_UPDATES = [{
+    id: 'horario_2026_12_22',
+    days: [['lunes', 'Lunes', 1], ['martes', 'Martes', 2], ['miercoles', 'Miércoles', 3], ['jueves', 'Jueves', 4], ['viernes', 'Viernes', 5], ['sabado', 'Sábado', 6]],
+    slots: [
+        ['05:00', '06:00', '1,2,3,4,5'], ['06:00', '07:00', '1,2,3,4,5'],
+        ['07:00', '08:00', '1,2,3,4,5,6'], ['08:00', '09:00', '1,2,3,4,5,6'], ['09:00', '10:00', '1,2,3,4,5,6'],
+        ['17:00', '18:00', '1,2,3,4,5,6'], ['18:00', '19:00', '1,2,3,4,5,6']
+    ],
+    capacity: 6
+}];
+
+function applyScheduleUpdates(database) {
+    for (const u of SCHEDULE_UPDATES) {
+        try {
+            const done = database.prepare(`SELECT 1 FROM pilates_events WHERE type = 'horario_actualizado' AND detail = ? LIMIT 1`).get(u.id);
+            if (done) continue;
+            database.transaction(() => {
+                database.prepare(`DELETE FROM pilates_schedule_days`).run();
+                database.prepare(`DELETE FROM pilates_schedule_slots`).run();
+                const insDay = database.prepare(`INSERT INTO pilates_schedule_days (id, day_key, day_label, dow) VALUES (?, ?, ?, ?)`);
+                for (const [k, label, dow] of u.days) insDay.run(`day_${k}`, k, label, dow);
+                const insSlot = database.prepare(`INSERT INTO pilates_schedule_slots (id, start_time, end_time, capacity, dows) VALUES (?, ?, ?, ?, ?)`);
+                for (const [start, end, dows] of u.slots) insSlot.run(`slot_${start.replace(':', '')}`, start, end, u.capacity, dows);
+                database.prepare(`INSERT INTO pilates_events (at, type, detail) VALUES (?, 'horario_actualizado', ?)`).run(Date.now(), u.id);
+            })();
+            logger.info(`pilatesStore: horario actualizado (${u.id})`);
+        } catch (err) {
+            logger.error(`pilatesStore: no se pudo aplicar el horario ${u.id}: ${err.message}`);
+        }
     }
 }
 
@@ -680,6 +719,27 @@ function upsertScheduleSlot(startTime, endTime, capacity, dows) {
     }
 }
 
+/**
+ * Reemplaza todo el horario (días y horas) en un solo paso. days: [[day_key, label, dow]]; slots: [[inicio, fin, dows]].
+ * Lo usan las pruebas para fijar un horario conocido.
+ */
+function replaceSchedule(days, slots, capacity = 6) {
+    const database = getDb();
+    if (!database) return false;
+    try {
+        database.transaction(() => {
+            database.prepare(`DELETE FROM pilates_schedule_days`).run();
+            database.prepare(`DELETE FROM pilates_schedule_slots`).run();
+            for (const [k, label, dow] of days) database.prepare(`INSERT INTO pilates_schedule_days (id, day_key, day_label, dow) VALUES (?, ?, ?, ?)`).run(`day_${k}`, k, label, dow);
+            for (const [start, end, dows] of slots) database.prepare(`INSERT INTO pilates_schedule_slots (id, start_time, end_time, capacity, dows) VALUES (?, ?, ?, ?, ?)`).run(`slot_${start.replace(':', '')}`, start, end, capacity, dows || null);
+        })();
+        return true;
+    } catch (err) {
+        logger.error(`pilatesStore: replaceSchedule error: ${err.message}`);
+        return false;
+    }
+}
+
 function removeScheduleSlot(startTime) {
     const database = getDb();
     if (!database) return;
@@ -826,5 +886,5 @@ module.exports = {
     getSessionsWithBookings, getSessionsForDate, markSessionDayBeforeReminded,
     getSessionsNeedingLink, markSessionLinkSent, getSessionsWithoutCalendarEvent,
     getScheduleDays, upsertScheduleDay, removeScheduleDay,
-    getScheduleSlots, upsertScheduleSlot, removeScheduleSlot
+    getScheduleSlots, upsertScheduleSlot, removeScheduleSlot, replaceSchedule, SCHEDULE_UPDATES
 };

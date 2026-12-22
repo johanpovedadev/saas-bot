@@ -142,10 +142,10 @@ async function bri(text) {
     const sA = {};
     script = [{ accion: 'agendar', respuesta: '', cita: { fecha: F, hora: '06:00' } }];
     let r = await turn('573001110201@c.us', `quiero clase el ${etiqueta} a las 6`, sA);
-    check(r.reply.includes(`El *${etiqueta}* es festivo (${nombre})`) && /Ya le pregunto si lo abre/.test(r.reply), `le dice con cariño que es festivo: "${r.reply.split('\n')[0]}"`);
+    check(r.reply.includes(`El *${etiqueta}* es festivo (${nombre})`) && /la clase se abre si se completa el grupo/.test(r.reply) && /ya te anoté/.test(r.reply), `le dice con cariño que es festivo y se abre por aforo: "${r.reply.split('\n')[0]}"`);
     check(store.getActiveBookingByJid('573001110201@c.us').length === 0, 'no la agenda en el festivo');
     check(sA.phase !== PHASE.WAITING_HUMAN, 'el chat sigue con la asistente');
-    check(ownerNotices.some((t) => /Piden clase en festivo/.test(t) && /lo pidió 1 persona: Clienta Uno/.test(t)), 'a Bri le llega el aviso: 1 persona');
+    check(ownerNotices.some((t) => /Piden clase en festivo/.test(t) && /Van \*1 de 6\* para completar el grupo: Clienta Uno/.test(t)), 'a Bri le llega el aviso: 1 de 6 (aforo)');
     check(ownerNotices.some((t) => new RegExp(`"el ${Number(F.slice(8))} sí abro"`).test(t)), 'y cómo abrirlo desde su chat');
     script = [{ accion: 'agendar', respuesta: '', cita: { fecha: F, hora: '06:00' } }];
     await turn('573001110201@c.us', 'porfa ese día', sA);
@@ -159,7 +159,7 @@ async function bri(text) {
     };
     script = [(content) => ({ accion: 'agendar', respuesta: '', citas: [{ fecha: F, hora: '06:00' }, { fecha: cupo(content), hora: '06:00' }] })];
     r = await turn('573001110202@c.us', 'el festivo y la otra semana a las 6', {});
-    check(ownerNotices.some((t) => /lo pidieron 2 personas: Clienta Uno, Clienta Dos/.test(t)), 'con la segunda persona, Bri ve que ya son 2 y quiénes');
+    check(ownerNotices.some((t) => /Van \*2 de 6\* para completar el grupo: Clienta Uno, Clienta Dos/.test(t)), 'con la segunda persona, Bri ve que van 2 de 6 y quiénes');
     check(r.reply.includes('es festivo') && store.getActiveBookingByJid('573001110202@c.us').length === 1, 'en varias fechas agenda la normal y del festivo le pregunta a Bri');
 
     console.log('\n5) Bri lo abre o lo cierra desde su chat');
@@ -168,7 +168,8 @@ async function bri(text) {
         return { accion: 'abrir_festivo', fecha: F };
     }];
     let t = await bri(`el ${Number(F.slice(8))} sí abro`);
-    check(/Abrí el/.test(t) && /Lo habían pedido: Clienta Uno, Clienta Dos/.test(t), `le confirma y le dice a quién avisar: "${t.split('\n')[0]}"`);
+    check(/Abrí el/.test(t) && /Ya les avisé a las que se anotaron: Clienta Uno, Clienta Dos/.test(t), `le confirma a Bri y les avisa a las anotadas: "${t.split('\n').slice(-2).join(' | ')}"`);
+    check(/Buenas noticias, Clienta! 🎉 Se completó el grupo/.test(t), 'a las anotadas les llega que se abrió la clase');
     check(flow.getOfferedSlots(F).length > 0 && festivos.closedHoliday(F) === '', 'el festivo ya ofrece cupos');
     script = [{ accion: 'cerrar_festivo', fecha: F }];
     t = await bri('mejor no abro ese festivo');

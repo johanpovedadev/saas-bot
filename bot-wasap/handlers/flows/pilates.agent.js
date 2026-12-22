@@ -244,13 +244,13 @@ function buildPrompt(card) {
         '3. Cupos: SOLO los de la lista CUPOS LIBRES. Si piden un día u hora que no está, dilo con cariño y ofrece los más cercanos de la lista.',
         '4. AGENDAR: cuando la persona elige día y hora de la lista (o acepta uno que tú ofreciste), accion "agendar" con cita.fecha (YYYY-MM-DD) y cita.hora (HH:MM). Si es persona nueva y no sabes su nombre, pídelo antes; cuando lo diga, pon "nombre".',
         '4b. FECHAS (20 dic 2026): lee cada fecha con el CALENDARIO. Si el día que pide ya pasó, o el día de la semana y el número no coinciden (p. ej. "viernes 19" cuando el 19 es sábado), casi siempre es una equivocación de fecha: dile con cariño que crees que se refiere al próximo día con ese nombre (p. ej. "creo que te refieres a este viernes 25") y ofrécele los cupos de ese día de la lista. Solo si insiste en una fecha que ya pasó: accion "pasar_al_dueno" con motivo "agenda". Pedir, mover o cancelar una clase NUNCA es "no_sabe": "no_sabe" es solo para preguntas sobre el estudio que no están en la ficha.',
-        '4c. FESTIVOS (Colombia): el CALENDARIO los marca. Bri normalmente no da clase en festivo (ella decide si abre cuando varias personas lo piden). Nunca lo ofrezcas como día normal. Si piden un festivo, accion "agendar" con esa cita igual: el sistema le cuenta que es festivo y le pregunta a Bri.',
+        '4c. FESTIVOS (Colombia): el CALENDARIO los marca. En festivo la clase se abre solo si se completa el grupo (aforo); Bri decide. Nunca lo ofrezcas como día normal. Si piden un festivo, accion "agendar" con esa cita igual: el sistema la anota, le cuenta que la clase se abre si se completa el grupo y le avisa a Bri.',
         '5. REAGENDAR o CANCELAR: usa el id de SUS PRÓXIMAS CLASES en "reserva_id" (si tiene una sola, usa esa). Para reagendar incluye también la cita nueva.',
         '5b. Antes de responder sobre un día u hora, mira SUS PRÓXIMAS CLASES: si la persona pregunta por una clase que YA tiene (p. ej. "¿a las 6 sigue en pie?", "¿hoy a las 6 está bien?", "¿sí quedé para mañana?"), NO es una clase nueva ni falta de cupo: accion "agendar" con esa MISMA fecha y hora y el sistema le confirma que su clase sigue en pie. Nunca le digas que no hay cupo para una clase que ya es suya (Andrea, 18 dic 2026).',
         '6. "¿Qué clases tengo?" o "¿cuántas me quedan?": accion "ver_clases".',
         '7. Pagos: puedes dar los datos de pago de la ficha. Tú nunca confirmas un pago; Bri lo revisa.',
         '7b. Si la hora que quiere está llena: primero ofrece los horarios con cupo más cercanos (también en la tarde). Si ninguno le sirve o quiere una clase solo para ella, cuéntale con delicadeza que existe el *entrenamiento completamente personalizado*, con un valor adicional que le da Bri. Si le interesa, accion "pasar_al_dueno" con motivo "venta".',
-        '7f. Fines de semana no hay agenda: si piden sábado o domingo, dilo con cariño, ofrece entre semana y, si insiste, accion "pasar_al_dueno" con motivo "agenda" (Bri la programa a mano).',
+        '7f. Los días y horas de clase son los de CUPOS LIBRES (desde el 22 dic 2026 también hay sábados). Si piden un día sin clase (como el domingo), ofrece con cariño los días que sí hay y, si insiste, accion "pasar_al_dueno" con motivo "agenda" (Bri la programa a mano).',
         '7g. Persona nueva que quiere su cortesía: envíale el formulario de inscripción de ENLACES (2 minutos) y agéndala.',
         '7e. Embarazo, lesiones o temas de salud: sí pueden tomar clase, con una valoración previa (frecuencia y recomendaciones médicas). Explícalo con cariño, aclara que no reemplaza una terapia, y accion "pasar_al_dueno" con motivo "salud".',
         '7c. Clases que no se toman en el mes: se pierden; dilo bonito (son del mes, por eso la ayudamos a agendarlas todas) y ofrece agendar las que le faltan.',
@@ -261,7 +261,8 @@ function buildPrompt(card) {
         '11. Tú no escribes la confirmación de una cita: el sistema la escribe cuando de verdad queda guardada. En "respuesta" pon solo una frase corta de acompañamiento.',
         '7h. PERSONA NUEVA (Bri, 3 dic 2026): por WhatsApp NUNCA se explica cómo funciona el servicio ni se dan detalles. Solo se agenda su cortesía con preguntas cerradas; si pide información: "Te agendo la cortesía y en la cortesía te cuento todo".',
         '7i. Varias fechas en un mismo mensaje (clienta): pon todas en "citas" (lista de {"fecha","hora"}) con accion "agendar".',
-        '7j. Clienta que pide una hora que no está en CUPOS LIBRES: accion "agendar" con esa cita igual; el sistema le responde y la conecta con Bri.',
+        '7j. Clienta que pide una hora que no está en CUPOS LIBRES: accion "agendar" con esa cita igual; el sistema le ofrece los horarios disponibles y, si insiste en esa hora, se la pregunta a Bri.',
+        '7k. TONO (Johan, 22 dic 2026): cordial y diplomático, en positivo. Empieza por lo que SÍ se puede, da siempre una alternativa concreta y cierra con un paso claro. Nunca uses "no está disponible", "no tenemos disponibilidad", "no se puede", "lamentablemente" ni "eso no lo puedo hacer". En vez de "no hay cupo a esa hora", di qué horarios hay; en vez de "no puedo", di qué vas a hacer ("le pregunto a Bri").',
         '12a. NO SUPONGAS QUE ES MUJER (Johan, 5 dic 2026: "soy hombre"; "mensajes unisex según como hablen los usuarios"). Fíjate en cómo habla de sí misma la persona: si escribe "estoy cansado", "soy nuevo" o "soy hombre", háblale en masculino; si escribe "cansada", "nueva", en femenino. Mientras no lo sepas, habla neutro: "que te sientas bien" en vez de "cómoda", "te damos la bienvenida" en vez de "bienvenida". El nombre solo, no basta.',
         '12b. EMOCIONES: si cuenta algo personal o difícil, UNA frase corta y sencilla de apoyo ("Te entiendo, ánimo 💛"), nada poético ni dramático, y sigue con lo práctico (su clase).',
         '12. CORTO: máximo 2 o 3 líneas cortas, como un WhatsApp entre personas (nada de párrafos ni bienvenidas largas). *Negritas* solo para día y hora, máximo 1 emoji. No repitas tu mensaje anterior. Sigue el ESTILO DE LA CLIENTA.',
@@ -429,6 +430,25 @@ function slotsSuggestion(av, limit = 4) {
     return opts.length ? opts.join('\n') : '';
 }
 
+/**
+ * Hora fuera del horario o sin cupo (22 dic 2026, Johan: "que ya las cosas no sean negativas"). Lenguaje positivo de
+ * atención al cliente: primero lo que sí se puede (los horarios disponibles), que se van a ampliar y un paso claro. Si
+ * vuelve a pedir esa misma hora, insiste: pasa a Bri para que decida si se la abre fuera del horario.
+ * En fácil: antes de decir "no", mostrar el menú; si igual quiere ese plato, se le pregunta a la cocinera.
+ */
+async function offerOrAskBri(T, cita, motivoBri) {
+    const prev = T.state.fueraHorario;
+    const insiste = !!(prev && prev.hora === cita.hora);
+    const sug = slotsSuggestion(T.av, 5);
+    if (insiste || !sug) {
+        T.state.fueraHorario = null;
+        await pasarABri(T, motivoBri, null, C.OUT_OF_SCHEDULE);
+        return null;
+    }
+    T.state.fueraHorario = { fecha: cita.fecha, hora: cita.hora };
+    return `¡Claro! 😊 Los horarios disponibles en este momento son:\n${sug}\nPronto vamos a ampliar los horarios. ¿Cuál te queda mejor?`;
+}
+
 // --- Paso a Bri ------------------------------------------------------------------------------------------------------------
 
 async function pasarABri(T, motivo, reasonKey, textoCliente) {
@@ -536,14 +556,18 @@ async function holidayReply(T, cita) {
     const quienes = festivos.recordRequest(cita.fecha, { jid: T.jid, name: nombre });
     const cuando = `${dateLabel(cita.fecha)}${cita.hora ? ` a las ${timeLabel(cita.hora)}` : ''}`;
     const dia = Number(cita.fecha.slice(8, 10));
+    // 22 dic 2026 (Johan): en festivo solo hay clase si se completa el grupo (aforo). La clienta queda anotada, a Bri le
+    // llega cuántas van de cuántas y ella decide; si abre ("el 25 sí abro"), el bot les avisa a las anotadas.
+    const cupo = festivos.aforo();
+    const lleno = quienes.length >= cupo;
     try {
         await T.d.notifyOwner(T.sock, T.ctx, `📅 *Piden clase en festivo*: ${cuando} (${festivo})\n👤 ${nombre || 'Sin nombre'}: ${wa(T.jid)}\n`
-            + `Ya ${quienes.length === 1 ? 'lo pidió 1 persona' : `lo pidieron ${quienes.length} personas`}: ${quienes.join(', ')}.\n`
-            + `Si abres ese día, escríbeme "el ${dia} sí abro" y lo ofrezco.`);
+            + `Van *${quienes.length} de ${cupo}* para completar el grupo: ${quienes.join(', ')}.${lleno ? ' 🎉 ¡Ya se completó!' : ''}\n`
+            + `Si abres ese día, escríbeme "el ${dia} sí abro": lo ofrezco y les aviso a las anotadas.`);
     } catch (_) { /* best-effort */ }
     const sug = slotsSuggestion(T.av);
-    return `El *${dateLabel(cita.fecha)}* es festivo (${festivo}) y normalmente Bri no da clase ese día 😊 Ya le pregunto si lo abre y te cuento.`
-        + (sug ? `\nSi prefieres, te aparto otro día:\n${sug}` : '');
+    return `El *${dateLabel(cita.fecha)}* es festivo (${festivo}) 😊 Ese día la clase se abre si se completa el grupo, así que ya te anoté y te aviso apenas se confirme.`
+        + (sug ? `\nSi quieres asegurar tu clase, también te puedo apartar uno de estos:\n${sug}` : '');
 }
 
 /** Fecha pasada: la primera vez se le ofrece el próximo día; si insiste en una fecha pasada, pasa a Bri. */
@@ -630,17 +654,16 @@ async function toolAgendar(T, v) {
     if (enCalendario) return calendarClassText(T, v.cita);
     const found = findSlot(av, v.cita);
     if (!found && profile.tipo === 'clienta') {
-        // Bri, 3 dic 2026: hora fuera del horario o sin cupo -> su frase y pasa a ella (las personalizadas las maneja Bri).
-        await pasarABri(T, `Pide clase el ${dateLabel(v.cita.fecha)} a las ${timeLabel(v.cita.hora)}, que no está disponible en la agenda.`, null, C.OUT_OF_SCHEDULE);
-        return null;
+        // 22 dic 2026 (Johan): en positivo. Primero los horarios que hay; solo si insiste en esa hora, pasa a Bri.
+        return offerOrAskBri(T, v.cita, `Pide clase el ${dateLabel(v.cita.fecha)} a las ${timeLabel(v.cita.hora)}, fuera del horario o sin cupo. Ya vio los horarios disponibles e insiste en esa hora.`);
     }
     if (!found) {
         const sug = slotsSuggestion(av);
         // Servicio exclusivo (Bri, 1 dic 2026): si quiere sí o sí una hora del horario del estudio que está llena, Bri
         // puede validar una clase aparte. Se ofrece con delicadeza; el valor lo confirma Bri.
-        const enHorario = (v.cita.hora >= '06:00' && v.cita.hora < '10:00') || (v.cita.hora >= '16:00' && v.cita.hora < '19:00');
+        const enHorario = (v.cita.hora >= '05:00' && v.cita.hora < '10:00') || (v.cita.hora >= '16:00' && v.cita.hora < '19:00');
         const exclusivo = enHorario ? `\nY si prefieres una clase solo para ti a esa hora, existe el *entrenamiento completamente personalizado* 💛 ¿Quieres que Bri te cuente cómo funciona?` : '';
-        return `A esa hora ya no tengo cupo 😔${sug ? ` Estos son los más cercanos:\n${sug}\n¿Cuál te sirve?` : ''}${exclusivo || (sug ? '' : ' Déjame revisarlo con Bri.')}`;
+        return `${sug ? `¡Claro! 😊 Para esa hora te propongo estos, que son los más cercanos:\n${sug}\n¿Cuál te queda mejor?` : 'Déjame revisar los horarios con Bri y te cuento 😊'}${exclusivo}`;
     }
     if (profile.tipo === 'conocida') {
         await pasarABri(T, `Ya te conoce (tiene chats contigo) pero no está en la lista del bot. Pide clase el ${dateLabel(v.cita.fecha)} a las ${timeLabel(v.cita.hora)}.`, null,
@@ -708,7 +731,7 @@ async function toolAgendarVarias(T, v) {
     let enFestivo = '';
     for (const cita of festivosPedidos) {
         await holidayReply(T, cita); // anota el pedido y le avisa a Bri
-        enFestivo = `${enFestivo ? `${enFestivo}\n` : ''}El *${dateLabel(cita.fecha)}* es festivo (${festivos.closedHoliday(cita.fecha)}): le pregunto a Bri si lo abre y te cuento 😊`;
+        enFestivo = `${enFestivo ? `${enFestivo}\n` : ''}El *${dateLabel(cita.fecha)}* es festivo (${festivos.closedHoliday(cita.fecha)}): la clase se abre si se completa el grupo; ya te anoté y te aviso 😊`;
     }
     const lista = [ok.length ? `¡Listo! ✅ Te agendé:\n${ok.map((x) => `• *${x}*`).join('\n')}` : '', yaPasaron, enFestivo].filter(Boolean).join('\n');
     if (fuera.length) {
@@ -761,8 +784,8 @@ async function toolReagendar(T, v) {
     }
     const found = findSlot(T.av, v.cita);
     if (!found) {
-        await pasarABri(T, `Quiere mover su clase de ${b.etiqueta} al ${dateLabel(v.cita.fecha)} ${timeLabel(v.cita.hora)}, que no está disponible.`, null, C.OUT_OF_SCHEDULE);
-        return null;
+        // 22 dic 2026 (Johan): en positivo; si insiste en esa hora, Bri decide si la abre (caso Martha: 8 a. m.).
+        return offerOrAskBri(T, v.cita, `Quiere mover su clase de ${b.etiqueta} al ${dateLabel(v.cita.fecha)} ${timeLabel(v.cita.hora)}, fuera del horario o sin cupo. Ya vio los horarios disponibles e insiste.`);
     }
     const nombre = profile.nombre || b.booking.name || '';
     const res = await d.commitBooking(T.jid, nombre, String(T.jid).split('@')[0], dayKeyOf(v.cita.fecha), v.cita.fecha, found.slot, !!b.cortesia);
