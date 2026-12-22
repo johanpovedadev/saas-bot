@@ -202,6 +202,8 @@ Prueba: `test_duena_respuesta_personal.js`.
   y cuentan en el cupo y en el paquete. Si Bri borra el evento, se quitan. Si el nombre es de varias clientas, el bot le
   pide a Bri el nombre completo. Apagar: `PILATES_CALENDAR_IMPORT=0`.
 - Pruebas: `test_bri_calendario_a_mano.js`, `test_bri_festivos.js`, `test_pilates_agente.js` (5).
+- **Aviso a Bri:** estas novedades le llegan una sola vez a sus números al arrancar el bot (`services/pilatesOwnerNews.js`,
+  `test_bri_novedades.js`). Para una novedad futura se agrega otra entrada con su propio id.
 
 ## Horario cargado
 

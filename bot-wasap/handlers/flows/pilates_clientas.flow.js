@@ -1002,6 +1002,12 @@ module.exports = {
             const admins = [...new Set([...ns.getOrdersAdminJids(), ...ns.getBusinessAdminJids()])];
             for (const a of admins) await say(sock, a, text, ctx);
         });
+        // Novedades para Bri, una sola vez por novedad (22 dic 2026, aprobado por Johan): le llegan a sus números.
+        require('../../services/pilatesOwnerNews').startOwnerNews(async (text) => {
+            const ns = require('../../services/notificationService');
+            const admins = [...new Set([...ns.getOrdersAdminJids(), ...ns.getBusinessAdminJids()])];
+            for (const a of admins) await say(sock, a, text, ctx);
+        });
         // Reporte semanal de valor para Bri (20 dic 2026): domingos en la mañana, lo que su asistente hizo por ella.
         require('../../services/pilatesWeeklyValue').startWeeklyValueReport(sock, ctx, async (text) => {
             const ns = require('../../services/notificationService');
