@@ -17,11 +17,12 @@ En fácil: es la lista de "esto ya nos pasó, que no vuelva a pasar".
   persona en el evento.
 - **Dónde:** `services/calendarService.js#findClientEvent`, `handlers/flows/pilates.agent.js` (PR #309).
 
-## 2. Mover no es agendar
+## 2. Mover no es agendar (también para la dueña)
 
-- **Qué pasó (Martha, 21-22 dic):** Bri le pidió a su asistente pasar la clase de Martha de las 6 p. m. a las 8 a. m.
-  El asistente solo sabía *agendar*, vio que ese día ya tenía clase y no cambió nada. El bot siguió con las 6 p. m.:
-  le mandó el recordatorio y el enlace de esa hora.
+- **Qué pasó (Martha, 21-22 dic):** la clienta sí puede mover su clase sola con el bot, pero solo a una hora del horario
+  con cupo. Martha pidió el martes a las 8 a. m., que no está en el horario, y el bot se la pasó a Bri (bien). Bri tenía
+  que moverla con su asistente, y el asistente solo sabía *agendar* y *cancelar*: vio que ese día ya tenía clase y no
+  cambió nada. El bot siguió con las 6 p. m.: le mandó el recordatorio y el enlace de esa hora.
 - **Regla:** el asistente de la dueña necesita una acción de **mover** (soltar la cita vieja y tomar la nueva). Primero
   se reserva la nueva; si no se puede, la vieja no se toca. Se le avisa a la persona y a la dueña.
 - **Dónde:** acción `mover_clase` en `handlers/flows/pilates.owner.agent.js`.
@@ -63,11 +64,10 @@ En fácil: es la lista de "esto ya nos pasó, que no vuelva a pasar".
 
 ## 7. Cupo por cita
 
-- **Hoy:** cada clase de Bri admite 6 personas (dato de Bri, 2 dic 2026, en la ficha y en el horario). Las citas que la
-  dueña pone a mano en su calendario **no** se cuentan en ese cupo.
+- **Hoy:** cada clase de Bri admite 6 personas (Bri, 2 dic 2026; Johan lo confirmó el 22 dic). El bot no deja pasar de
+  ahí. Las citas que la dueña pone a mano en su calendario **no** se cuentan en ese cupo.
 - **Regla para agentes nuevos:** el cupo lo dice la dueña y se guarda en el horario (no en el código). Si la dueña agenda
-  por fuera, esas citas también ocupan cupo.
-- **Pendiente:** confirmar con Bri si el máximo es 4 o 6 y contar sus citas a mano en el cupo.
+  por fuera del bot, esas citas también deberían ocupar cupo.
 
 ## 8. Fechas que la persona dice mal, festivos y horarios
 
