@@ -105,10 +105,13 @@ const fake = {
     await run();
     const toA = sent.find((x) => x.jid === '111@lid');
     check(!!toA && /meet\.google\.com\/aaa-ana/.test(toA.text) && /Ana/.test(toA.text) && !/Gómez/.test(toA.text), '4) Ana recibe el Meet de SU evento, saludada por su primer nombre');
-    check(!sent.some((x) => x.jid === '222@lid'), '4) a Laura NO le llega el enlace de otra persona');
+    const toL = sent.find((x) => x.jid === '222@lid');
+    check(!!toL && !/meet\.google\.com/.test(toL.text), '4) a Laura NO le llega el enlace de otra persona');
+    // 22 dic 2026 (Martha): sin enlace ya no se queda esperando sin saber: se le dice que Bri se lo manda.
+    check(!!toL && /Bri\* te manda el enlace/.test(toL.text), '4) a Laura se le dice que Bri le manda el enlace');
     check(owner.length === 1 && /Laura/.test(owner[0]) && !/Ana/.test(owner[0]), '4) a Bri le avisan solo quién quedó sin enlace');
     await run();
-    check(sent.length === 1 && owner.length === 1, '4) nada se manda dos veces');
+    check(sent.length === 2 && owner.length === 1, '4) nada se manda dos veces');
 
     // 4b) Clase grupal: todos los eventos de esa hora con el mismo Meet -> le sirve a todas
     const f2 = '2027-01-14';

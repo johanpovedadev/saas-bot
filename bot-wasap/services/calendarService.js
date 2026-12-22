@@ -271,6 +271,20 @@ async function findMeetLink(dateISO, startTime, name = '', otherNames = []) {
     return distintos.length === 1 ? distintos[0] : '';
 }
 
+/**
+ * 22 dic 2026 (Patricia, Bri Pilates): Bri a veces agenda a mano en su calendario (un evento por persona, con su Meet) y
+ * esa clase no está en la base del bot. Antes de decirle a una clienta "no hay cupo" se mira aquí si esa hora ya es suya.
+ * Devuelve el evento de BRI (no uno del bot) a ±15 min de esa hora que tenga su nombre, o null.
+ * En fácil: antes de decir "está lleno", mirar la agenda de papel de Bri por si ella ya la anotó.
+ */
+async function findClientEvent(dateISO, startTime, name = '') {
+    const first = (norm(name).split(/\s+/)[0] || '').replace(/[^a-z0-9]/g, '');
+    if (first.length < 3) return null;
+    const who = (e) => norm(`${e.summary || ''} ${e.description || ''} ${(e.attendees || []).map((x) => x.displayName || x.email).join(' ')}`);
+    const re = new RegExp(`(^|[^a-z0-9])${first}([^a-z0-9]|$)`);
+    return (await eventsAt(dateISO, startTime)).find((e) => !isOurs(e) && re.test(who(e))) || null;
+}
+
 async function getEvent(eventId) {
     if (!isConfigured() || !eventId) return null;
     try {
@@ -341,5 +355,5 @@ function _setClient(c) { calendarClient = c; calendarClientMode = c ? 'fake' : n
 
 module.exports = {
     isConfigured, bookAppointment, getFreeBusy, updateEventTitle, deleteEvent,
-    meetLinkOf, startHM, isOurs, listDayEvents, eventsAt, findClassEvent, findMeetLink, ensureMeet, canCreateMeet, getEvent, syncRoster, releaseEvent, ROSTER_MARK, _setClient
+    meetLinkOf, startHM, isOurs, listDayEvents, eventsAt, findClassEvent, findClientEvent, findMeetLink, ensureMeet, canCreateMeet, getEvent, syncRoster, releaseEvent, ROSTER_MARK, _setClient
 };

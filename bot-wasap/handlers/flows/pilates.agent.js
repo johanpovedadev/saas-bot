@@ -81,6 +81,12 @@ function realDeps() {
         commitBooking: (...a) => flow().commitBooking(...a),
         releaseBooking: (b) => flow().releaseBooking(b),
         isWithinCutoff: (date) => require('../../services/appointmentRules').isWithinCutoff(date),
+        // 22 dic 2026 (Patricia): ¿Bri ya le agendó esa hora a mano en su calendario? (evento con su nombre).
+        calendarClassFor: async (dateISO, start, name) => {
+            const cal = require('../../services/calendarService');
+            if (!cal.isConfigured()) return null;
+            return cal.findClientEvent(dateISO, start, name);
+        },
         now: () => new Date()
     };
 }
@@ -478,6 +484,24 @@ function ownClassText(T, b) {
     return `¡Sí! Tu clase ${cuando} sigue en pie ✅${pronto}`;
 }
 
+/** ¿Esa hora ya es suya en el calendario de Bri (agendada a mano)? Si el calendario falla, se sigue como antes. */
+async function calendarClassFor(T, cita) {
+    const nombre = T.profile && T.profile.nombre;
+    if (!cita || !cita.fecha || !cita.hora || !nombre || typeof T.d.calendarClassFor !== 'function') return null;
+    try { return await T.d.calendarClassFor(cita.fecha, cita.hora, nombre); } catch (e) {
+        logger.warn(`[pilates-agente] no pude mirar el calendario de Bri: ${e.message}`);
+        return null;
+    }
+}
+
+function calendarClassText(T, cita) {
+    const when = new Date(`${cita.fecha}T${cita.hora}:00`);
+    const hoy = isoDate(T.d.now()) === cita.fecha;
+    const cuando = hoy ? `de hoy a las *${timeLabel(cita.hora)}*` : `del *${dateLabel(cita.fecha)}* a las *${timeLabel(cita.hora)}*`;
+    const pronto = T.d.isWithinCutoff(when) ? ' El enlace de la clase te llega unos minutos antes 😉' : ' Te espero 💪';
+    return `¡Sí! Ya tienes tu clase ${cuando} ✅${pronto}`;
+}
+
 /**
  * ¿La clase que pide ya pasó? Casi siempre es una equivocación de fecha (Johan, 20 dic 2026: "son errores del humano"):
  * se le dice con cariño que seguro se refiere al próximo día con ese nombre y se le ofrecen sus cupos, sin molestar a
@@ -599,6 +623,11 @@ async function toolAgendar(T, v) {
         const misma = profile.proximas.find((x) => x.fecha === v.cita.fecha);
         return `Ya tienes clase el *${dateLabel(v.cita.fecha)}* a las *${timeLabel(misma.start)}* 😊 ¿Quieres moverla a otra hora o agendar otro día?`;
     }
+    // 22 dic 2026 (Patricia): Bri le había agendado las 6 p. m. a mano en su calendario; la clase no estaba en la base
+    // del bot, el cupo salía ocupado y el bot le dijo "no hay disponibilidad". Ahora, antes de negar o de agendar otra
+    // vez, se mira si en el calendario de Bri esa hora ya tiene su nombre.
+    const enCalendario = await calendarClassFor(T, v.cita);
+    if (enCalendario) return calendarClassText(T, v.cita);
     const found = findSlot(av, v.cita);
     if (!found && profile.tipo === 'clienta') {
         // Bri, 3 dic 2026: hora fuera del horario o sin cupo -> su frase y pasa a ella (las personalizadas las maneja Bri).

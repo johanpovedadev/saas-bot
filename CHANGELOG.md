@@ -52,6 +52,21 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ### Corregido
 
+- **El bot de Bri reconoce las clases que ella agenda a mano en su calendario** (Johan, 22 dic 2026: "así la agende
+  ella a mano, debe validar el calendario de las citas de esos horarios"). Caso Patricia: ya tenía su clase de las
+  6 p. m., la pidió otra vez y el bot le dijo "no tenemos disponibilidad" y la pasó a Bri, porque esa clase solo estaba en
+  el calendario de Bri y no en la base del bot. Ahora, antes de negar un cupo o agendar, el bot mira si en el calendario
+  de Bri esa hora ya tiene un evento con el nombre de la clienta; si sí, le confirma "Ya tienes tu clase". Un evento con
+  el nombre de otra persona no cuenta, y si el calendario falla todo sigue como antes. Nuevo
+  `calendarService.findClientEvent`.
+- **Un "Gracias" ya no le llega a la dueña como "sigue esperando a que lo atiendan"** (Johan, 22 dic 2026). Mientras un
+  chat espera a una persona, un mensaje que solo cierra la conversación ("Gracias", "Gracias Bri", "ok listo", "👍") no
+  genera aviso ni respuesta y no alarga la espera. Si además pide algo ("Gracias, pero no me llega el enlace"), sí se
+  avisa. Nuevo `services/closingMessage.js` (sin IA, sirve para todos los bots); prueba en `test_espera_humana.js` (3b).
+- **Sin enlace de Meet, la clienta ya no se queda esperando sin saber** (caso Martha, 22 dic 2026). Si la clase no tiene
+  enlace en el calendario, a la clienta le llega "En un momento *Bri* te manda el enlace para entrar" y a Bri el aviso de
+  siempre. Prueba de los dos: `test_bri_clase_a_mano.js` (IA simulada y calendario falso).
+
 - **El bot ya no aprende como respuesta general lo que Bri le escribe a una sola clienta** (Johan, 22 dic 2026: "Sí,
   arréglalo"). Cuando la dueña contesta a mano en el chat de una clienta que tenía una pregunta pendiente, antes esa
   respuesta quedaba como "lo que Bri ya respondió" para todas. Ahora la IA primero mira si la respuesta sirve para
