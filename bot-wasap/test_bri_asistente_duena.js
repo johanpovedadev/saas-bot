@@ -231,6 +231,35 @@ const activeFor = (jid) => store.getBookingsForJidBetween(jid, TODAY, plus(60));
     const iIgnore = src.indexOf('Admin detectado — mensaje NO procesado como cliente');
     check(iHook > 0 && iHook < iIgnore && /BUSINESS_KEY === 'pilates_clientas'[\s\S]{0,120}pilates\.owner\.agent/.test(src), 'hook en el bloque de admins, solo para pilates_clientas');
 
+    console.log('\n14) Mover una clase (22 dic 2026, caso Martha: de las 6 p. m. a las 8 a. m. del mismo día)');
+    const MARTHA = '573101000009@c.us';
+    store.upsertLocalClient(MARTHA, 'Martha Prueba', '3101000009', 8);
+    const martes = plus(2);
+    const s6 = store.findOrCreateSession('martes', martes, '18:00', '19:00');
+    store.incrementSessionCount(s6.id);
+    store.saveBooking({ id: 'martha-6pm', jid: MARTHA, name: 'Martha Prueba', day: 'Martes', timeLabel: '6:00 p. m.', sessionId: s6.id, status: 'confirmada' });
+    // Lo que pasaba: la IA lo tomaba como "agendar" y como ese día ya tenía clase, no cambiaba nada.
+    script = [{ accion: 'agendar_fijas', clienta: 'Martha', dias: ['martes'], hora: '08:00', desde: martes, hasta: martes }];
+    r = await bri('Agéndale a Martha el martes a las 8 a. m.', {});
+    let clasesM = activeFor(MARTHA).map((b) => `${b.date_iso} ${b.start_time}`);
+    check(/Ya tenía clase/.test(r.reply) && clasesM.join() === `${martes} 18:00`, 'así pasó: "agendar" no mueve la clase, sigue a las 6 p. m.');
+    script = [{ accion: 'mover_clase', clienta: 'Martha', fecha: martes, hora: '08:00' }];
+    r = await bri('Pásale a Martha la clase del martes para las 8 a. m.', {});
+    clasesM = activeFor(MARTHA).map((b) => `${b.date_iso} ${b.start_time}`);
+    check(clasesM.join() === `${martes} 08:00`, `queda solo la clase de las 8 a. m. (${clasesM.join(', ')})`);
+    check(store.getSessionAvailability(martes)['18:00'].booked_count === 0, 'el cupo de las 6 p. m. queda libre');
+    check(/Listo ✅ Pasé a Martha Prueba del .* 6:00 p\. m\. al .* 8:00 a\. m\.\n[\s\S]*Ya le avisé/.test(r.reply), `le confirma a Bri: "${r.reply}"`);
+    check(sent.some((m) => m.jid === MARTHA && /movió tu clase.*8:00 a\. m\./.test(m.text)), 'a Martha le llega el aviso con la hora nueva');
+    check(prompts.length && /mover_clase/.test(owner.buildPrompt()), 'el prompt le enseña a la IA a mover');
+
+    console.log('\n15) Mover a una clase llena: la vieja no se toca');
+    const s7 = store.findOrCreateSession('jueves', plus(4), '17:00', '18:00');
+    for (let i = 0; i < s7.capacity; i++) store.incrementSessionCount(s7.id);
+    script = [{ accion: 'mover_clase', clienta: 'Martha', fecha: plus(4), hora: '17:00', origen: { fecha: martes, hora: '08:00' } }];
+    r = await bri('muévele a Martha la del martes al jueves a las 5', {});
+    clasesM = activeFor(MARTHA).map((b) => `${b.date_iso} ${b.start_time}`);
+    check(/está llena/.test(r.reply) && clasesM.join() === `${martes} 08:00`, `no la deja sin clase: "${r.reply}"`);
+
     console.log(`\n${passed} pasaron, ${failed} fallaron`);
     try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (_) { /* limpieza */ }
     process.exit(failed ? 1 : 0);

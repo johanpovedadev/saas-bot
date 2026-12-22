@@ -13,6 +13,9 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ### Agregado
 
+- **Lecciones para todos los agentes de citas** (Johan, 22 dic 2026): `docs/AGENTES_DE_CITAS_LECCIONES.md` reúne lo
+  aprendido con Bri Pilates (agenda puesta a mano, mover no es agendar, enlace de Meet, "gracias" en espera, respuestas
+  personales, identificadores de WhatsApp, cupo por cita, fechas y festivos) para los agentes de citas que vengan.
 - **El cartero de avisos** (Johan, 21 dic 2026: "Sí, arranca cartero de avisos en Telegram"). Un solo programa le
   escribe a Johan por Telegram: los agentes le entregan el aviso y él decide. Urgente sale ya (de 10 p. m. a 6 a. m.
   espera a la mañana), crítico sale siempre, el resto se junta en dos resúmenes al día (6:15 a. m. y 6:30 p. m.) en un
@@ -52,6 +55,11 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ### Corregido
 
+- **El asistente de Bri ya puede mover una clase** (caso Martha, 22 dic 2026). Bri pidió pasar la clase de Martha de las
+  6 p. m. a las 8 a. m.; el asistente solo sabía agendar, vio que ese día ya tenía clase y no cambió nada, así que el bot
+  le siguió mandando el recordatorio y el enlace de las 6 p. m. Nueva acción `mover_clase`: reserva la nueva hora (si no
+  se puede, la vieja queda igual), cancela la vieja, libera su cupo y les avisa a la clienta y a Bri. Prueba:
+  `test_bri_asistente_duena.js` (casos 14 y 15, IA simulada).
 - **El bot de Bri reconoce las clases que ella agenda a mano en su calendario** (Johan, 22 dic 2026: "así la agende
   ella a mano, debe validar el calendario de las citas de esos horarios"). Caso Patricia: ya tenía su clase de las
   6 p. m., la pidió otra vez y el bot le dijo "no tenemos disponibilidad" y la pasó a Bri, porque esa clase solo estaba en
