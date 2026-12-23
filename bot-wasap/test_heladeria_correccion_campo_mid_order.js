@@ -88,7 +88,7 @@ async function send(sock, ctx, jid, text) {
         check(ctx.sessions[JID].phase === PHASE.CHECK_NAME, `luego pide el nombre (fase: ${ctx.sessions[JID].phase})`);
         await send(sock, ctx, JID, 'Juan Pérez');
         check(ctx.sessions[JID].phase === PHASE.CHECK_TELEFONO, `luego pide el teléfono (fase: ${ctx.sessions[JID].phase})`);
-        await send(sock, ctx, JID, '3139848800');
+        await send(sock, ctx, JID, '3000001210');
         check(ctx.sessions[JID].phase === PHASE.CHECK_PAGO, `luego pide el pago (fase: ${ctx.sessions[JID].phase})`);
         await send(sock, ctx, JID, 'efectivo');
 
@@ -96,7 +96,7 @@ async function send(sock, ctx, jid, text) {
         const out = sent.join('\n');
         check(ctx.sessions[JID].phase === PHASE.FINALIZE_ORDER, `resumen final (fase: ${ctx.sessions[JID].phase})`);
         check(/Direcci[oó]n: Cra 45 #12-30/.test(out), 'el resumen final muestra la dirección CORREGIDA');
-        check(/Nombre: Juan P[eé]rez/.test(out) && /Tel[eé]fono: 3139848800/.test(out) && /Pago: efectivo/.test(out),
+        check(/Nombre: Juan P[eé]rez/.test(out) && /Tel[eé]fono: 3000001210/.test(out) && /Pago: efectivo/.test(out),
             'el resumen final incluye los demás datos completos');
         check(ctx.sessions[JID].carrito.length === 1, 'el carrito sigue intacto al final');
         check(ctx.sessions[JID].order.items.length === 1, 'el pedido (order.items) quedó armado con el producto');

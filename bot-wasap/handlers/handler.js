@@ -316,7 +316,7 @@ const KNOWN_ADMIN_COMMAND_PREFIXES = [
 ];
 
 // Bug real (2026-09-03): el dueño probando su propio pedido como cliente
-// ("Cra 23 #10-05, Juan Pérez, 3139848800, efectivo") quedó atrapado por el
+// ("Cra 23 #10-05, Juan Pérez, 3000001210, efectivo") quedó atrapado por el
 // clasificador de IA de Caso B, que lo interpretó como "actualizar un campo
 // del Sheet" y guardó basura en vez de dejarlo seguir el checkout normal.
 // Mismo filtro determinístico que KNOWN_ADMIN_COMMAND_PREFIXES, para este

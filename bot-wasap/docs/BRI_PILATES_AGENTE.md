@@ -214,7 +214,7 @@ Son 6 cupos por clase hasta que Bri confirme el número real. Las clases son vir
 ## En Oracle
 
 ```bash
-bash ~/lion-stack/saas-bot/deploy/oracle/bri_bot.sh 573028465015   # número de pruebas
+bash ~/lion-stack/saas-bot/deploy/oracle/bri_bot.sh 573000001202   # número de pruebas
 bash ~/lion-stack/saas-bot/deploy/oracle/bri_bot.sh 57XXXXXXXXXX   # después, el de Bri
 ```
 

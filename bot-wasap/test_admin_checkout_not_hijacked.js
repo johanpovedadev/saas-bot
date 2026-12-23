@@ -68,7 +68,7 @@ async function send(sock, ctx, jid, text) {
 
         // El mensaje real que disparó el bug original (2026-09-03) - un
         // dato de checkout con forma de "Dirección, Nombre, Teléfono, Pago".
-        await send(sock, ctx, ADMIN_JID, 'Cra 23 #10-05, Juan Pérez, 3139848800, efectivo');
+        await send(sock, ctx, ADMIN_JID, 'Cra 23 #10-05, Juan Pérez, 3000001210, efectivo');
         const out = sent.join('\n');
 
         check(aiCalls === 0, `el clasificador de IA de actualización de Sheet NUNCA se llama para un mensaje de admin con forma de checkout (llamadas: ${aiCalls})`);

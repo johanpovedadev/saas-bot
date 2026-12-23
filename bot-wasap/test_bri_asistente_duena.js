@@ -59,7 +59,7 @@ const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0
 const plus = (n) => { const d = new Date(NOW); d.setDate(d.getDate() + n); return iso(d); };
 const TODAY = iso(NOW);
 
-const BRI = '573125674344@c.us';
+const BRI = '573000001207@c.us';
 const OTRA = '573001112233@c.us';
 const sent = [];        // { jid, text }
 let script = [];        // respuestas de la IA simulada, en orden
@@ -77,7 +77,7 @@ owner._setDeps({
         if (out === 'throw') throw new Error('503 IA caída (simulada)');
         return JSON.stringify(out);
     },
-    ownerJids: () => ['573028465015@c.us', BRI],
+    ownerJids: () => ['573000001202@c.us', BRI],
     aiEnabled: () => null,
     audit: () => {},
     history: () => [],
@@ -98,7 +98,7 @@ const activeFor = (jid) => store.getBookingsForJidBetween(jid, TODAY, plus(60));
     const ANDREA = '573101000001@c.us';
 
     console.log('\n1) Quién cuenta como Bri');
-    check(owner.isOwner(BRI) && owner.isOwner('573028465015@lid') === true, 'los números de Bri (por dígitos) cuentan como dueña');
+    check(owner.isOwner(BRI) && owner.isOwner('573000001202@lid') === true, 'los números de Bri (por dígitos) cuentan como dueña');
     check(!owner.isOwner(OTRA), 'otro número no es la dueña');
     check(owner.isEnabled(), 'encendida en pilates_clientas');
     process.env.PILATES_OWNER_AGENT = '0';
@@ -213,9 +213,9 @@ const activeFor = (jid) => store.getBookingsForJidBetween(jid, TODAY, plus(60));
     const ses2 = {};
     r = await bri('en el número de Carlos apaga el bot indefinidamente', ses2);
     check(/¿Me pasas su número\?/.test(r.reply) && ses2.duenaPendiente, 'Carlos no es clienta: le pide el número');
-    script = [{ accion: 'apagar_bot_chat', clienta: 'Carlos', numero: '320 999 8877' }];
-    r = await bri('320 999 8877', ses2);
-    const CARLOS = '573209998877@c.us';
+    script = [{ accion: 'apagar_bot_chat', clienta: 'Carlos', numero: '300 000 1215' }];
+    r = await bri('300 000 1215', ses2);
+    const CARLOS = '573000001215@c.us';
     check(muted.isMuted('pilates_clientas', CARLOS, NOW.getTime() + 400 * 86400000) && muted.mutedUntil('pilates_clientas', CARLOS) === null, 'con el número, lo apaga indefinidamente');
     check(/hasta que me digas que lo prenda/.test(r.reply), 'le dice que queda apagado hasta que ella diga');
     script = [{ accion: 'prender_bot_chat', clienta: 'Andrea Gómez' }];

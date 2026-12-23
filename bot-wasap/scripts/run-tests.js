@@ -43,7 +43,9 @@ const TEST_STORE_ENV = {
     AUDIT_LOG_PATH: path.join(TEST_DATA_DIR, 'audit.jsonl'),
     SAFETY_EVENTS_STORE_PATH: path.join(TEST_DATA_DIR, 'safety_events.json'),
     FOLLOWUP_STORE_PATH: path.join(TEST_DATA_DIR, 'followups.json'),
-    DAILY_REVIEW_STORE_PATH: path.join(TEST_DATA_DIR, 'daily_review_sent.json')
+    DAILY_REVIEW_STORE_PATH: path.join(TEST_DATA_DIR, 'daily_review_sent.json'),
+    // Números de dueñas y pedidos: los inventados de test_fixtures/, nunca los .private.json reales (23 dic 2026).
+    LION_DATOS_PRIVADOS_DIR: path.join(__dirname, '..', 'test_fixtures', 'datos_privados')
 };
 // Historial de conversaciones de las pruebas: una base temporal, nunca bot-wasap/data/<negocio>-conversations.db.
 const CONV_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'lion-tests-conv-'));

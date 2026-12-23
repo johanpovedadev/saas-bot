@@ -77,7 +77,7 @@ agent._setDeps({
         return JSON.stringify(typeof step === 'function' ? step(content) : step);
     }
 });
-const BRI = '573125674344@c.us';
+const BRI = '573000001207@c.us';
 owner._setDeps({
     say: async (sock, jid, text) => { sent.push({ jid, text }); },
     model: async (system, content) => {

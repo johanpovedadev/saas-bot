@@ -19,7 +19,7 @@ const sock = {
     getChatById: async () => null
 };
 const ctx = { sessions: {}, mutedChats: new Set(), carts: {}, lastSent: {}, botEnabled: true, order: {}, geminiKey: null, geminiAvailable: false, productsCache: [] };
-const JID = '573000000099@c.us';
+const JID = '573000001317@c.us';
 
 async function send(text) {
     sent.length = 0;

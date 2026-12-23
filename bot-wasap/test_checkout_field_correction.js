@@ -48,12 +48,12 @@ function makeSession(overrides = {}) {
     {
         const sent = [];
         const sock = makeSock(sent);
-        const s = makeSession({ order: { address: 'Calle 10 #20-30', name: 'Juan', telefono: '3139848800', paymentMethod: 'efectivo' } });
+        const s = makeSession({ order: { address: 'Calle 10 #20-30', name: 'Juan', telefono: '3000001210', paymentMethod: 'efectivo' } });
         const r = await checkoutHandler.handleFieldCorrection(sock, '573900000001@c.us', 'cambia mi dirección a Cra 45 #12-30', s, {});
         check(r.changed === true && r.field === 'address', `cambiar dirección → changed:true, field:address (real: ${JSON.stringify(r)})`);
         check(s.order.address === 'Cra 45 #12-30', `la dirección quedó actualizada (real: ${s.order.address})`);
         check(/quedó: \*Cra 45 #12-30\*/.test(sent.join('\n')), 'confirma el cambio al cliente');
-        check(s.order.name === 'Juan' && s.order.telefono === '3139848800' && s.order.paymentMethod === 'efectivo',
+        check(s.order.name === 'Juan' && s.order.telefono === '3000001210' && s.order.paymentMethod === 'efectivo',
             'los demás campos NO se tocaron');
     }
 
@@ -72,7 +72,7 @@ function makeSession(overrides = {}) {
     {
         const sent = [];
         const sock = makeSock(sent);
-        const s = makeSession({ order: { address: 'Cra 45 #12-30', name: 'Juan', telefono: '3139848800', paymentMethod: 'efectivo' } });
+        const s = makeSession({ order: { address: 'Cra 45 #12-30', name: 'Juan', telefono: '3000001210', paymentMethod: 'efectivo' } });
         const r = await checkoutHandler.handleFieldCorrection(sock, '573900000003@c.us', 'mejor pago con transferencia', s, {});
         check(r.changed === true && r.field === 'paymentMethod' && r.value === 'transferencia',
             `"mejor pago con transferencia" → paymentMethod:transferencia (real: ${JSON.stringify(r)})`);
@@ -126,7 +126,7 @@ function makeSession(overrides = {}) {
     {
         const sent = [];
         const sock = makeSock(sent);
-        const s = makeSession({ order: { address: 'Cra 45 #12-30', name: 'Juan', telefono: '3139848800', paymentMethod: 'efectivo' } });
+        const s = makeSession({ order: { address: 'Cra 45 #12-30', name: 'Juan', telefono: '3000001210', paymentMethod: 'efectivo' } });
         const r = await checkoutHandler.handleFieldCorrection(sock, '573900000008@c.us', 'cambia el nombre a Juan Pérez', s, {});
         check(r.changed === true && r.field === 'name' && r.value === 'Juan Pérez', `cambiar nombre (real: ${JSON.stringify(r)})`);
         check(s.order.name === 'Juan Pérez', `nombre actualizado (real: ${s.order.name})`);
@@ -136,7 +136,7 @@ function makeSession(overrides = {}) {
     {
         const sent = [];
         const sock = makeSock(sent);
-        const s = makeSession({ order: { address: 'Cra 45 #12-30', name: 'Juan', telefono: '3139848800', paymentMethod: 'efectivo' } });
+        const s = makeSession({ order: { address: 'Cra 45 #12-30', name: 'Juan', telefono: '3000001210', paymentMethod: 'efectivo' } });
         const r = await checkoutHandler.handleFieldCorrection(sock, '573900000009@c.us', 'cambia mi teléfono a 3009998877', s, {});
         check(r.changed === true && r.field === 'telefono' && r.value === '3009998877', `cambiar teléfono (real: ${JSON.stringify(r)})`);
         check(s.order.telefono === '3009998877', `teléfono actualizado (real: ${s.order.telefono})`);
@@ -146,7 +146,7 @@ function makeSession(overrides = {}) {
     {
         const sent = [];
         const sock = makeSock(sent);
-        const s = makeSession({ order: { address: 'Cra 45 #12-30', name: 'Juan', telefono: '3139848800', paymentMethod: 'efectivo' } });
+        const s = makeSession({ order: { address: 'Cra 45 #12-30', name: 'Juan', telefono: '3000001210', paymentMethod: 'efectivo' } });
         const r = await checkoutHandler.handleFieldCorrection(sock, '573900000010@c.us', 'quita el teléfono', s, {});
         check(r.changed === true && r.value === null, `quitar teléfono (real: ${JSON.stringify(r)})`);
         check(s.order.telefono === null, 'teléfono en null');
@@ -186,7 +186,7 @@ function makeSession(overrides = {}) {
     {
         const sent = [];
         const sock = makeSock(sent);
-        const s = makeSession({ phase: PHASE.CHECK_TELEFONO, order: { address: 'Cra 45 #12-30', name: 'Juan', telefono: '3139848800', paymentMethod: 'efectivo' } });
+        const s = makeSession({ phase: PHASE.CHECK_TELEFONO, order: { address: 'Cra 45 #12-30', name: 'Juan', telefono: '3000001210', paymentMethod: 'efectivo' } });
         const r = await checkoutHandler.handleFieldCorrection(sock, '573900000014@c.us', 'cambia mi teléfono a 3009998877', s, {});
         check(r.changed === true && s.order.telefono === '3009998877', 'corrige el teléfono en fase de checkout');
         check(s.phase === PHASE.FINALIZE_ORDER, `tras corregir en checkout, avanza al resumen final (fase: ${s.phase})`);

@@ -9,7 +9,7 @@ const axios = require('axios');
 
 const sent = [];
 const sock = { sendMessage: async (jid, text) => { sent.push(String(text)); }, getChatById: async () => null };
-const JID = '573000000099@c.us';
+const JID = '573000001317@c.us';
 let failures = 0;
 function check(cond, msg) {
     if (cond) console.log('✅', msg);
@@ -50,17 +50,17 @@ function check(cond, msg) {
 
     // ---- pago por transferencia: cuenta editable y fallback ----
     const usrPay = { phase: 'checkout_pago', errorCount: 0, order: { items: [], name: 'Isa', address: 'Calle 1' } };
-    const ctxPay = { sessions: {}, lastSent: {}, editableConfig: { 'Cuenta Nequi/Daviplata': '300 987 6543', 'Titular Nequi': 'Mundo Helados' } };
+    const ctxPay = { sessions: {}, lastSent: {}, editableConfig: { 'Cuenta Nequi/Daviplata': '300 000 1201', 'Titular Nequi': 'Mundo Helados' } };
     sent.length = 0;
     await checkoutHandler.handleEnterPaymentMethod(sock, JID, 'transferencia', usrPay, ctxPay);
     const payMsg = sent.join('\n');
-    check(/300 987 6543/.test(payMsg) && /Mundo Helados/.test(payMsg), 'pago transferencia: usa cuenta editable (Nequi + titular)');
+    check(/300 000 1201/.test(payMsg) && /Mundo Helados/.test(payMsg), 'pago transferencia: usa cuenta editable (Nequi + titular)');
 
     const usrPay2 = { phase: 'checkout_pago', errorCount: 0, order: { items: [] } };
     const ctxPayNo = { sessions: {}, lastSent: {} };
     sent.length = 0;
     await checkoutHandler.handleEnterPaymentMethod(sock, JID, 'transferencia', usrPay2, ctxPayNo);
-    check(/313 6939663/.test(sent.join('\n')), 'pago transferencia: usa FALLBACK cuando no hay config editable');
+    check(/300 0001208/.test(sent.join('\n')), 'pago transferencia: usa FALLBACK cuando no hay config editable');
 
     // ---- cierre de pedido: mensaje editable (mockeando el POST al backend) ----
     const origPost = axios.post;

@@ -268,7 +268,7 @@ function setup(seed) {
         // ---- 16) Datos de entrega en post-compra: avanza al resumen ----
         {
             const t = setup({ phase: PHASE.HELADO_POST_ADD, carrito: [{ codigo: 'B-LIMONADA-N', nombre: 'Limonada Natural', precio: 8000, cantidad: 1, sabores: [], toppings: [], observaciones: '' }] });
-            await say(t, 'Juan Andrés, 3138900881', [{ name: 'fijar_nombre', args: { nombre: 'Juan Andrés' } }, { name: 'fijar_telefono', args: { telefono: '3138900881' } }]);
+            await say(t, 'Juan Andrés, 3000001209', [{ name: 'fijar_nombre', args: { nombre: 'Juan Andrés' } }, { name: 'fijar_telefono', args: { telefono: '3000001209' } }]);
             check(t.s().phase === PHASE.CONFIRM_ORDER && t.s().order.name === 'Juan Andrés', 'nombre+teléfono en post-compra se guardan y se muestra el resumen para pagar');
         }
     } catch (e) {

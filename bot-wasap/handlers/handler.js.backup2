@@ -294,7 +294,7 @@ async function sendAfterAddOptions(sock, jid, ctx) {
 ⚡ *Pago Express:* Envía todo en un mensaje:
 Dirección, Nombre, Teléfono, Método (1=efectivo, 2=transferencia)
 
-Ejemplo: Cra 23 #10-05, Juan Pérez, 3139848800, 1`;
+Ejemplo: Cra 23 #10-05, Juan Pérez, 3000001210, 1`;
     await say(sock, jid, msg, ctx);
     // UX: allow the next incoming message to be interpreted as a combined checkout payload
     try {

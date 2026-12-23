@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Leo aprende de cada respuesta. Cuando el usuario dice "2 arriendo necesario" sobre un envío a 3103441889 o
+ * Leo aprende de cada respuesta. Cuando el usuario dice "2 arriendo necesario" sobre un envío a 3000001204 o
  * "1 aseo necesario" sobre una compra en un comercio desconocido, Leo guarda esa regla para ESE usuario:
  *  - los demás movimientos pendientes iguales (mismo número o mismo comercio) se clasifican solos, y
  *  - los que lleguen después por correo ya no se preguntan.

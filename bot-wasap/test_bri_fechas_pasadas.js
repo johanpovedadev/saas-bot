@@ -103,8 +103,8 @@ const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0
     check(/no coinciden/.test(sys) && /ya pasó/.test(sys), 'si el día y el número no coinciden pregunta; si ya pasó lo dice');
 
     // Clienta con paquete (a ella sí la atiende la IA).
-    const clienta = '573001110099@c.us';
-    store.upsertLocalClient(clienta, 'Paola Díaz', '573001110099', 8);
+    const clienta = '573000001320@c.us';
+    store.upsertLocalClient(clienta, 'Paola Díaz', '573000001320', 8);
     const s = {};
     const hoy = new Date();
     // El último día de clase que ya pasó (lunes a viernes), igual que el "viernes 19" de la persona real.

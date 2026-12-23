@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Prende el AGENTE de Bri Pilates en Oracle y lo conecta a Lion Platform (1 dic 2026).
-#   bash ~/lion-stack/saas-bot/deploy/oracle/bri_bot.sh 573028465015     (número de pruebas; luego el de Bri)
+#   bash ~/lion-stack/saas-bot/deploy/oracle/bri_bot.sh 573000001202     (número de pruebas; luego el de Bri)
 # Idempotente. Cambiar de número: correrlo con el número nuevo (borra la sesión vieja de WhatsApp y pide código nuevo).
 # Nunca imprime tokens ni claves.
 set -euo pipefail
@@ -16,7 +16,7 @@ NUM="$(echo "${1:-}" | tr -cd '0-9')"
 [ ${#NUM} -eq 10 ] && NUM="57$NUM"
 OLD="$(grep -h '^BRI_BOT_WHATSAPP=' "$ENV" 2>/dev/null | tail -1 | cut -d= -f2 | tr -cd '0-9' || true)"
 [ -z "$NUM" ] && NUM="$OLD"
-[ ${#NUM} -ge 12 ] || { echo "Falta el número (ej. 573028465015)"; exit 64; }
+[ ${#NUM} -ge 12 ] || { echo "Falta el número (ej. 573000001202)"; exit 64; }
 echo "   número: ***${NUM: -4}"
 
 echo "== 2. Variables (se crean solo la primera vez, no se muestran)"

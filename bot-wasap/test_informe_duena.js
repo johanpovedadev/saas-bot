@@ -21,7 +21,7 @@ const report = require('./services/ownerReport');
 const scheduler = require('./services/dailySummaryScheduler');
 const waitingHumanStore = require('./services/waitingHumanStore');
 
-const DUENA = '573136939663@c.us';
+const DUENA = '573000001208@c.us';
 let failures = 0;
 function check(cond, msg) { if (cond) console.log('✅', msg); else { failures++; console.log('❌', msg); } }
 
@@ -54,8 +54,8 @@ function check(cond, msg) { if (cond) console.log('✅', msg); else { failures++
         check(!/@c\.us|errorCount|Django|Heartbeat|STARTUP/.test(txt), 'no trae nada técnico');
 
         // Pendientes arriba, con número y link.
-        txt = report.buildOwnerReport({ businessName: 'Mundo Helados', date, stats: { orders: { count: 1, total: 12000 }, chatsInHours: 1, chatsAfterHours: 0 }, waiting: [{ jid: '573163001122@c.us' }] });
-        check(txt.indexOf('espera que lo atiendas') < txt.indexOf('Vendiste') && /\+57 316 300 1122 → https:\/\/wa\.me\/573163001122/.test(txt), 'quien espera va ARRIBA, con número legible y link');
+        txt = report.buildOwnerReport({ businessName: 'Mundo Helados', date, stats: { orders: { count: 1, total: 12000 }, chatsInHours: 1, chatsAfterHours: 0 }, waiting: [{ jid: '573000001212@c.us' }] });
+        check(txt.indexOf('espera que lo atiendas') < txt.indexOf('Vendiste') && /\+57 300 000 1212 → https:\/\/wa\.me\/573000001212/.test(txt), 'quien espera va ARRIBA, con número legible y link');
         check(/1 pedido\*/.test(txt) && /Atendí 1 chat:/.test(txt) && /Todo lo demás quedó resuelto/.test(txt), 'singular correcto y cierre cuando hay pendientes');
 
         // Hoy sin pedidos pero con chats: no se oculta la verdad.

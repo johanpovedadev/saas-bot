@@ -71,12 +71,12 @@ function request(method, urlPath, { token, body } = {}) {
         res = await request('POST', '/settings/business', { token, body: { numbers: { orders: ['abc'] } } });
         check(res.status === 400 && res.body.error === 'invalid_phone', '2) un número inválido no se guarda');
         check(settingsStore.get('demo-recepcionista') === null, '2) ...y no queda nada a medias');
-        res = await request('POST', '/settings/business', { token, body: { numbers: { orders: ['313 693 9663'], business: ['+57 300 111 2233'] } } });
+        res = await request('POST', '/settings/business', { token, body: { numbers: { orders: ['300 000 1208'], business: ['+57 300 111 2233'] } } });
         check(res.status === 200, '2) números válidos se guardan');
-        check(notificationService.getOrdersAdminJids().join() === '573136939663@c.us', '2) los pedidos ahora le llegan al número del panel (celular sin 57: se le pone)');
+        check(notificationService.getOrdersAdminJids().join() === '573000001208@c.us', '2) los pedidos ahora le llegan al número del panel (celular sin 57: se le pone)');
         check(notificationService.getBusinessAdminJids().join() === '573001112233@c.us', '2) los avisos del negocio también');
         check(notificationService.getSafetyNetAdminJids().join() === '573001112233@c.us', '2) red de seguridad sin número propio: va a la dueña (business)');
-        check(adminHandler.isAdmin('573136939663@c.us') === true, '2) el bot reconoce al número nuevo como administrador (no lo atiende como cliente)');
+        check(adminHandler.isAdmin('573000001208@c.us') === true, '2) el bot reconoce al número nuevo como administrador (no lo atiende como cliente)');
         check(settingsStore.get('demo-recepcionista').updatedBy === 'dueno@ejemplo.com', '2) queda anotado quién hizo el cambio');
         res = await request('POST', '/settings/business', { token, body: { numbers: { orders: ['1', '2', '3', '4', '5', '6'] } } });
         check(res.status === 400, '2) más de 5 números por aviso: no se guarda');
@@ -88,7 +88,7 @@ function request(method, urlPath, { token, body } = {}) {
         const text = card.describe(c);
         check(/NEGOCIO: Panadería La Espiga Norte/.test(text) && /PAGOS: Nequi, Efectivo/.test(text) && /costo: \$6\.000/.test(text), '3) la IA ve el nombre, los pagos y el domicilio nuevos');
         check(/REGLAS DEL NEGOCIO[\s\S]*Nunca decir el tiempo de entrega/.test(text), '3) y las reglas del dueño, como reglas que debe cumplir');
-        check(settingsStore.get('demo-recepcionista').numbers.orders[0] === '573136939663', '3) guardar los datos no borra los números (cada sección aparte)');
+        check(settingsStore.get('demo-recepcionista').numbers.orders[0] === '573000001208', '3) guardar los datos no borra los números (cada sección aparte)');
         res = await request('POST', '/settings/business', { token, body: { business: { domicilio_costo: -5 } } });
         check(res.status === 400 && res.body.error === 'invalid_domicilio_costo', '3) un costo de domicilio negativo no se guarda');
 

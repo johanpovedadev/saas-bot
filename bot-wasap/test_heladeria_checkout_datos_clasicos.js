@@ -61,7 +61,7 @@ async function send(text) {
         check(s.phase === PHASE.CHECK_TELEFONO, `luego pide el TELÉFONO (fase: ${s.phase})`);
         check(/n[uú]mero de tel[eé]fono/i.test(out3), 'pregunta el teléfono');
 
-        const out4 = await send('3139848800');
+        const out4 = await send('3000001210');
         check(s.phase === PHASE.CHECK_PAGO, `luego pide el PAGO (fase: ${s.phase})`);
         check(/c[oó]mo vas a pagar/i.test(out4), 'pregunta el método de pago');
 
@@ -69,7 +69,7 @@ async function send(text) {
         check(s.phase === PHASE.FINALIZE_ORDER, `finalmente muestra el resumen (fase: ${s.phase})`);
         check(/Nombre: Juan Pérez/.test(out5), 'el resumen incluye el nombre');
         check(/Direcci[oó]n: Cra 10 #20-30 Barrio Central/.test(out5), 'el resumen incluye la dirección');
-        check(/Tel[eé]fono: 3139848800/.test(out5), 'el resumen incluye el teléfono');
+        check(/Tel[eé]fono: 3000001210/.test(out5), 'el resumen incluye el teléfono');
         check(/Pago: efectivo/.test(out5), 'el resumen incluye el pago');
 
         console.log(failures === 0 ? '\nTodos los tests pasaron.' : `\n${failures} FALLOS`);
