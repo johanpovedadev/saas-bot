@@ -128,6 +128,58 @@ function skip(businessKey, id, reason) {
     return true;
 }
 
+/**
+ * APRENDER DE LA DUEÑA (Johan, 3 dic 2026: "lo que no sepa, de una vez lo valide con el dueño … y lo dejamos en
+ * seguimiento para que empiece a aprender de cómo se contesta"). Cuando la dueña le responde A MANO a un cliente cuyo
+ * chat el bot le pasó por no saber algo, esa respuesta queda como la respuesta de esa pregunta. La próxima vez el
+ * agente ya la sabe (learnedAnswers -> FAQs del agente).
+ *
+ * EN FÁCIL: el bot anota la pregunta que no supo; cuando la dueña contesta en ese chat, el bot copia la respuesta en
+ * su cuaderno. TÉRMINO: "human-in-the-loop" (una persona dentro del ciclo que enseña al sistema).
+ * Solo se toma una respuesta con contenido (no "hola", "ya te atiendo", "un momento") y del mismo chat, en 24 h.
+ */
+const OWNER_FILLER = /^(hola|holi|buen[oa]s|ya te|un moment|dame un|claro|listo|ok|okay|dale|gracias|con gusto|ya (va|voy)|enseguida|si señor|sí señor|perfecto)\b/i;
+const isContentAnswer = (answer) => answer.length >= 15 && !(OWNER_FILLER.test(answer) && answer.length < 40);
+const findPending = (list, jid, now) => [...list].reverse().find((e) => e.status === 'pendiente' && e.jid === jid && now - (e.createdAt || 0) < 24 * 3600e3);
+
+/** Solo mira (no cambia nada): la pregunta pendiente de ese chat a la que este texto de la dueña podría responder. */
+function pendingForChat(businessKey, jid, text, now = Date.now()) {
+    const answer = String(text || '').trim();
+    if (!businessKey || !jid || !isContentAnswer(answer)) return null;
+    const list = Array.isArray(readAll()[businessKey]) ? readAll()[businessKey] : [];
+    return findPending(list, jid, now) || null;
+}
+
+/**
+ * Guarda la respuesta de la dueña. `opts.personal` (22 dic 2026): la respuesta era solo para esa persona (su cita, su
+ * pago, su caso). Queda como respondida, pero NO se aprende para otros: Bri le escribió a Martha "ya te agendé martes
+ * 8am" en su chat, y eso no debe repetírsele a nadie más. Lo decide la IA en services/ownerReplyLearning.js.
+ */
+function answerFromOwnerChat(businessKey, jid, text, now = Date.now(), opts = {}) {
+    const answer = String(text || '').trim();
+    if (!businessKey || !jid || !isContentAnswer(answer)) return null;
+    const all = readAll();
+    const list = Array.isArray(all[businessKey]) ? all[businessKey] : [];
+    const entry = findPending(list, jid, now);
+    if (!entry) return null;
+    entry.status = 'respondida';
+    entry.answer = answer.slice(0, 600);
+    entry.answeredAt = now;
+    entry.answeredBy = 'chat';
+    if (opts.personal) entry.personal = true;
+    writeAll(all);
+    logger.info(`[aprendizaje] ${businessKey}: la dueña respondió "${entry.question.slice(0, 60)}" en el chat; ${opts.personal ? 'era solo para esa persona, no se aprende' : 'queda aprendido'}`);
+    return entry;
+}
+
+/** Lo aprendido de la dueña: [{ pregunta, respuesta }] de las preguntas que ella ya respondió (las más recientes). */
+function learnedAnswers(businessKey, n = 20) {
+    const list = Array.isArray(readAll()[businessKey]) ? readAll()[businessKey] : [];
+    return list.filter((e) => e.status === 'respondida' && !e.personal && e.answer && String(e.answer).trim())
+        .sort((a, b) => (b.answeredAt || 0) - (a.answeredAt || 0)).slice(0, n)
+        .map((e) => ({ pregunta: e.question, respuesta: String(e.answer).trim() }));
+}
+
 // Las operaciones que leen-modifican-escriben van con candado entre procesos
 // (varios bots comparten este archivo) - ver utils/sharedJsonFile.js.
 module.exports = sharedJsonFile.lockedExports(STORE_PATH, {
@@ -135,5 +187,8 @@ module.exports = sharedJsonFile.lockedExports(STORE_PATH, {
     getNextPending,
     markAnswered,
     skip,
-    isFaqCandidate
-}, ['recordUnanswered', 'markAnswered', 'skip']);
+    isFaqCandidate,
+    answerFromOwnerChat,
+    pendingForChat,
+    learnedAnswers
+}, ['recordUnanswered', 'markAnswered', 'skip', 'answerFromOwnerChat']);

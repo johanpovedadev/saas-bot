@@ -589,7 +589,7 @@ function looksLikeQuestion(text) {
 }
 
 // Una parte "parece TELÉFONO" si tiene ≥7 dígitos y casi no tiene letras
-// (ej: "3139848800", "+57 3139848800", "cel 3139848800"). Una dirección tipo
+// (ej: "3000001210", "+57 3000001210", "cel 3000001210"). Una dirección tipo
 // "Cra 123 #45-67" tiene varios dígitos pero también letras, así que NO
 // cuenta como teléfono.
 function looksLikePhone(p) {
@@ -1061,7 +1061,7 @@ async function handleEnterAddress(sock, jid, address, userSession, ctx, isInitia
         userSession.phase = PHASE.CHECK_DIR;
         await say(sock, jid, '🏠 ¡Perfecto! Para continuar, por favor escribe tu *dirección de entrega*.' +
             '\n\nSi prefieres, puedes enviar todos los datos en UN SOLO MENSAJE, separados por comas (en cualquier orden funciona, pero recomendamos): *Dirección, Nombre, Teléfono, Método de pago*.' +
-            '\n\nEjemplo: *Cra 23 #10-05, Juan Pérez, 3139848800, efectivo*', ctx);
+            '\n\nEjemplo: *Cra 23 #10-05, Juan Pérez, 3000001210, efectivo*', ctx);
         return;
     }
 
@@ -1226,7 +1226,7 @@ async function sendTransferInstructions(sock, jid, ctx, userSession) {
         await say(sock, jid, '💳 Un asesor te escribe enseguida con los datos para tu transferencia. 🙏', ctx);
         try { await notificationService.notifyAdminsAboutCustomerIssue(sock, jid, 'Eligió pagar por transferencia pero el negocio no tiene datos de pago cargados en la configuración. Envíale la cuenta.', ctx); } catch (e) { logger.error(`No se pudo avisar de los datos de pago faltantes: ${e.message}`); }
     } else {
-        await say(sock, jid, 'Realiza el pago a Nequi 313 6939663. Recuerda enviarnos el comprobante.', ctx);
+        await say(sock, jid, 'Realiza el pago a Nequi 300 0001208. Recuerda enviarnos el comprobante.', ctx);
     }
 }
 

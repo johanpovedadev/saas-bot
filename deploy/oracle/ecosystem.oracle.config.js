@@ -41,6 +41,26 @@ function adaptar(app) {
   return out;
 }
 
-const apps = windows.apps.filter((a) => MUDAR.has(a.name)).map(adaptar);
+// Lo que vive SOLO en Oracle (no está en el ecosystem del PC).
+// El cartero de avisos (21 dic 2026, bot-wasap/cartero.js): el único que le escribe a Johan por Telegram. Escucha en
+// 127.0.0.1:8105 (config/ports.json). Sin llave de Telegram o con el puerto ocupado sale con 78 y PM2 no insiste.
+// Se prende a mano: pm2 start ~/saas-bot/deploy/oracle/ecosystem.oracle.config.js --only cartero && pm2 save
+const SOLO_ORACLE = [
+  {
+    name: 'cartero',
+    cwd: path.join(SAAS, 'bot-wasap'),
+    script: 'cartero.js',
+    interpreter: 'node',
+    watch: false,
+    autorestart: true,
+    max_restarts: 10,
+    min_uptime: '20s',
+    restart_delay: 5000,
+    stop_exit_codes: [78],
+    env: { NODE_ENV: 'production', TZ: 'America/Bogota', CARTERO_PORT: '8105' }
+  }
+];
 
-module.exports = { apps, MUDAR, linuxCwd, adaptar };
+const apps = [...windows.apps.filter((a) => MUDAR.has(a.name)).map(adaptar), ...SOLO_ORACLE];
+
+module.exports = { apps, MUDAR, SOLO_ORACLE, linuxCwd, adaptar };

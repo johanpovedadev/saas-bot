@@ -1,0 +1,46 @@
+# AGENTE de Bri Pilates (1 dic 2026): el que RESPONDE (handlers/flows/pilates.agent.js), en un proyecto aparte
+# (-p lion-bri) para no tocar el stack de Mundo Helados ni la escucha. Misma imagen y mismo código (./saas-bot), con su
+# propia sesión de WhatsApp (auth/pilates_clientas), su base (data/pilates.db) y su puerto de estado 8098.
+# Lo arranca deploy/oracle/bri_bot.sh. Variables en ~/lion-stack/.env: BRI_BOT_TOKEN, BRI_BOT_WHATSAPP (número que se
+# vincula con código). La clave de la IA es la misma del bot de la heladería (saas-bot/.env).
+
+services:
+  bri-bot:
+    image: lion-stack-heladeria-bot
+    network_mode: host
+    restart: unless-stopped
+    working_dir: /app/bot-wasap
+    volumes: [./saas-bot:/app]
+    command: ["node", "index.js"]
+    environment:
+      NODE_ENV: production
+      BUSINESS_KEY: pilates_clientas
+      # El .env compartido trae ADMIN_JID=313 (Johan); aquí el 313 es CLIENTE de prueba. Las variables del contenedor
+      # ganan sobre el .env. Al pasar al número de Bri, poner aquí el número de Bri.
+      ADMIN_JID: "573000001202@c.us"
+      SOCIA_JID: "573000001202@c.us"
+      PILATES_AI_AGENT: "1"
+      LION_STATUS_PORT: "8098"
+      LION_STATUS_TOKEN: ${BRI_BOT_TOKEN}
+      WA_PAIR_PHONE: ${BRI_BOT_WHATSAPP}
+      CHROME_PATH: /usr/bin/chromium
+      WA_HEADLESS: "1"
+      PUPPETEER_SKIP_DOWNLOAD: "1"
+      TZ: America/Bogota
+      # Paso a una persona (8 dic 2026): la espera vence a las 2 h sin movimiento, al cliente que sigue escribiendo se le
+      # recuerda que Bri ya está avisada, y el aviso de "atiende a este cliente" llega también a Johan por Telegram
+      # (mientras el bot viva en el número de prueba, el aviso por WhatsApp le llega al mismo bot y nadie lo ve).
+      WAITING_HUMAN_MAX_MS: "7200000"
+      WAITING_HUMAN_ACK: "1"
+      OWNER_DISPLAY_NAME: "Bri"
+      HANDOFF_TELEGRAM: "1"
+      OWNER_TELEGRAM_LABEL: "Bri Pilates"
+      HANDOFF_TELEGRAM_TOKEN: ${BRI_TELEGRAM_TOKEN:-}
+      HANDOFF_TELEGRAM_CHAT: ${BRI_TELEGRAM_CHAT:-}
+      # Sin catálogo de productos (eso es de la heladería): antes lo intentaba cada 5 min y llenaba el log de errores.
+      PRODUCTS_CACHE: "0"
+    shm_size: 512m
+    mem_limit: 1g
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }

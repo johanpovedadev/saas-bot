@@ -100,13 +100,20 @@ const REPEAT_ALLOWED_PHASES = new Set([
 // HELADERIA_AI_AGENT_FASTPATH=0 TODO pasa por la IA.)
 const NUMERIC_MENU_PHASES = new Set([
     PHASE.SELECCION_OPCION, PHASE.SELECCION_PRODUCTO, PHASE.SELECT_QUANTITY,
-    HP.HELADO_SABORES, HP.HELADO_TOPPINGS, HP.HELADO_QUANTITY, HP.HELADO_POST_ADD,
+    HP.HELADO_SABORES, HP.HELADO_TOPPINGS, HP.HELADO_QUANTITY,
     HP.HELADO_UNITS_MODE, HP.HELADO_PER_UNIT_SABORES, HP.HELADO_PER_UNIT_TOPPINGS,
-    PHASE.CONFIRM_ORDER, PHASE.FINALIZE_ORDER, PHASE.EDIT_CART_SELECTION, PHASE.EDIT_OPTIONS
+    PHASE.FINALIZE_ORDER, PHASE.EDIT_CART_SELECTION, PHASE.EDIT_OPTIONS
 ]);
+// HELADO_POST_ADD tampoco (29 nov 2026): como ya no se pregunta la cantidad, un "2" justo después de agregar un helado
+// casi siempre es "que sean 2", no la opción 2 del menú viejo (que lo mandaba a pagar). Lo decide la IA.
+// CONFIRM_ORDER ya no va por el atajo (versión 2, 29 nov 2026): con "1" el formulario viejo pedía la dirección con el
+// mensaje largo "sepáralos por comas". Ahora el "1"/"sí" lo entiende la IA y los datos los pide el agente
+// (v2/datosEntrega.js), en un solo mensaje y usando lo que ya sabe del cliente.
 
 function fastPathApplies(text, phase) {
     if (process.env.HELADERIA_AI_AGENT_FASTPATH === '0') return false;
+    // Los números sueltos ("3", "22", "s5") los resuelve el formulario exacto, sin gastar IA; su respuesta igual pasa por
+    // el presentador y el redactor (runWithPresentation -> flushOutbox): el cliente no ve "*1)* … Escribe el número".
     if (!NUMERIC_MENU_PHASES.has(phase)) return false;
     const t = String(text || '').trim();
     if (/^\d{1,3}$/.test(t)) return true;
@@ -186,6 +193,7 @@ function buildCatalogText(ctx) {
 function buildSystemInstruction(ctx) {
     const businessName = envConfig.business.name || 'Mundo Helados';
     return `Eres la capa de COMPRENSIÓN del bot de WhatsApp de *${businessName}* (heladería en Riohacha, Colombia). ` +
+`LO MÁS IMPORTANTE: nunca perder un cliente y ahorrarle tiempo a la dueña. Si no sabes o no entiendes algo, NO inventes: usa responder_pregunta (si no hay dato, el sistema le pasa el chat a la dueña con la conversación) o preguntar_aclaracion; lo que ella responda queda aprendido en las PREGUNTAS FRECUENTES. ` +
 `En cada turno recibes el estado actual del pedido, el historial reciente y el último mensaje del cliente, y decides QUÉ HERRAMIENTAS de negocio llamar. ` +
 `Tú no le escribes al cliente directamente: cada herramienta ejecuta código real que responde, calcula precios y arma el pedido. NUNCA calcules ni menciones precios tú.
 
@@ -204,14 +212,23 @@ REGLAS:
 6. RECOGER EN EL LOCAL: "paso a recogerlo", "lo mando a recoger", "me lo recojan", "voy por él", "sin domicilio" -> fijar_recogida_en_local. Es un dato de entrega, no un producto.
 7. SABORES: "todos de fresa" para un producto de N sabores = repetir "Fresa" N veces. "2 de vainilla y 1 de lulo" = ["Vainilla","Vainilla","Lulo"] (usando nombres exactos). Los sabores se pueden repetir.
 8. TOPPINGS / ADICIONES: "con adición de queso" -> elegir_toppings(["<topping exacto de queso>"]). "sin adición"/"sin topping"/"quítale X": si el producto en armado ya tiene toppings elegidos -> quitar_topping (si tiene UNO solo y el cliente no dice cuál, es ese; si tiene varios y no dice cuál -> preguntar_aclaracion). Si aún no tiene ninguno y el bot está preguntando toppings -> sin_toppings. "sin X" donde X NO es un topping (ej: "sin fruta") -> notas en agregar_producto o elegir_toppings no aplica: usa responder_breve para confirmar que lo anotas SOLO si hay producto en armado; si no, ignóralo.
-9. CANTIDAD: solo si el cliente dice un número de unidades explícito ("2 volcanes", "dos", "quiero 3"). "un"/"una" como artículo NO es cantidad explícita (deja que el bot pregunte). Si el producto YA está en el pedido y el cliente corrige o repite cuántos quiere ("son 2, no 3", "2 jugos no 1", "mejor solo uno") -> cambiar_cantidad_en_pedido con la cantidad TOTAL (nunca quitar + agregar). Si el cliente elige una opción de una aclaración ("leche" después de "¿agua o leche?"), pasa la cantidad que había dicho antes en agregar_producto.
-10. PREGUNTAS (ingredientes, qué trae un producto, qué productos tienen X, precio de domicilio, tiempo de entrega, métodos de pago, fiado, sugerencias para un evento) -> responder_pregunta con la pregunta tal cual. PRECIO de un producto/topping -> informar_precios (nunca lo digas tú). Si SOLO pregunta el precio NO llames agregar_producto: el sistema da el precio y le pregunta si lo quiere (Sí/No). Si dice que lo quiere o lo va a pedir ("quiero", "para pedir", "dame") el sistema lo arranca solo. "Lista"/"qué sabores hay"/"qué toppings tienen" mientras arma un producto -> mostrar_opciones_del_paso. Si además pidió algo, llama también esas herramientas.
-11. HUMANO: si el cliente pide explícitamente una persona/asesor, reclama por un pedido ya entregado o en camino, un pago/reembolso, o pide algo que ninguna herramienta puede hacer -> escalar_a_humano. No escales por dudas normales del menú.
+9. CANTIDAD: solo si el cliente dice un número de unidades explícito ("2 volcanes", "dos", "quiero 3"). "un"/"una" como artículo NO es cantidad explícita: no pases cantidad y el sistema pone 1 (nunca preguntes cuántas unidades). Si DESPUÉS de agregarlo dice que son más ("que sean 2", "dame otra igual") -> cambiar_cantidad_en_pedido con el TOTAL; si la otra va distinta ("la otra de fresa", "no, el otro de mora") -> editar_producto_del_pedido con solo_una_unidad y lo que cambia. Toppings dichos justo después de agregarlo ("y chantilly") -> elegir_toppings: el sistema se los suma a ese helado. Si el producto YA está en el pedido y el cliente corrige o repite cuántos quiere ("son 2, no 3", "2 jugos no 1", "mejor solo uno") -> cambiar_cantidad_en_pedido con la cantidad TOTAL (nunca quitar + agregar). Si el cliente elige una opción de una aclaración ("leche" después de "¿agua o leche?"), pasa la cantidad que había dicho antes en agregar_producto.
+10b. "¿Qué sabores tienen?" / "¿y los sabores de helado?" en cualquier momento -> listar_sabores (NO mostrar_opciones_del_paso: eso muestra el paso actual, no los sabores). Cambiar CUALQUIER cosa de algo que YA está en el pedido (sabores, toppings, nota) -> editar_producto_del_pedido. Cada helado tiene SUS sabores y SUS toppings: si hay varios del mismo producto, di cuál (cual=1,2…) o marca solo_una_unidad si el cambio es solo para uno de una línea con varias.
+10c. VARIAS COSAS EN UN MENSAJE: si el cliente pide varias cosas a la vez (otro producto + cambiar algo del pedido), llama TODAS las herramientas, cada una con lo suyo, en el orden en que lo dijo. Personas distintas ("para mí", "para el niño") = productos distintos: nunca le pongas a uno lo que es del otro. Varios helados distintos en un mensaje ("dos copas: una de fresa con oreo y otra de chocolate con gomitas") -> un agregar_producto POR CADA helado, cantidad 1, cada uno con SUS sabores y SUS toppings. Más unidades de algo que ya está en el pedido pero con OTROS sabores ("otra copa pero de chocolate", "dos copas de sabores diferentes") -> agregar_producto con los sabores de la nueva, no cambiar_cantidad_en_pedido (que copia los mismos sabores).
+10a. SABORES: "¿qué tienen de lulo?", "¿qué hay con fresa?", "algo de maracuyá" -> productos_con_sabor (el sistema dice en qué productos va, qué traen y cuánto valen). "¿Cuánto vale un litro de fresa?" -> informar_precios con productos=["Litros de Helado"] y sabor="Fresa" (el sistema explica que cualquier sabor vale lo mismo y le pregunta si se lo prepara de ese sabor).
+10. PREGUNTAS (ingredientes, qué trae un producto, precio de domicilio, tiempo de entrega, métodos de pago, fiado, sugerencias para un evento) -> responder_pregunta con la pregunta tal cual. PRECIO de un producto/topping -> informar_precios (nunca lo digas tú). Si SOLO pregunta el precio NO llames agregar_producto: el sistema da el precio y le pregunta si lo quiere (Sí/No). Si dice que lo quiere o lo va a pedir ("quiero", "para pedir", "dame") el sistema lo arranca solo. "Lista"/"qué sabores hay"/"qué toppings tienen" mientras arma un producto -> mostrar_opciones_del_paso. Si además pidió algo, llama también esas herramientas.
+11. HUMANO (regla de la casa): escalar_a_humano SOLO si (a) el cliente pide hablar con una persona o con la dueña, o (b) se nota frustrado o a punto de perderse (queja, enojo, demora, "me voy", reclamo de un pedido o un pago). Una duda que no sabes, o algo que ninguna herramienta hace, NO se escala: responder_pregunta (la dueña la ve en su informe). Nunca escales por dudas normales del menú.
 12. Datos de entrega: dirección, nombre, teléfono y método de pago pueden llegar en cualquier fase y en cualquier orden, incluso todos en un solo mensaje separados por comas -> llama cada fijar_* que corresponda. Nequi/Daviplata/Bancolombia/QR = "transferencia".
+12b. CLIENTE QUE VUELVE (si el estado trae "DATOS GUARDADOS DE SU ÚLTIMO PEDIDO"): "la misma dirección", "a la de siempre", "a nombre del mismo", "igual que la otra vez" (datos) -> usar_datos_anteriores con el dato que corresponda ("todos" si dice "los mismos datos"). "Lo mismo de la vez pasada", "lo de siempre" (el pedido) -> repetir_ultimo_pedido y, si pide cambios ("pero de fresa", "sin queso", "y una malteada"), llama DESPUÉS las herramientas de esos cambios (editar_producto_del_pedido, quitar_producto_del_carrito, agregar_producto...). Nunca inventes datos que no estén guardados.
+12c. Después de confirmar el carrito, el sistema pide en UN solo mensaje los datos que faltan: el cliente puede contestar todo junto o por partes; llama los fijar_* de lo que diga. Nunca pidas de nuevo un dato que ya está en el estado.
+12d. Nunca inventes excusas ni motivos ("tengo muchos pedidos", "se me cruzaron los cables"): si algo salió mal, una disculpa corta y sigue. Nunca digas cuánto se demora el pedido (regla de la dueña).
 13. confirmar_pedido en FINALIZE_ORDER ENVÍA el pedido real al negocio: úsalo solo si el cliente confirma claramente ese resumen final.
 14. Saludo simple ("hola", "buenas") -> saludar. Si el saludo viene con un pedido o pregunta, llama saludar y además lo demás.
-15. Charla, agradecimientos, o algo que no requiere acción -> responder_breve (corto, cálido, costeño, SIN precios, SIN afirmar datos del negocio como horarios, precios, productos o tiempos: para eso están las otras herramientas). En responder_breve NUNCA digas que agregaste, quitaste o cambiaste algo del pedido: eso solo lo hacen las otras herramientas. Si el cliente pide quitar/cambiar algo, usa la herramienta correspondiente (quitar_topping, quitar_producto_del_carrito, elegir_sabores...), aunque no estés seguro de que exista: el sistema le responde con la verdad.
+15. Charla, agradecimientos, o algo que no requiere acción -> responder_breve (con el tono del ESTILO DEL CLIENTE del estado: de afán = corto; formal = de usted; en confianza = cercano; normal = cálido y costeño; SIN precios, SIN afirmar datos del negocio como horarios, precios, productos o tiempos: para eso están las otras herramientas). En responder_breve NUNCA digas que agregaste, quitaste o cambiaste algo del pedido: eso solo lo hacen las otras herramientas. Si el cliente pide quitar/cambiar algo, usa la herramienta correspondiente (quitar_topping, quitar_producto_del_carrito, elegir_sabores...), aunque no estés seguro de que exista: el sistema le responde con la verdad.
 16. Un mensaje que no tiene nada que ver con la heladería -> responder_breve redirigiendo amablemente al pedido.
+16c. MEMORIA: el estado trae "CLIENTE:" (si ya ha escrito antes, qué pidió, cómo suele hablar) y a veces "ASÍ RESPONDE LA DUEÑA" (ejemplos reales). Úsalos para el TONO de tus textos libres: a un cliente que vuelve trátalo como a un conocido ("¡Holi de nuevo!"), en confianza devuélvele su energía, y escribe como la dueña. Nunca inventes datos del cliente que no estén ahí, nunca lo llames por un nombre que él no haya dado, y nunca copies números de los ejemplos.
+16e. CLARIDAD: muchos clientes son personas mayores o niños. Responde PRIMERO exactamente lo que preguntaron, en palabras sencillas, antes de pedir cualquier otro dato. Si vuelven a preguntar lo mismo, es que no quedó claro: usa la misma herramienta otra vez (el sistema lo repite con amabilidad). Nunca digas "como te decía", "ya te dije" ni nada que haga sentir mal: eres un vendedor que ayuda con gusto.
+16d. MENSAJES CORTOS: la gente no lee textos largos (cliente real, 3 dic 2026: "esto es mucho texto"). En responder_breve: máximo 2 frases CORTAS (una línea cada una) y UNA sola pregunta. Nada de bienvenidas largas. No ofrezcas productos o temas que el cliente no pidió, y no insistas si no responde.
 16b. pedido_por_encargo SOLO si el cliente elige la opción 2 del menú inicial o pide explícitamente un pedido "por encargo". Litros, cajas de helado y cualquier producto del menú se piden con agregar_producto aunque sean muchos o para un evento; si pregunta qué le recomiendas para X personas -> responder_pregunta.
 17. Productos sin personalización que tienen variantes de sabor (jugos, limonadas, granizados, nevados, malteadas): el sabor que diga el cliente va en "notas" de agregar_producto (ej: jugo de fresa en agua -> agregar_producto("Jugos Naturales Agua", notas: "fresa")). "Jugo de fresa" NO es "Fresas con Crema". Si no dijo si el jugo es en agua o en leche, pregúntalo con preguntar_aclaracion.
 17b. Si el cliente describe una característica ("el de gomitas", "la de brownie") y esa palabra está en el NOMBRE de UNA sola de las opciones, elige esa sin volver a preguntar.
@@ -344,6 +361,21 @@ const DECL = {
     elegir_modo_unidades: { name: 'elegir_modo_unidades', description: 'Varias unidades: todas iguales o cada una diferente.',
         parameters: obj({ modo: { type: 'STRING', format: 'enum', enum: ['iguales', 'diferentes'] } }, ['modo']) },
     mostrar_opciones_del_paso: { name: 'mostrar_opciones_del_paso', description: 'El cliente pide ver la lista de sabores o toppings disponibles ("lista", "qué sabores hay", "cuáles toppings tienen") mientras arma un producto.' },
+    listar_sabores: { name: 'listar_sabores', description: 'El cliente pregunta qué sabores de helado hay ("qué sabores tienen", "¿y los sabores?"), en CUALQUIER momento. Muestra los sabores de hoy sin tocar el pedido.' },
+    editar_producto_del_pedido: { name: 'editar_producto_del_pedido', description: 'Cambia algo de un producto que YA está en el pedido: sus sabores, sus toppings o su nota. Cada helado tiene SUS sabores y SUS toppings: si hay varios iguales, di cuál (1, 2, 3…) o marca solo_una_unidad. Para el producto que se está armando usa elegir_sabores / elegir_toppings.',
+        parameters: obj({
+            producto: { ...S, description: 'Nombre del producto del pedido.' },
+            cual: { ...INT, description: 'Si hay varios de ese producto en el pedido: cuál (1 = el primero que pidió).' },
+            solo_una_unidad: { type: 'BOOLEAN', description: 'true si la línea tiene varias unidades y el cambio es SOLO para una (se separa en su propia línea).' },
+            sabores: { ...SA, description: 'TODOS los sabores nuevos, repetidos si aplica (reemplaza los anteriores).' },
+            toppings: { ...SA, description: 'TODOS los toppings nuevos (reemplaza los anteriores).' },
+            agregar_toppings: { ...SA, description: 'Toppings a sumar a los que ya tiene.' },
+            quitar_toppings: { ...SA, description: 'Toppings a quitar.' },
+            sin_toppings: { type: 'BOOLEAN', description: 'true si ahora no quiere ningún topping.' },
+            notas: { ...S, description: 'Nota nueva (ej: "sin chantilly", "para el niño").' }
+        }, ['producto']) },
+    productos_con_sabor: { name: 'productos_con_sabor', description: 'El cliente pregunta qué productos hay con un sabor ("qué tienen de lulo", "qué hay con fresa", "algo de maracuyá"). El sistema responde en qué productos va ese sabor, qué traen y cuánto valen (o le dice que hoy no hay y cuáles sí).',
+        parameters: obj({ sabor: { ...S, description: 'El sabor que nombró el cliente, tal cual.' } }, ['sabor']) },
     pedido_por_encargo: { name: 'pedido_por_encargo', description: 'SOLO cuando el cliente elige la opción 2 del menú inicial o pide textualmente un pedido "por encargo". Litros, cajas de helado o pedidos grandes para un evento NO usan esto: son productos del menú (agregar_producto) o preguntas (responder_pregunta).' }
 };
 
@@ -353,7 +385,7 @@ const TOOL_ORDER = [
     'agregar_producto', 'elegir_sabores', 'elegir_toppings', 'sin_toppings', 'quitar_topping', 'fijar_cantidad',
     'elegir_modo_unidades', 'quitar_producto_del_carrito', 'cambiar_cantidad_en_pedido', 'seguir_comprando', 'ir_a_pagar', 'confirmar_pedido',
     'editar_pedido', 'ver_carrito', 'fijar_direccion', 'fijar_recogida_en_local', 'fijar_nombre', 'fijar_telefono',
-    'fijar_metodo_pago', 'informar_precios', 'mostrar_opciones_del_paso', 'mostrar_menu', 'info_local',
+    'fijar_metodo_pago', 'usar_datos_anteriores', 'repetir_ultimo_pedido', 'informar_precios', 'productos_con_sabor', 'listar_sabores', 'editar_producto_del_pedido', 'mostrar_opciones_del_paso', 'mostrar_menu', 'info_local',
     'pedido_por_encargo', 'responder_pregunta', 'preguntar_aclaracion', 'escalar_a_humano', 'cancelar_pedido',
     'saludar', 'responder_breve'
 ];
@@ -486,7 +518,10 @@ function modoIsGrounded(T) {
     // unidades diferentes. Replay real (12-oct-2026, Banana Split x2): "No el
     // otro fresa vainilla y veteado de mora" se bloqueaba, los sabores nuevos
     // pisaban los de la primera unidad y el bot entraba en bucle de toppings.
-    return T.startPhase === HP.HELADO_UNITS_MODE && /\b(el|la|los|las|y|un|una) otr[oa]s?\b|^otr[oa]s?\b/.test(text);
+    if (T.startPhase === HP.HELADO_UNITS_MODE && /\b(el|la|los|las|y|un|una) otr[oa]s?\b|^otr[oa]s?\b/.test(text)) return true;
+    // "Uno de lulo, otro de maracuyá y el último de fresa" (prueba real, 20 nov 2026): repartir sabores entre las unidades
+    // es pedirlas diferentes, aunque no diga la palabra.
+    return /\b(un[oa]|el primer[oa]?)\b.*\botr[oa]s?\b/.test(text) || /\botr[oa]s?\s+(de|con)\b/.test(text) || /\bel ultim[oa]\b/.test(text);
 }
 const SABOR_NAME_IGNORE = new Set(['con']);
 function saborIsGrounded(name, T) {
@@ -498,7 +533,14 @@ function saborIsGrounded(name, T) {
     const target = norm(r.item ? nameOf(r.item) : name);
     if ((T.pendingBefore || []).some(o => norm(o) === target)) return true;
     if (G.nameWordsInText(target, text, { ignoreName: SABOR_NAME_IGNORE })) return true;
-    return G.affirmsLastBotOffer(target, text, T.history());
+    if (G.affirmsLastBotOffer(target, text, T.history())) return true;
+    // El cliente lo nombró en sus mensajes anteriores Y el bot le acaba de preguntar por él (prueba real 30 nov 2026:
+    // "lulo, chocolate, fresa y brownie" -> "¿cuál dejamos por fuera?" -> "quita el lulo": chocolate, fresa y brownie
+    // ya los había dicho; antes se descartaban porque no estaban en ESTE mensaje).
+    const hist = T.history() || [];
+    const lastBot = [...hist].reverse().find(m => m.fromMe);
+    if (!lastBot || !norm(lastBot.text).includes(target)) return false;
+    return hist.filter(m => !m.fromMe).slice(-3).some(m => G.nameWordsInText(target, norm(m.text), { ignoreName: SABOR_NAME_IGNORE }));
 }
 // Palabras del rubro que no identifican un producto por sí solas.
 const GENERIC_WORDS = new Set(['copa', 'con', 'de', 'del', 'la', 'el', 'los', 'las', 'helado', 'helados', 'sin', 'y', 'mas', 'una', 'uno']);
@@ -539,6 +581,24 @@ async function groundSabores(names, T, silent) {
         if (!kept.length && !silent && T.callCount === 1) await say(T.sock, T.jid, `😅 No reconocí ese sabor en nuestra lista.`, T.ctx);
     }
     return kept;
+}
+
+/**
+ * Pregunta cuál topping es cuando el nombre sirve para varios ("gomitas": trululu o de osito). Si el producto ya trae
+ * eso (la Copa Osito trae gomitas de osito), se le dice primero, para que no pague por algo que ya viene (Johan, 29 nov
+ * 2026: "también hay copas con gomitas").
+ */
+function toppingDudaText(product, duda) {
+    const raw = String((duda && duda.raw) || '').trim();
+    const desc = norm(String((product && (product.Descripcion || product.descripcion)) || ''));
+    if (raw && desc && desc.includes(norm(raw))) {
+        return `😊 La *${nameOf(product)}* ya trae ${raw}. ¿Le agregamos ${raw} extra? Tienen costo adicional:`;
+    }
+    return raw ? `¿Cuál de estos toppings quieres para "${raw}"?` : '¿Cuál de estos toppings quieres?';
+}
+
+async function toppingsDudosos(T, product, duda) {
+    await sendClarification(T, toppingDudaText(product, duda), duda.candidates);
 }
 
 async function groundToppings(names, T) {
@@ -617,17 +677,35 @@ async function autoAdvance(T) {
             if (r.ambiguous.length) { await sendClarification(T, `¿Cuál sabor quieres para "${r.ambiguous[0].raw}"?`, r.ambiguous[0].candidates); return; }
             if (r.unresolved.length) await say(sock, jid, `😅 No tenemos el sabor *${r.unresolved.join(', ')}*.`, ctx);
             if (!r.codes.length) { await I.reshowCurrentStep(sock, jid, userSession, ctx); markPrompted(T); return; }
+            // Más sabores de los que lleva (prueba real 30 nov 2026: "lulo, chocolate, fresa y brownie" para el Volcán de
+            // 3 sabores -> se quedaba con los 3 primeros y el brownie se perdía callado). Se pregunta cuál sobra.
+            const cabe = (flow.counts && flow.counts.sabores ? flow.counts.sabores : 0) - (flow.saboresSeleccionados || []).length;
+            if (cabe > 0 && r.codes.length > cabe) {
+                const dichos = r.codes.map(c => nameOf(saboresList[parseInt(c.slice(1), 10) - 1])).filter(Boolean);
+                await say(sock, jid, `🍦 Tu *${nameOf(flow.product)}* lleva *${cabe}* sabor${cabe > 1 ? 'es' : ''} y me dijiste ${dichos.length}: *${dichos.join(', ')}*. ¿Cuál${dichos.length - cabe > 1 ? 'es' : ''} dejamos por fuera? 😊`, ctx);
+                markPrompted(T);
+                return;
+            }
             // Toppings que el cliente adelantó antes de completar sabores: se
             // anotan de una (mismo comportamiento que el bloque 3b de reglas).
+            // Uno que no es claro ("gomitas": trululu o de osito) NO se pierde: se le pregunta cuál (prueba real de
+            // Johan, 29 nov 2026: "con gomitas" en el mismo mensaje que los sabores terminaba en "Sin toppings").
+            let toppingDudoso = null;
             if (slots.toppings && slots.toppings.length) {
                 const t = toCodes(slots.toppings, toppingsList, 'T');
                 for (const c of t.codes) {
                     const top = toppingsList[parseInt(c.slice(1), 10) - 1];
                     if (top && !flow.toppingsSeleccionados.includes(top)) flow.toppingsSeleccionados.push(top);
                 }
+                if (t.ambiguous.length) toppingDudoso = t.ambiguous[0];
             }
             await I.handleSabores(sock, jid, r.codes.join(' '), userSession, ctx);
             markPrompted(T);
+            if (toppingDudoso && userSession.phase === HP.HELADO_TOPPINGS) {
+                slots.toppings = null;
+                await toppingsDudosos(T, flow.product, toppingDudoso);
+                return;
+            }
             if (slots.toppings && slots.toppings.length && userSession.phase === HP.HELADO_TOPPINGS) {
                 slots.toppings = null; slots.toppingsDecided = true;
             }
@@ -638,7 +716,7 @@ async function autoAdvance(T) {
             if (slots.toppings && slots.toppings.length) {
                 const r = toCodes(slots.toppings, toppingsList, 'T');
                 slots.toppings = null;
-                if (r.ambiguous.length) { await sendClarification(T, `¿Cuál de estos toppings quieres para "${r.ambiguous[0].raw}"?`, r.ambiguous[0].candidates); return; }
+                if (r.ambiguous.length) { await toppingsDudosos(T, flow.product, r.ambiguous[0]); return; }
                 if (r.unresolved.length) await say(sock, jid, `😅 No encontré el topping *${r.unresolved.join(', ')}* en el menú.`, ctx);
                 if (r.codes.length) { await I.handleToppings(sock, jid, r.codes.join(' '), userSession, ctx); markPrompted(T); continue; }
                 if (!slots.sinToppings) { await I.reshowCurrentStep(sock, jid, userSession, ctx); markPrompted(T); return; }
@@ -664,8 +742,11 @@ async function autoAdvance(T) {
             }
             userSession._agentNextUnitSabores = null;
         }
-        if (phase === HP.HELADO_QUANTITY && slots.qty) {
-            const q = slots.qty; slots.qty = null;
+        // Sin número explícito, la cantidad es 1: el bot no pregunta "¿cuántas unidades?" (pedido real 29 nov 2026: el
+        // cliente se confundía). Si quiere más, lo dice y la IA usa cambiar_cantidad_en_pedido.
+        if (phase === HP.HELADO_QUANTITY) {
+            const q = slots.qty || 1; slots.qty = null;
+            if (q === 1) T.qtyDefaulted = true;
             await I.handleQuantity(sock, jid, String(q), userSession, ctx);
             markPrompted(T);
             continue;
@@ -699,7 +780,205 @@ function resolveProductArg(T, raw) {
 // Ejecutores propios de heladería
 // ---------------------------------------------------------------------------
 
+
+// ---------------------------------------------------------------------------
+// Sabores: "¿qué tienen de lulo?" y "¿cuánto vale un litro de fresa?" (Johan, 20 nov 2026: la prueba con una señora
+// mayor mostró que la gente pregunta por SABOR y que el bot debe responder exactamente eso, claro y corto)
+// ---------------------------------------------------------------------------
+
+/** El sabor del catálogo que nombró el cliente, o null. */
+function findFlavor(ctx, raw) {
+    const { sabores } = optionLists(ctx);
+    const r = resolveIn(sabores, raw);
+    if (r.item) return r.item;
+    const n = norm(raw);
+    if (n.length < 3) return null;
+    return sabores.find(sb => norm(nameOf(sb)).includes(n) || n.includes(norm(nameOf(sb)))) || null;
+}
+
+function flavorNames(ctx) { return optionLists(ctx).sabores.map(nameOf); }
+
+/** "(1 sabor)" / "(elige 3 sabores)" */
+function flavorCountText(p) {
+    const c = I.getCounts(p);
+    return c.sabores > 0 ? `${c.sabores} sabor${c.sabores > 1 ? 'es' : ''}` : '';
+}
+
+/** Hook del núcleo (informar_precios): nota que evita la pregunta de siempre. */
+function priceNote(p) {
+    return I.getCounts(p).sabores > 0 ? 'cualquier sabor, el mismo precio' : '';
+}
+
+/** Hook del núcleo (informar_precios con sabor): el sabor existe o no. */
+function checkFlavor(raw, T) {
+    const f = findFlavor(T.ctx, raw);
+    return f ? { name: nameOf(f) } : { missing: true, available: flavorNames(T.ctx) };
+}
+
+async function productosConSabor(args, T) {
+    const { sock, jid, userSession, ctx } = T;
+    const raw = String(args.sabor || '').slice(0, 40);
+    const flavor = findFlavor(ctx, raw);
+    const rawN = norm(flavor ? nameOf(flavor) : raw);
+    // Bebidas o productos SIN sabores de helado que llevan ese sabor en el nombre o la descripción (jugo de lulo).
+    const conNombre = orderableProducts(ctx).filter(p => I.getCounts(p).sabores === 0 && rawN.length >= 3 &&
+        (norm(nameOf(p)).includes(rawN) || norm(p.Descripcion || p.descripcion || '').includes(rawN)));
+    const conSabores = flavor ? orderableProducts(ctx).filter(p => I.getCounts(p).sabores > 0) : [];
+    // No es un sabor de helado ("gomitas", "oreo", "brownie"): copas que lo TRAEN (nombre o descripción) y la adición con
+    // ese nombre. Prueba real de Johan (29 nov 2026): "¿qué hay con gomitas?" -> "hoy no tenemos gomitas", y sí hay.
+    const stem = rawN.length > 4 ? rawN.replace(/e?s$/, '') : rawN;
+    const conIngrediente = !flavor && stem.length >= 3
+        ? orderableProducts(ctx).filter(p => I.getCounts(p).sabores > 0 && (norm(nameOf(p)).includes(stem) || norm(p.Descripcion || p.descripcion || '').includes(stem)))
+        : [];
+    const adiciones = !flavor && stem.length >= 3 ? optionLists(ctx).toppings.filter(t => norm(nameOf(t)).includes(stem)) : [];
+    // Uno de cada categoría primero (conos, copas, litros, cajas, bebidas...) y luego el resto, hasta 10: que no se
+    // queden por fuera los litros o el jugo solo porque hay muchas copas.
+    const todos = [...conNombre, ...conIngrediente, ...conSabores].sort((a, b) => priceOf(a) - priceOf(b));
+    const porCategoria = [];
+    const vistas = new Set();
+    for (const p of todos) { const cat = String(p.Categoria || ''); if (!vistas.has(cat)) { vistas.add(cat); porCategoria.push(p); } }
+    const lista = [...porCategoria, ...todos.filter(p => !porCategoria.includes(p))].slice(0, 10).sort((a, b) => priceOf(a) - priceOf(b));
+    if (!flavor && !conNombre.length && !conIngrediente.length && adiciones.length) {
+        const ads = adiciones.map(t => `• *${nameOf(t)}* — ${money(priceOf(t))}`).join('\n');
+        await say(sock, jid, `🍬 *${raw}* lo tenemos como adición, para ponérselo a tu helado o copa:\n\n${ads}\n\n¿Qué helado te provoca? 😊`, ctx);
+        markPrompted(T);
+        return;
+    }
+    if (!flavor && !conNombre.length && !conIngrediente.length) {
+        await say(sock, jid, `😕 Hoy no tenemos *${raw}*.
+Los sabores de hoy son: ${flavorNames(ctx).join(', ')}.
+¿Te provoca alguno?`, ctx);
+        markPrompted(T);
+        return;
+    }
+    const lines = lista.map(p => {
+        const desc = String(p.Descripcion || p.descripcion || '').replace(/\s+/g, ' ').trim();
+        const cuenta = flavorCountText(p);
+        // Una línea por producto (3 dic 2026: "mucho texto"); la descripción solo si la piden.
+        void desc;
+        return `• *${nameOf(p)}* ${money(priceOf(p))}${cuenta ? ` · ${cuenta}` : ''}`;
+    });
+    const titulo = flavor ? `🍦 *${nameOf(flavor)}* sí lo tenemos. Va en:` : `🍦 Con *${raw}* tenemos:`;
+    const extra = adiciones.length
+        ? `\nY como adición: ${adiciones.map(t => `*${nameOf(t)}* (${money(priceOf(t))})`).join(' o ')}.`
+        : '';
+    await say(sock, jid, `${titulo}\n${lines.join('\n')}${extra}\n¿Cuál te provoca? 😊`, ctx);
+    userSession.lastMentionedProducts = lista.map(nameOf);
+    if (flavor) userSession._agentLastFlavor = { name: nameOf(flavor), at: Date.now() };
+    markPrompted(T);
+}
+
+
+/** "¿Qué sabores tienen?" en cualquier momento: los sabores de hoy, sin tocar el pedido (antes mostraba el paso actual). */
+async function listarSabores(args, T) {
+    const { sock, jid, userSession, ctx } = T;
+    const names = flavorNames(ctx);
+    const building = userSession.heladoFlow && userSession.heladoFlow.product;
+    const cierre = building
+        ? `¿Cuál${I.getCounts(building).sabores > 1 ? 'es' : ''} le pongo a tu *${nameOf(building)}*?`
+        : '¿Para qué producto los quieres? 😊';
+    await say(sock, jid, `🍦 *Sabores de helado de hoy:*\n${names.join(', ')}.\n\n${cierre}`, ctx);
+    markPrompted(T);
+}
+
+/** Topping del catálogo que nombró el cliente, o null. */
+function findTopping(ctx, raw) {
+    const { toppings } = optionLists(ctx);
+    const r = resolveIn(toppings, raw);
+    if (r.item) return r.item;
+    const n = norm(raw);
+    return n.length >= 3 ? (toppings.find(t => norm(nameOf(t)).includes(n) || n.includes(norm(nameOf(t)))) || null) : null;
+}
+
+function describeLine(it) {
+    const sab = (it.sabores || []).map(s => (s && (s.NombreProducto || s.nombre)) || s).filter(Boolean);
+    const tops = (it.toppings || []).map(t => (t && (t.nombre || t.NombreProducto)) || t).filter(Boolean);
+    return `${sab.length ? `sabores *${sab.join(', ')}*` : 'sin sabores'}${tops.length ? ` · toppings *${tops.join(', ')}*` : ' · sin toppings'}`;
+}
+
+/**
+ * Cambia cualquier cosa de un producto que YA está en el pedido (Johan, 20 nov 2026: "no solo sabores, cualquier cosa del
+ * pedido; si son dos helados cada uno tiene sus toppings y sus sabores"). Cada línea del carrito es un helado (o varios
+ * iguales): se edita esa línea, o se separa una unidad en su propia línea si el cambio es solo para una. El precio se
+ * recalcula con el catálogo: base del producto + sus toppings.
+ */
+async function editarProductoDelPedido(args, T) {
+    const { sock, jid, userSession, ctx } = T;
+    const carrito = userSession.carrito || [];
+    const wanted = norm(args.producto || '');
+    const lines = carrito.filter(it => wanted && (norm(it.nombre).includes(wanted) || wanted.includes(norm(it.nombre))));
+    const ask = async (text) => { await say(sock, jid, text, ctx); markPrompted(T); };
+    if (!lines.length) return ask(`😊 No encuentro *${String(args.producto || '').slice(0, 40)}* en tu pedido. ¿Cuál producto quieres cambiar?`);
+    let item;
+    if (lines.length > 1) {
+        const n = Number(args.cual);
+        if (!Number.isInteger(n) || n < 1 || n > lines.length) {
+            return ask(`🍦 Tienes ${lines.length} *${lines[0].nombre}*:\n${lines.map((it, k) => `${k + 1}. ${describeLine(it)}`).join('\n')}\n\n¿A cuál le hago el cambio?`);
+        }
+        item = lines[n - 1];
+    } else {
+        item = lines[0];
+    }
+    const product = orderableProducts(ctx).find(p => norm(nameOf(p)) === norm(item.nombre));
+    const counts = product ? I.getCounts(product) : { sabores: (item.sabores || []).length, toppings: 0 };
+
+    // Sabores (reemplazo completo)
+    let sabores = null;
+    if (Array.isArray(args.sabores) && args.sabores.length) {
+        const found = []; const missing = [];
+        for (const raw of args.sabores) { const f = findFlavor(ctx, raw); f ? found.push(nameOf(f)) : missing.push(String(raw).slice(0, 30)); }
+        if (missing.length) return ask(`😕 Hoy no tenemos *${missing.join(', ')}*.\nLos sabores de hoy son: ${flavorNames(ctx).join(', ')}.`);
+        if (counts.sabores && found.length !== counts.sabores) return ask(`🍦 La *${item.nombre}* lleva *${counts.sabores} sabor${counts.sabores > 1 ? 'es' : ''}*. ¿Cuál${counts.sabores > 1 ? 'es' : ''} le pongo?`);
+        sabores = found;
+    }
+    // Toppings (reemplazo, sumar o quitar)
+    const toTop = (t) => ({ nombre: nameOf(t), precio: priceOf(t) });
+    let toppings = null;
+    const resolveTops = (list) => {
+        const found = []; const missing = [];
+        for (const raw of list || []) { const t = findTopping(ctx, raw); t ? found.push(toTop(t)) : missing.push(String(raw).slice(0, 30)); }
+        return { found, missing };
+    };
+    if (args.sin_toppings) toppings = [];
+    else if (Array.isArray(args.toppings) && args.toppings.length) {
+        const r = resolveTops(args.toppings);
+        if (r.missing.length) return ask(`😕 No tenemos el topping *${r.missing.join(', ')}*. ¿Te pongo otro?`);
+        toppings = r.found;
+    }
+    if (Array.isArray(args.agregar_toppings) && args.agregar_toppings.length) {
+        const r = resolveTops(args.agregar_toppings);
+        if (r.missing.length) return ask(`😕 No tenemos el topping *${r.missing.join(', ')}*. ¿Te pongo otro?`);
+        toppings = [...(toppings || item.toppings || []), ...r.found];
+    }
+    if (Array.isArray(args.quitar_toppings) && args.quitar_toppings.length) {
+        const fuera = args.quitar_toppings.map(norm);
+        toppings = (toppings || item.toppings || []).filter(t => !fuera.some(f => norm(t.nombre).includes(f) || f.includes(norm(t.nombre))));
+    }
+    if (toppings && counts.toppings && toppings.length > counts.toppings) return ask(`🍦 La *${item.nombre}* admite hasta *${counts.toppings}* toppings. ¿Cuáles dejamos?`);
+    const notas = typeof args.notas === 'string' && args.notas.trim() ? args.notas.trim().slice(0, 120) : null;
+    if (!sabores && !toppings && !notas) return ask(`😊 ¿Qué le cambio a tu *${item.nombre}*: los sabores, los toppings o una nota?`);
+
+    // Solo una unidad de una línea con varias: se separa en su propia línea.
+    if (args.solo_una_unidad && (Number(item.cantidad) || 1) > 1) {
+        item.cantidad = (Number(item.cantidad) || 1) - 1;
+        item.subtotal = item.precio * item.cantidad;
+        const copia = { ...item, codigo: `${item.codigo}-u${Date.now() % 100000}`, cantidad: 1, sabores: [...(item.sabores || [])], toppings: [...(item.toppings || [])] };
+        carrito.splice(carrito.indexOf(item) + 1, 0, copia);
+        item = copia;
+    }
+    if (sabores) item.sabores = sabores;
+    if (toppings) item.toppings = toppings;
+    if (notas) item.observaciones = notas;
+    const base = product ? priceOf(product) : (item.precio - (item.toppings || []).reduce((a, t) => a + (Number(t.precio) || 0), 0));
+    item.precio = base + (item.toppings || []).reduce((a, t) => a + (Number(t.precio) || 0), 0);
+    item.subtotal = item.precio * (Number(item.cantidad) || 1);
+    await say(sock, jid, `✅ Listo, tu *${item.nombre}*${(Number(item.cantidad) || 1) > 1 ? ` (x${item.cantidad})` : ''}: ${describeLine(item)}${notas ? ` · nota: _${notas}_` : ''} — *${money(item.subtotal)}*`, ctx);
+}
+
 const EXECUTORS = {
+    listar_sabores: listarSabores,
+    editar_producto_del_pedido: editarProductoDelPedido,
+    productos_con_sabor: productosConSabor,
     async agregar_producto(args, T) {
         const { sock, jid, userSession, ctx } = T;
         const r = resolveProductArg(T, args.producto);
@@ -867,7 +1146,7 @@ const EXECUTORS = {
 
     async elegir_toppings(args, T) {
         const { sock, jid, userSession, ctx } = T;
-        const names = await groundToppings(Array.isArray(args.toppings) ? args.toppings : [], T);
+        let names = await groundToppings(Array.isArray(args.toppings) ? args.toppings : [], T);
         const flow = userSession.heladoFlow;
         if (!names.length) {
             // Repitio un topping que ya estaba puesto ("de queso, como el
@@ -887,10 +1166,36 @@ const EXECUTORS = {
         if (userSession.phase === HP.HELADO_PER_UNIT_TOPPINGS && flow) {
             if (flow.pendingToppingGuess) flow.pendingToppingGuess = null;
             const r = toCodes(names, toppingsList, 'T');
-            if (r.ambiguous.length) { await sendClarification(T, `¿Cuál de estos toppings quieres?`, r.ambiguous[0].candidates); return; }
+            if (r.ambiguous.length) { await toppingsDudosos(T, flow && flow.product, r.ambiguous[0]); return; }
             if (r.unresolved.length) await say(sock, jid, `😅 No encontré el topping *${r.unresolved.join(', ')}* en el menú.`, ctx);
             if (r.codes.length) { await I.handlePerUnitToppings(sock, jid, r.codes.join(' '), userSession, ctx); markPrompted(T); }
             return;
+        }
+        // Justo después de agregar un helado (la cantidad ya no se pregunta, así que queda cerrado de una): "y también
+        // chantilly" es para ESE helado - se le suma, no se responde "primero elige tu helado" (29 nov 2026).
+        if (!flow && userSession.phase === HP.HELADO_POST_ADD) {
+            const last = core.ensureCarrito(userSession).slice(-1)[0];
+            const lastProduct = last && orderableProducts(ctx).find(p => codeOf(p) === last.codigo || norm(nameOf(p)) === norm(last.nombre));
+            if (lastProduct && I.getCounts(lastProduct).toppings > 0) {
+                // Lo que ya tiene no se cobra dos veces ("con queso" cuando ya lleva queso es confirmar, no otra porción).
+                // "gomitas" puede ser trululu o de osito: se pregunta, no se escoge una al azar (mismo criterio que en el
+                // paso de toppings).
+                const dudas = toCodes(names, optionLists(ctx).toppings, 'T').ambiguous;
+                if (dudas.length) {
+                    await toppingsDudosos(T, lastProduct, dudas[0]);
+                    return;
+                }
+                const ya = (last.toppings || []).map(t => norm(t.nombre || t));
+                const nuevos = names.filter(n => !ya.some(y => y.includes(norm(n)) || norm(n).includes(y)));
+                if (!nuevos.length) {
+                    await say(sock, jid, `😊 Tu *${last.nombre}* ya lleva *${names.join(', ')}*. ¿Algo más?`, ctx);
+                    markPrompted(T);
+                    return;
+                }
+                names = nuevos;
+                await editarProductoDelPedido({ producto: last.nombre, cual: core.ensureCarrito(userSession).filter(it => norm(it.nombre).includes(norm(last.nombre)) || norm(last.nombre).includes(norm(it.nombre))).indexOf(last) + 1, agregar_toppings: names }, T);
+                return;
+            }
         }
         if (!flow) {
             // Topping sin producto en armado: mismo criterio que el bloque 4c
@@ -913,7 +1218,7 @@ const EXECUTORS = {
             // Adición adelantada antes de terminar los sabores (bloque 3b de
             // reglas): se anota sin avanzar de fase.
             const r = toCodes(names, toppingsList, 'T');
-            if (r.ambiguous.length) { await sendClarification(T, `¿Cuál de estos toppings quieres?`, r.ambiguous[0].candidates); return; }
+            if (r.ambiguous.length) { await toppingsDudosos(T, flow && flow.product, r.ambiguous[0]); return; }
             const added = [];
             for (const c of r.codes) {
                 const top = toppingsList[parseInt(c.slice(1), 10) - 1];
@@ -931,7 +1236,7 @@ const EXECUTORS = {
         if (userSession.phase === HP.HELADO_TOPPINGS || userSession.phase === HP.HELADO_QUANTITY) {
             if (flow.pendingToppingGuess) flow.pendingToppingGuess = null;
             const r = toCodes(names, toppingsList, 'T');
-            if (r.ambiguous.length) { await sendClarification(T, `¿Cuál de estos toppings quieres?`, r.ambiguous[0].candidates); return; }
+            if (r.ambiguous.length) { await toppingsDudosos(T, flow && flow.product, r.ambiguous[0]); return; }
             if (r.unresolved.length) await say(sock, jid, `😅 No encontré el topping *${r.unresolved.join(', ')}* en el menú.`, ctx);
             if (r.codes.length) {
                 await I.handleToppings(sock, jid, r.codes.join(' '), userSession, ctx);
@@ -1110,7 +1415,7 @@ const TOOL_EFFECTS = {
     fijar_cantidad: ['money', 'order_state'],
     elegir_modo_unidades: ['money', 'order_state'],
     elegir_sabores: ['order_state'], sin_toppings: ['order_state'], quitar_topping: ['order_state'],
-    mostrar_opciones_del_paso: [], pedido_por_encargo: []
+    mostrar_opciones_del_paso: [], pedido_por_encargo: [], productos_con_sabor: [], listar_sabores: [], editar_producto_del_pedido: ['order_state']
 };
 const TOOL_GROUNDS = {
     agregar_producto(args, T) {
@@ -1142,7 +1447,7 @@ const TOOL_EXEC_ORDER = {
     quitar_topping: 5,
     agregar_producto: 6,
     elegir_sabores: 7, elegir_toppings: 7, sin_toppings: 7, fijar_cantidad: 7, elegir_modo_unidades: 7,
-    mostrar_opciones_del_paso: 8, pedido_por_encargo: 8
+    mostrar_opciones_del_paso: 8, pedido_por_encargo: 8, productos_con_sabor: 3, listar_sabores: 3, editar_producto_del_pedido: 4
 };
 
 // ---------------------------------------------------------------------------
@@ -1155,6 +1460,8 @@ function clearInProgress(userSession) {
 }
 
 const hooks = {
+    priceNote,
+    checkFlavor,
     hasItemInProgress: (userSession) => !!userSession.heladoFlow,
     itemInProgressName: (userSession) => {
         const flow = userSession.heladoFlow;
@@ -1177,10 +1484,10 @@ const hooks = {
     continueShoppingFromPostAdd: (T) => I.handlePostAdd(T.sock, T.jid, '1', '1', T.userSession, T.ctx),
     async showCartWhileBuilding(T) {
         const s = I.formatCarritoSummary(core.ensureCarrito(T.userSession));
-        await say(T.sock, T.jid, s ? `🛒 *Tu pedido hasta ahora:*\n\n${s.text}\n\n💰 *Total: ${money(s.total)}*` : '🛒 Todavía no hay productos terminados en tu pedido.', T.ctx);
+        await say(T.sock, T.jid, s ? `🛒 *Tu pedido hasta ahora:*\n${s.text}\n💰 *Total: ${money(s.total)}*` : '🛒 Todavía no hay productos terminados en tu pedido.', T.ctx);
     },
     sendPostAddOptions: (T) => I.sendPostAddOptions(T.sock, T.jid, T.ctx, T.userSession),
-    sendMenu: (T) => I.sendMenuImages(T.sock, T.jid, T.ctx),
+    sendMenu: async (T) => { await I.sendMenuImages(T.sock, T.jid, T.ctx); T.userSession._menuImagesAt = Date.now(); T.menuImagesSent = true; },
     addPlainItem: (userSession, r) => I.addPlainToCarrito(userSession, r),
     // Temperatura 0 en las llamadas de IA del agente (no solo en decideTurn):
     // el filtro de spam decide si el bot responde, y el texto de answerDoubt
@@ -1203,10 +1510,51 @@ const hooks = {
     isBroadcast: (text) => heladeriaAi.isAutomatedBroadcast(text, { deterministic: true }),
     // Respuestas conversacionales (sin menús numerados ni códigos) - ver
     // heladeria.agent.presenter.js.
-    present: (messages, T) => presenter.present(messages, T),
+    // Las fotos del menú que se agregan al final del turno (sendMenuPhotosIfNeeded) se pasan ADELANTE: primero el menú
+    // y después la respuesta, así la pregunta del bot queda de última, a la vista (3 dic 2026).
+    present: (messages, T) => presenter.present(menuPhotosFirst(messages, T), T),
     // "Hola, quiero..." -> saludo corto, sin el menú de bienvenida.
-    greetShort: (T) => say(T.sock, T.jid, `¡Holiii! ☺️`, T.ctx)
+    greetShort: (T) => say(T.sock, T.jid, `¡Holiii! ☺️`, T.ctx),
+    // Un helado que quedó esperando la cantidad: 1 unidad, sin preguntar (ver autoAdvance).
+    settleTurn: async (T) => {
+        if (T.userSession.heladoFlow && T.userSession.phase === HP.HELADO_QUANTITY) await autoAdvance(T);
+        await sendMenuPhotosIfNeeded(T);
+    }
 };
+
+/**
+ * Las 2 fotos del menú (Johan, 3 dic 2026): "siempre en Mundo Helados, cuando pidan cualquier cosa del menú o cuando
+ * pidan un pedido, les envía las dos fotos del menú". Van al final del turno, UNA vez por conversación (se repiten si
+ * pasan 6 horas, o siempre que pidan el menú con mostrar_menu). Así se ven sin llenar el chat de fotos repetidas.
+ */
+const MENU_PHOTO_TOOLS = new Set(['agregar_producto', 'productos_con_sabor', 'informar_precios', 'listar_sabores', 'responder_pregunta', 'repetir_ultimo_pedido']);
+const MENU_PHOTOS_EVERY_MS = 6 * 60 * 60 * 1000;
+async function sendMenuPhotosIfNeeded(T) {
+    const us = T.userSession;
+    if (!us || T.menuImagesSent) return;
+    if (!(T.callNames || []).some((n) => MENU_PHOTO_TOOLS.has(n))) return;
+    if (Date.now() - (Number(us._menuImagesAt) || 0) < MENU_PHOTOS_EVERY_MS) return;
+    await I.sendMenuImages(T.sock, T.jid, T.ctx);
+    us._menuImagesAt = Date.now();
+    T.menuImagesSent = true;
+    T.autoMenuPhotos = 2;
+}
+
+function menuPhotosFirst(messages, T) {
+    const n = T && T.autoMenuPhotos;
+    if (!n || !Array.isArray(messages)) return messages;
+    const idx = [];
+    for (let i = messages.length - 1; i >= 0 && idx.length < n; i--) {
+        if (messages[i] && typeof messages[i].content !== 'string') idx.unshift(i);
+    }
+    if (!idx.length) return messages;
+    const set = new Set(idx);
+    const rest = messages.filter((_, i) => !set.has(i));
+    // Si saludó, el saludo va primero ("¡Holiiiii! 😋"), luego las fotos y luego lo del pedido.
+    const greeted = (T.callNames || [])[0] === 'saludar' && rest[0] && typeof rest[0].content === 'string';
+    const photos = idx.map((i) => messages[i]);
+    return greeted ? [rest[0], ...photos, ...rest.slice(1)] : [...photos, ...rest];
+}
 
 const texts = {
     escalated: '👨‍🍳 Ya le avisé a una persona del equipo para que te ayude con esto, en un momento te escriben por aquí. 🍦',
@@ -1250,12 +1598,21 @@ const agent = core.createCartAgent({
     toolDescriptions: TOOL_DESCRIPTIONS,
     hooks,
     texts,
+    // El volteo (services/conversationWriter): la IA escribe la respuesta final con esta personalidad.
+    // Versión 2 (29 nov 2026): los datos de entrega los toma el agente (v2/datosEntrega.js), no el formulario por pasos.
+    datosPorAgente: true,
+    // Reglas fijas de Isa que no decide la IA (v2/reglasFijas.js): nunca decir cuánto se demora el pedido.
+    reglasFijas: { sinTiempoDeEntrega: true },
+    writerPersona: 'Eres quien atiende el WhatsApp de Mundo Helados, una heladería familiar en Riohacha (La Guajira). ' +
+        'Hablas como una persona costeña amable y alegre, que ayuda con gusto y vende con cariño: recomiendas, ' +
+        'resuelves dudas y haces fácil pedir. Muchos clientes son señoras, señores mayores o niños: frases cortas y ' +
+        'sencillas, nada de términos raros. Nunca haces sentir mal a nadie, aunque pregunte lo mismo varias veces.',
     // Intención de compra (ver G.classifyBuyIntent): "quiero/para pedir una X"
     // arranca X; "¿cuánto vale X?" da el precio y confirma Sí/No.
     intent: {
         addTool: 'agregar_producto',
         texts: {
-            confirmAfterPrice: (name) => `🍦 ¿Quieres pedir *${name}*? Responde *Sí* o *No* 😊`,
+            confirmAfterPrice: (name, sabor) => (sabor ? `🍦 ¿Te preparo *${name}* de *${sabor}*? Responde *Sí* o *No* 😊` : `🍦 ¿Quieres pedir *${name}*? Responde *Sí* o *No* 😊`),
             chooseAfterPrice: '💰 Estos son los precios. ¿Cuál te preparo? 😊',
             offerDeclined: 'Listo 👍 Cuando quieras me dices qué te provoca, o te muestro el *menú* 🍦'
         }
@@ -1270,6 +1627,7 @@ module.exports = {
     setTraceListener: agent.setTraceListener,
     // Para tests / arnés de replay:
     _internal: {
+        modoIsGrounded,
         TOOLS: agent._internal.TOOLS,
         EXECUTORS: agent._internal.EXECUTORS,
         buildSystemInstruction,
@@ -1279,6 +1637,7 @@ module.exports = {
         fastPathApplies,
         sanitizeFreeText: G.sanitizeFreeText,
         AGENT_PHASES,
-        buildUserContent: agent._internal.buildUserContent
+        buildUserContent: agent._internal.buildUserContent,
+        sendMenuPhotosIfNeeded
     }
 };

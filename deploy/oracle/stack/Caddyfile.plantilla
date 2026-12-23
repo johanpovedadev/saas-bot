@@ -1,0 +1,32 @@
+{{HOST}} {
+  encode gzip
+  # QR del bot de la heladeria (ruta secreta) para vincular WhatsApp sin entrar al servidor
+  handle_path /{{QR_TOKEN}}/* {
+    root * /srv/qr
+    file_server
+  }
+  # Fotos y videos de la bandeja de publicaciones de AgentVents (ruta secreta): Instagram y Facebook los descargan
+  # de aquí al publicar. Solo lo que está "pendiente": al publicarse pasa a otra carpeta y el enlace deja de existir.
+  handle_path /{{MEDIA_TOKEN}}/* {
+    root * /srv/media
+    file_server
+  }
+  # Regreso de Google cuando Bri autoriza su calendario (crear los Meet de sus clases). Va al bot de Bri (estado 8098):
+  # solo responde /oauth/<negocio>/callback, protegido por un state de un solo uso.
+  handle /oauth/bri/* {
+    reverse_proxy 127.0.0.1:8098
+  }
+  handle /api/* {
+    reverse_proxy 127.0.0.1:8081
+  }
+  # "Timbre" de Meta (webhook) del agente de comentarios de AgentVents (PM2 agentvents-webhooks, puerto 3100).
+  # Meta avisa aquí apenas alguien comenta en Instagram o Facebook; el servicio valida la firma de Meta.
+  handle /hooks/meta {
+    reverse_proxy 127.0.0.1:3100
+  }
+  handle {
+    root * /srv/web
+    try_files {path} /index.html
+    file_server
+  }
+}

@@ -5,6 +5,219 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ## [Sin publicar]
 
+## [1.13.0] - 2026-12-23
+
+### Seguridad
+
+- **Los celulares de dueñas y clientes salen del repo** (PR 314). Van en `config/businesses/<negocio>.private.json`, solo en
+  el servidor, y `config/datosPrivados.js` los mezcla al arrancar. Las pruebas usan números inventados y
+  `test_datos_privados.js` falla si vuelve a entrar un celular con apariencia real.
+
+### Agregado
+
+- **Cada bot de Evolution en su propio contenedor** (Johan, 22 dic 2026: "cada uno va a ir en su docker"). Plantilla
+  `deploy/oracle/stack/docker-compose.bot-evolution.yml` (256 MB, sin Chrome) y `deploy/oracle/bot_evolution.sh
+  <clave> <instancia> <puerto> [número]`, que revisa que el negocio no esté ya corriendo y que el puerto esté
+  registrado y libre, crea las claves sin mostrarlas, crea la instancia y su aviso, y prende el contenedor
+  `lion-evo-<clave>`. No toca a Mundo Helados ni a Bri. Pasos en `bot-wasap/docs/BOT_EN_EVOLUTION.md`.
+
+### Cambiado
+
+- **Tono cordial y en positivo en el bot de Bri** (Johan, 22 dic 2026: "que ya las cosas no sean negativas"). Ya no dice
+  "En este momento no tenemos disponibilidad…". Si piden una hora fuera del horario o llena, ofrece los horarios
+  disponibles ("¡Claro! 😊 Los horarios disponibles en este momento son… Pronto vamos a ampliar los horarios. ¿Cuál te
+  queda mejor?"); si la clienta vuelve a pedir esa misma hora, "Le pregunto a *Bri* si te puede abrir ese horario y te
+  cuento 🙏" y pasa a Bri. La IA tiene la regla 7k (empezar por lo que sí, alternativa concreta, paso claro; nunca "no se
+  puede" ni "lamentablemente"). Pruebas: `test_pilates_agente.js` (5), `test_bri_clase_a_mano.js`.
+- **Las actualizaciones del servidor avisan por el cartero** (21 dic 2026). `auto_actualizar.sh` le entrega sus avisos
+  al cartero cuando `~/agentvents/.env` tiene `CARTERO_URL`: los ✅ ("bots actualizados") van al resumen y los ⚠️ y ❌
+  salen ya. Si el cartero no los recibe, salen directo a Telegram como antes. Prueba: `test_auto_actualizar.js` (caso 7).
+
+### Agregado
+
+- **Aviso de novedades para Bri, una sola vez** (Johan, 22 dic 2026, texto aprobado por él). Al arrancar, el bot le manda a
+  los números de Bri (los mismos del informe de la noche) lo nuevo de su asistente: horario, horas que no están,
+  festivos, clases a mano y cómo mover una clase. Queda la marca en la base y no se repite aunque el bot reinicie.
+  Nuevo `services/pilatesOwnerNews.js` (apagable con `PILATES_OWNER_NEWS=0`); prueba `test_bri_novedades.js`.
+- **Horario nuevo de Bri** (Johan, 22 dic 2026): lunes a viernes 5, 6, 7, 8 y 9 a. m. y 5 y 6 p. m.; sábados 7, 8 y 9 a. m.
+  y 5 y 6 p. m.; 6 personas por clase. Se aplica una sola vez en la base (`pilatesStore.applyScheduleUpdates`, marca en
+  `pilates_events`); después Bri lo sigue cambiando desde su asistente o el panel. Ficha actualizada (sábados con clase).
+- **Las clases que Bri pone a mano en su calendario siguen el mismo camino que las demás** (Johan, 22 dic 2026). Cada
+  10 minutos el bot lee el calendario de Bri de hoy y mañana; si un evento suyo (con Meet, o que diga "pilates"/"clase")
+  nombra a una sola clienta de la lista, lo copia a la base: cuenta en el cupo y en su paquete, le llega la confirmación de
+  la noche y el enlace de Meet de SU evento. Si Bri borra o mueve el evento, la copia se quita. Nombre repetido: no
+  adivina y le pide a Bri el nombre completo. Si ya pasó su paquete o tenía otra clase ese día, Bri recibe una nota.
+  Nuevo `services/pilatesCalendarImport.js` (apagable con `PILATES_CALENDAR_IMPORT=0`); prueba
+  `test_bri_calendario_a_mano.js` (calendario falso).
+- **Festivos por aforo** (Johan, 22 dic 2026: "solo se trabaja por aforo"). La clienta queda anotada y se le dice que la
+  clase se abre si se completa el grupo; a Bri le llega "Van 3 de 6". Si Bri abre ("el 25 sí abro"), el bot les avisa a
+  las anotadas para que agenden. Prueba: `test_bri_festivos.js`.
+- **Lecciones para todos los agentes de citas** (Johan, 22 dic 2026): `docs/AGENTES_DE_CITAS_LECCIONES.md` reúne lo
+  aprendido con Bri Pilates (agenda puesta a mano, mover no es agendar, enlace de Meet, "gracias" en espera, respuestas
+  personales, identificadores de WhatsApp, cupo por cita, fechas y festivos) para los agentes de citas que vengan.
+- **El cartero de avisos** (Johan, 21 dic 2026: "Sí, arranca cartero de avisos en Telegram"). Un solo programa le
+  escribe a Johan por Telegram: los agentes le entregan el aviso y él decide. Urgente sale ya (de 10 p. m. a 6 a. m.
+  espera a la mañana), crítico sale siempre, el resto se junta en dos resúmenes al día (6:15 a. m. y 6:30 p. m.) en un
+  solo mensaje agrupado por agente, y los repetidos de las últimas 6 h se botan. La cola vive en un archivo: si
+  Telegram o el cartero fallan, nada se pierde, y sin cartero cada agente manda directo como antes. Primer agente
+  conectado: la escucha del 313 (`CARTERO_URL_313`). Corre solo en Oracle (PM2 `cartero`, 127.0.0.1:8105, registrado
+  en `config/ports.json`). Pasos: `bot-wasap/docs/CARTERO.md`. Prueba: `test_cartero.js` (59, sin Telegram ni IA).
+
+### Seguridad
+
+- **Sale del repo un chat de WhatsApp exportado de un cliente real** (20 dic 2026). El repo es público como muestra
+  de los proyectos, y `bot-wasap/Chat de WhatsApp con C Seguimiento.txt` traía nombre, dirección y teléfono de un
+  cliente de Mundo Helados. Nada lo usaba. `.gitignore` ya no deja subir chats exportados (`Chat de WhatsApp con *.txt`,
+  `WhatsApp Chat with *.txt`, `.vcf`) y `test_sin_chats_exportados.js` falla si un chat vuelve a entrar, aunque le
+  cambien el nombre (busca la cabecera que WhatsApp pone al exportar). Ojo: sigue en el historial de git hasta que se
+  reescriba.
+
+### Agregado
+
+- **Un bot puede contestar sobre Evolution API, sin Chrome** (Johan, 20 dic 2026). Con `WA_TRANSPORT=evolution` en
+  `.env.<negocio>`, `index.js` pasa a `index-evolution.js` antes de cargar whatsapp-web.js: el flujo del negocio es el
+  mismo y los mensajes van y vienen por Evolution (webhook en el mismo `LION_STATUS_PORT` del bot, ruta
+  `/evolution/<EVOLUTION_WEBHOOK_TOKEN>`). El mismo proceso puede subir los estados (`STATUS_ENABLED=1`), sin una
+  segunda instancia. Sin la variable, nada cambia: Bri y Mundo Helados siguen en Chrome. Puerto 8104 registrado para
+  el bot de prueba. Pasos: `bot-wasap/docs/BOT_EN_EVOLUTION.md`. Pruebas: `test_evolution_transport.js` (46, sin red ni
+  IA) y `test_evolution_say.js`.
+- **El reporte semanal de Bri habla de paz y tiempo con su familia** (Johan, 20 dic 2026: "que ella vea todo lo que se
+  está ahorrando como paz y tiempo con su familia"). Cuenta las conversaciones de noche y de fin de semana ("mientras tú
+  descansabas o estabas con tu familia, yo contesté por ti") y dice el tiempo ahorrado como algo que se vive ("es como
+  una tarde completa con tu familia"), sin cambiar la cifra. Prueba: `test_bri_reporte_semanal.js`.
+- **Reporte semanal de valor para Bri** (Johan, 20 dic 2026): cada domingo entre 10:00 y 10:30 a. m., en positivo, lo
+  que su asistente hizo en la semana: clases agendadas (y de cortesía), confirmaciones de la noche anterior, clases
+  movidas en vez de perdidas, conversaciones atendidas (y cuántas de noche) y el tiempo ahorrado **estimado** (5 min por
+  clase agendada o movida y 1 por confirmación; `PILATES_MIN_POR_CLASE`, `PILATES_MIN_POR_CONFIRMACION`). Si la semana
+  no tuvo movimiento no se manda. El agente ahora cuenta cada conversación una vez al día (evento `chat`, sin texto).
+  `services/pilatesWeeklyValue.js`, prueba `test_bri_reporte_semanal.js`. Se apaga con `PILATES_WEEKLY_VALUE=0`.
+
+### Corregido
+
+- **El asistente de Bri ya puede mover una clase** (caso Martha, 22 dic 2026). Bri pidió pasar la clase de Martha de las
+  6 p. m. a las 8 a. m.; el asistente solo sabía agendar, vio que ese día ya tenía clase y no cambió nada, así que el bot
+  le siguió mandando el recordatorio y el enlace de las 6 p. m. Nueva acción `mover_clase`: reserva la nueva hora (si no
+  se puede, la vieja queda igual), cancela la vieja, libera su cupo y les avisa a la clienta y a Bri. Prueba:
+  `test_bri_asistente_duena.js` (casos 14 y 15, IA simulada).
+- **El bot de Bri reconoce las clases que ella agenda a mano en su calendario** (Johan, 22 dic 2026: "así la agende
+  ella a mano, debe validar el calendario de las citas de esos horarios"). Caso Patricia: ya tenía su clase de las
+  6 p. m., la pidió otra vez y el bot le dijo "no tenemos disponibilidad" y la pasó a Bri, porque esa clase solo estaba en
+  el calendario de Bri y no en la base del bot. Ahora, antes de negar un cupo o agendar, el bot mira si en el calendario
+  de Bri esa hora ya tiene un evento con el nombre de la clienta; si sí, le confirma "Ya tienes tu clase". Un evento con
+  el nombre de otra persona no cuenta, y si el calendario falla todo sigue como antes. Nuevo
+  `calendarService.findClientEvent`.
+- **Un "Gracias" ya no le llega a la dueña como "sigue esperando a que lo atiendan"** (Johan, 22 dic 2026). Mientras un
+  chat espera a una persona, un mensaje que solo cierra la conversación ("Gracias", "Gracias Bri", "ok listo", "👍") no
+  genera aviso ni respuesta y no alarga la espera. Si además pide algo ("Gracias, pero no me llega el enlace"), sí se
+  avisa. Nuevo `services/closingMessage.js` (sin IA, sirve para todos los bots); prueba en `test_espera_humana.js` (3b).
+- **Sin enlace de Meet, la clienta ya no se queda esperando sin saber** (caso Martha, 22 dic 2026). Si la clase no tiene
+  enlace en el calendario, a la clienta le llega "En un momento *Bri* te manda el enlace para entrar" y a Bri el aviso de
+  siempre. Prueba de los dos: `test_bri_clase_a_mano.js` (IA simulada y calendario falso).
+
+- **El bot ya no aprende como respuesta general lo que Bri le escribe a una sola clienta** (Johan, 22 dic 2026: "Sí,
+  arréglalo"). Cuando la dueña contesta a mano en el chat de una clienta que tenía una pregunta pendiente, antes esa
+  respuesta quedaba como "lo que Bri ya respondió" para todas. Ahora la IA primero mira si la respuesta sirve para
+  cualquiera (horarios, precios, dirección) o es solo para esa persona (una cita, un pago, un cambio): las personales
+  no se enseñan y, si la IA falla, tampoco (la pregunta queda pendiente). Ejemplo: "ya te agendé martes 8am" ya no se le
+  repite a otra clienta. Nuevo `services/ownerReplyLearning.js` (sirve para todos los bots); prueba
+  `test_duena_respuesta_personal.js` con IA simulada.
+
+- **Las clientas de Bri casi no quedaban confirmadas** (21 dic 2026). La pregunta de la noche vivía solo en la memoria
+  del chat al que se mandó: si la clienta contestaba desde su otro identificador de WhatsApp (@lid en vez de su número)
+  o el bot se había reiniciado (cada actualización lo reinicia), su "sí" llegaba sin contexto y no quedaba
+  confirmada. Ahora la pregunta se reconstruye desde la base (clase de las próximas 30 h, avisada y sin confirmar).
+  Si responde otra cosa, se le contesta y la confirmación sigue abierta (antes se le repetía "¿Me confirmas con un
+  sí…?"). Prueba: `test_bri_confirmaciones.js`. `test_pilates_agente.js` ya no elige para la segunda cortesía el mismo
+  día de la primera (pasaba con los festivos de fin de año).
+- **El parte del día de Jarvis decía "0 chats en 24 h" en Bri, Mundo Helados y Service Store aunque los bots sí
+  atendían** (20 dic 2026). Dos causas:
+  1. La lista de chats que lee el parte (`/leads`, `lion-leads-readonly.js`) vivía solo en memoria, y la actualización
+     automática reinicia los bots cada vez que entra algo a `develop`. Ahora cada bot la guarda en su propio archivo
+     (`data/lion_leads_<negocio>_<puerto>.json`) y la recupera al arrancar. Solo fechas y nivel de interés, nunca el
+     texto del cliente; lo que lleva más de 35 días quieto se borra (`LEADS_RETENTION_DAYS`). `LION_LEADS_PERSIST=0`
+     lo apaga.
+  2. El agente de Bri (`pilates.agent.js`) y la recepcionista v2 atienden el turno antes del paso de handler.js que
+     anota el mensaje, así que lo que escribía la clienta nunca quedaba anotado: el chat no contaba, Lion Platform solo
+     veía las respuestas del bot y la IA no veía los mensajes anteriores de la clienta. Ahora lo anotan antes de
+     responder.
+- **Pescadería salía como "⚠️ no respondió" en el parte**, aunque está apagada a propósito. Los bots de
+  `deploy/oracle/bots_apagados.txt` salen ahora como "apagado".
+- **"Llevas 12 de 12 clases este mes" con paquete**: con paquete ahora dice "de tu paquete" (el paquete no va por mes)
+  y, en la última, "Con esta completas tu paquete".
+- **El agente de Bri tomaba un pedido de clase con fecha equivocada como "pregunta para Bri"** (20 dic 2026).
+  Una persona escribió "Agendar clase para viernes 19 de dic a las 6 am": el 19 fue sábado y ya había pasado, y la IA
+  no tenía cómo saberlo, así que le llegó a Bri "Esta pregunta te la dejo a ti". Ahora la IA recibe un CALENDARIO
+  (qué día de la semana es cada fecha y cuáles ya pasaron) y la regla 4b: pedir una clase nunca es "no sé". Si el día
+  ya pasó, le dice con cariño que cree que se refiere al próximo (p. ej. "este viernes 25") y le ofrece sus cupos; solo
+  si insiste en la fecha pasada, pasa a Bri. Prueba: `test_bri_fechas_pasadas.js`.
+- **El informe de la noche de Bri llegó 4 veces el sábado 19 dic.** La marca de "ya salió hoy" vivía solo en memoria y
+  cada reinicio del bot dentro de la franja (la actualización automática tras mezclar un PR) lo volvía a mandar. Ahora
+  la hora sorteada y la marca quedan en disco por negocio (`data/horas_al_azar.json`, `services/randomDailyTime.js`).
+  Vale también para la pregunta del sábado a las clientas y la confirmación de la noche.
+- **La revisión de GitHub (CI) salía en rojo a los 15 min sin que fallara ninguna prueba** (20 dic 2026). El escáner
+  de secretos (gitleaks) corría al final y, si en esos 15 min llegaba otro push al PR, pedía commits que esa corrida no
+  tenía ("Invalid revision range"). Ahora corre aparte y en paralelo, un push nuevo cancela la corrida vieja del PR, el
+  trabajo de pruebas tiene tope de 40 min y la CI usa Node 20, como el servidor.
+
+### Agregado
+
+- **`lion-ctl.sh turno-parte`**: el parte del día llegó dos veces el 20 dic (lo más probable: un Jarvis en el PC y otro
+  en Oracle). El primer Jarvis que pide el turno del día lo manda; el segundo no. Prueba: `test_lion_ctl.js`.
+- Pruebas: `test_parte_chats_reales.js` (IA simulada).
+- **Renovación del paquete que Bri le enseña al bot** (Johan, 20 dic 2026). Genérico para cualquier bot de citas
+  (`services/renewalPolicy.js`, `data/renovacion.json` por negocio). Al agendar la última clase del paquete, a Bri le
+  llega el aviso y, si aún no lo ha enseñado, 4 preguntas: valor, cómo pagan, si pagan antes y qué decirle a la
+  clienta. Ella contesta en su chat y su asistente lo guarda (`ensenar_renovacion`). Desde ahí, si una clienta sin
+  paquete pide clase, la asistente le dice cómo renovar con las palabras de Bri y le pide el comprobante; Bri confirma
+  el pago y renueva desde su chat ("X pagó, renuévale 12 clases", `renovar_paquete`), y a la clienta le llega el aviso.
+  El bot nunca confirma un pago. Prueba: `test_bri_renovacion_paquete.js` (nombres de mentira).
+- **El bot de Bri conoce los festivos de Colombia** (20 dic 2026). Se calculan sin internet
+  (`services/festivosColombia.js`: Ley Emiliani + Pascua, sirve para cualquier negocio). En Bri Pilates
+  (`services/pilatesFestivos.js`): un festivo no ofrece cupos ni sale como día de cortesía; si alguien lo pide, la
+  asistente le dice con cariño que es festivo y le ofrece otro día, y a Bri le llega el aviso con cuántas personas (y
+  quiénes) lo han pedido. Bri lo abre o lo cierra desde su chat ("el 25 sí abro"). `PILATES_FESTIVOS=0` lo apaga.
+  Prueba: `test_bri_festivos.js`.
+- **El informe del sábado de Bri trae la semana que viene**: día por día, con quién viene, y quién falta por contestar
+  "¿te dejo las mismas clases?". Prueba: `test_bri_informe_sin_repetir.js`.
+
+### Cambiado
+
+- **Mensaje de confirmación de la noche más cálido** (Johan, 21 dic 2026: "¿será que está muy robótico?"): "Mañana te
+  espero en *Bri Pilates* a las *6:00 a. m.* 🧘‍♀️ ¿Me confirmas? Escríbeme un *sí* o un 👍 y listo. Si no puedes, dime y
+  la movemos 😊". En las clases redondas (5, 10, 15, 20…) la felicita: "🎉 Mañana es tu clase número 10, ¡qué constancia!".
+- **La CI ahora corre las pruebas del inventario Django** (20 dic 2026). Las 5 pruebas de `inventario/tests.py`
+  existían pero GitHub nunca las corría. Corren con Python 3.12, el mismo del contenedor de Django en Oracle, con una
+  hoja de Google simulada (sin red). También corre `manage.py check`.
+- **Aviso a Bri de una pregunta sin respuesta, en tono amable** (20 dic 2026). Decía "no supe responder" y a Bri le
+  sonaba negativo. Ahora dice "Esta pregunta te la dejo a ti, para darle la mejor respuesta" (frase elegida por Johan),
+  con la misma información. Solo para Bri Pilates (`SOFT_TONE_BUSINESSES` en `services/ownerMessages.js`); Mundo
+  Helados sigue igual. Prueba: `test_bri_avisos_tono_amable.js`.
+
+### Agregado
+
+- **Bri tiene su propia asistente en el bot de Pilates** (Johan, 20 dic 2026). Bri le escribe al bot desde su número
+  ("agéndale a Andrea todo el mes los lunes a las 6 p. m.", "quítale las clases de la semana que viene", "de ahora en
+  adelante las clases son de lunes a sábado en los mismos horarios", "¿cómo está el horario?") y el cambio se aplica
+  de una vez, sin que Johan lo valide. La IA entiende el pedido; el programa lo revisa y lo guarda con las mismas
+  funciones del panel y del bot, y le confirma a Bri lo que de verdad quedó. Si hay duda (dos Andreas, sin hora), le
+  pregunta a ella. Solo los números de "negocio" de Bri; las clientas no cambian. `handlers/flows/pilates.owner.agent.js`,
+  prueba `test_bri_asistente_duena.js` (IA simulada). Se apaga con `PILATES_OWNER_AGENT=0`.
+- **Bri apaga o prende el bot en el chat de una persona** (Johan, 20 dic 2026): "apágalo media hora en el número de
+  Andrea", "en el número de Carlos apágalo indefinidamente", "préndelo otra vez". Por tiempo vuelve a contestar solo.
+  `mutedStore` acepta ahora un vencimiento opcional (los silencios de siempre siguen igual).
+
+### Corregido
+
+- **`scripts/agendar_fijas.js` fallaba fuera de las pruebas**: `pilatesRoster.getRosterRows` no estaba exportada.
+
+### Corregido
+
+- **Bri: el bot le negaba a una clienta su propia clase** (Andrea, 18 dic 2026). A las 5:47 p. m. preguntó "¿a las 6
+  sigue estando bien?" y el bot dijo "no tenemos disponibilidad en ese horario" y la pasó a Bri, aunque esa clase ya
+  era suya (un minuto después le llegó el recordatorio). Ahora el agente mira primero las clases de la clienta: si
+  pregunta por una que ya tiene, le confirma que sigue en pie; busca sus clases con su código interno (@lid) y con su
+  número; y a quien tiene paquete le habla de "paquete", no de "mes". Prueba: `test_bri_clase_ya_agendada.js`.
+
 ### Agregado
 
 - **Chats de WhatsApp → Lion Platform**: app de PM2 `agentvents-importar-chats` (cada 15 min, sin reinicio

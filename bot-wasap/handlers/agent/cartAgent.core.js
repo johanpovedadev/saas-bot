@@ -46,7 +46,14 @@ const unansweredQuestionsStore = require('../../services/unansweredQuestionsStor
 const notificationService = require('../../services/notificationService');
 const agentAi = require('../../services/cartAgentAi');
 const chatHistory = require('../../lion-chat-readonly');
+const conversationStyle = require('../../services/conversationStyle');
+const customerMemory = require('../../services/customerMemory');
+const escalationPolicy = require('../../services/escalationPolicy');
+const conversationWriter = require('../../services/conversationWriter');
 const G = require('./grounding');
+const datosEntrega = require('../../v2/datosEntrega');
+const reglasFijas = require('../../v2/reglasFijas');
+const replyAudit = require('../../services/replyAudit');
 
 const { norm } = G;
 
@@ -84,6 +91,22 @@ function cancelOrderAndClearDelivery(userSession) {
     }
     if (Array.isArray(userSession.carrito)) userSession.carrito = [];
     userSession.phase = PHASE.MENU_PRINCIPAL;
+}
+
+/**
+ * La IA se quedó sin saldo o sin cuota (geminiGuard lo detecta): se le avisa UNA vez al día al dueño por WhatsApp, para
+ * que no se entere por un cliente confundido con el menú antiguo (29 nov 2026). Nunca rompe el turno.
+ */
+async function alertOwnerIfAiDown(sock, ctx) {
+    try {
+        const text = require('../../services/geminiGuard').takeOwnerAlert();
+        if (!text) return;
+        const admins = [...new Set([...notificationService.getOrdersAdminJids(), ...notificationService.getBusinessAdminJids()])];
+        for (const a of admins) await say(sock, a, text, ctx);
+        logger.warn(`cartAgent: aviso de IA caída enviado a ${admins.length} número(s) del dueño`);
+    } catch (e) {
+        logger.warn(`cartAgent: no se pudo avisar al dueño de la IA caída (${e.message})`);
+    }
 }
 
 async function notifyDeliveryQuote(sock, jid, direccion, ctx) {
@@ -148,18 +171,40 @@ async function sendClarification(T, pregunta, candidates) {
 async function escalate(T, motivo) {
     const { sock, jid, userSession, ctx } = T;
     try {
-        await notificationService.notifyAdminsAboutCustomerIssue(sock, jid, `🤖 Agente IA: ${motivo} | Cliente dijo: "${String(T.text).slice(0, 200)}"`, ctx);
+        const why = T.escalationReason ? `${escalationPolicy.REASON_TEXT[T.escalationReason] || T.escalationReason}. ` : '';
+        const last = customerTexts(T).slice(0, 3).reverse().map(t => `"${String(t).slice(0, 120)}"`).join(' → ');
+        await notificationService.notifyAdminsAboutCustomerIssue(sock, jid, `🤖 Agente IA: ${why}${motivo} | Últimos mensajes del cliente: ${last}`, ctx);
     } catch (e) { logger.error(`[${T.plugin.logTag}] error notificando escalamiento: ${e.message}`); }
     userSession.waitingForHuman = true;
     userSession.phase = PHASE.WAITING_HUMAN;
     userSession.frustrationReason = `Agente IA: ${motivo}`;
     userSession.frustrationTimestamp = Date.now();
     userSession.errorCount = 0;
+    userSession._agentMissStreak = 0;
     waitingHumanStore.markWaiting(process.env.BUSINESS_KEY, jid, userSession.frustrationReason);
     try { unansweredQuestionsStore.recordUnanswered(process.env.BUSINESS_KEY, jid, String(T.text).slice(0, 300), userSession.frustrationReason); } catch (_) { /* best-effort */ }
     await say(sock, jid, T.plugin.texts.escalated, ctx);
     T.escalated = true;
     T.ended = true;
+}
+
+/**
+ * Red de seguridad (services/escalationPolicy): un turno en el que el bot NO le entendió al cliente. Cuenta una vez por
+ * turno; al llegar al límite (2 seguidos por defecto) devuelve true y la conversación pasa a la dueña.
+ */
+function noteMiss(T, why) {
+    if (T.plugin.escalationPolicy === false) return false;
+    if (!T.missWhy) {
+        T.missWhy = why;
+        T.userSession._agentMissStreak = (T.userSession._agentMissStreak || 0) + 1;
+    }
+    return T.userSession._agentMissStreak >= escalationPolicy.missLimit(T.plugin);
+}
+
+async function escalateForMisses(T) {
+    const n = T.userSession._agentMissStreak;
+    T.escalationReason = 'no_entiende';
+    await escalate(T, `No le entendió ${n} veces seguidas (la última: ${T.missWhy})`);
 }
 
 /** Historial reciente para la IA (resolver "sí"/"el otro" contra lo que preguntó el bot). */
@@ -238,12 +283,20 @@ function decisionForPendingOffer(plugin, userSession, text) {
     if (!offer) return null;
     const answer = G.classifyYesNo(text);
     if (answer === 'yes') {
-        return { calls: [{ name: plugin.intent.addTool, args: { producto: offer.producto } }], usage: {}, latencyMs: 0, model: 'offer-yes' };
+        return { calls: [{ name: plugin.intent.addTool, args: { producto: offer.producto, ...(offer.sabores ? { sabores: offer.sabores } : {}) } }], usage: {}, latencyMs: 0, model: 'offer-yes' };
     }
     if (answer === 'no') {
         return { calls: [{ name: 'responder_breve', args: { texto: plugin.intent.texts.offerDeclined } }], usage: {}, latencyMs: 0, model: 'offer-no' };
     }
     return null;
+}
+
+/** "Nombre | $precio" de todo el catálogo cargado (productos, sabores, toppings): fuente de cifras del redactor. */
+function catalogLines(plugin, ctx) {
+    try {
+        const acc = G.catalogAccessors(plugin.fields);
+        return (ctx && Array.isArray(ctx.productsCache) ? ctx.productsCache : []).map(p => `${acc.nameOf(p)} | $${acc.priceOf(p)}`);
+    } catch (_) { return []; }
 }
 
 /** Registro para la revisión diaria (services/safetyNet.js; no hace nada con SAFETY_NET apagada). Nunca lanza. */
@@ -290,8 +343,12 @@ const CORE_TOOL_DECLARATIONS = {
     fijar_telefono: { name: 'fijar_telefono', description: 'Teléfono de contacto.', parameters: obj({ telefono: S }, ['telefono']) },
     fijar_metodo_pago: { name: 'fijar_metodo_pago', description: 'Método de pago. Nequi/Daviplata/Bancolombia/QR = transferencia.',
         parameters: obj({ metodo: { type: 'STRING', format: 'enum', enum: ['efectivo', 'transferencia'] } }, ['metodo']) },
+    // Versión 2 (29 nov 2026): cliente que vuelve. "La misma dirección" / "lo mismo de la vez pasada".
+    usar_datos_anteriores: { name: 'usar_datos_anteriores', description: 'El cliente dice que use sus datos de la vez pasada: "la misma dirección", "a nombre del mismo", "lo mismo de siempre" (datos de entrega). Solo si en el estado aparecen DATOS GUARDADOS.',
+        parameters: obj({ dato: { type: 'string', enum: ['direccion', 'nombre', 'telefono', 'pago', 'todos'] } }, ['dato']) },
+    repetir_ultimo_pedido: { name: 'repetir_ultimo_pedido', description: 'El cliente quiere repetir su pedido de la vez pasada ("lo mismo de la otra vez", "lo de siempre"). Agrega ese pedido al carrito; si pide cambios ("pero con fresa", "sin el queso", "y una malteada"), llama DESPUÉS las herramientas de esos cambios.' },
     informar_precios: { name: 'informar_precios', description: 'El cliente pregunta cuánto vale uno o varios productos. El sistema responde con el precio REAL del catálogo.',
-        parameters: obj({ productos: { ...SA, description: 'Nombres exactos de productos.' } }, ['productos']) },
+        parameters: obj({ productos: { ...SA, description: 'Nombres exactos de productos.' }, sabor: { ...S, description: 'Si preguntó por un sabor ("litro de fresa"), el sabor tal cual.' } }, ['productos']) },
     mostrar_menu: { name: 'mostrar_menu', description: 'Mostrar el menú porque el cliente lo pide o no sabe qué pedir.' },
     info_local: { name: 'info_local', description: 'Dirección del local y horarios de atención.' },
     responder_pregunta: { name: 'responder_pregunta', description: 'Responder una pregunta del cliente (ingredientes, qué trae un producto, horarios, domicilio, tiempos, pagos). La respuesta sale de las FAQs y el menú reales.',
@@ -301,10 +358,10 @@ const CORE_TOOL_DECLARATIONS = {
             pregunta: { ...S, description: 'Pregunta corta y cálida, SIN precios.' },
             opciones: { ...SA, description: 'Nombres exactos del catálogo entre los que debe elegir (el sistema agrega los precios reales).' }
         }, ['pregunta']) },
-    escalar_a_humano: { name: 'escalar_a_humano', description: 'Pasar el chat a una persona del equipo: el cliente la pide, reclama por un pedido/pago, o nada de lo disponible resuelve lo que necesita.',
+    escalar_a_humano: { name: 'escalar_a_humano', description: 'Pasar el chat a la dueña SOLO si el cliente pide hablar con una persona/la dueña, o si se nota frustrado o a punto de irse (queja, enojo, demora, reclamo de pago). Una pregunta que no sabes NO es motivo: usa responder_pregunta.',
         parameters: obj({ motivo: S }, ['motivo']) },
     cancelar_pedido: { name: 'cancelar_pedido', description: 'El cliente quiere cancelar TODO el pedido (vaciar carrito y datos).' },
-    saludar: { name: 'saludar', description: 'El cliente saluda.' },
+    saludar: { name: 'saludar', description: 'El cliente saluda. Si ya hay un pedido en curso NO lo reinicia: saluda corto y se sigue donde iba (para empezar de cero está cancelar_pedido).' },
     responder_breve: { name: 'responder_breve', description: 'Respuesta corta para charla/agradecimientos o mensajes que no requieren acción. Sin precios.',
         parameters: obj({ texto: S }, ['texto']) }
 };
@@ -317,6 +374,7 @@ const CORE_TOOL_DECLARATIONS = {
 const CORE_EXEC_ORDER = {
     escalar_a_humano: 0, saludar: 1, cancelar_pedido: 2, responder_pregunta: 3, responder_breve: 3, informar_precios: 3,
     fijar_recogida_en_local: 4, fijar_direccion: 4, fijar_nombre: 4, fijar_telefono: 4, fijar_metodo_pago: 4,
+    usar_datos_anteriores: 4, repetir_ultimo_pedido: 4,
     quitar_producto_del_carrito: 5, cambiar_cantidad_en_pedido: 5,
     mostrar_menu: 8, info_local: 8,
     ver_carrito: 9, seguir_comprando: 9, editar_pedido: 9, ir_a_pagar: 9,
@@ -341,6 +399,7 @@ const CORE_TOOL_EFFECTS = {
     fijar_metodo_pago: ['customer_data', 'money'], fijar_recogida_en_local: ['order_state'],
     confirmar_pedido: ['order_final'], cancelar_pedido: ['order_final'], quitar_producto_del_carrito: ['order_state'],
     cambiar_cantidad_en_pedido: ['order_state'],
+    usar_datos_anteriores: ['customer_data'], repetir_ultimo_pedido: ['order_state'],
     editar_pedido: ['order_state'], ir_a_pagar: ['order_state'], seguir_comprando: [], ver_carrito: [],
     informar_precios: [], mostrar_menu: [], info_local: [], responder_pregunta: [], preguntar_aclaracion: [],
     escalar_a_humano: [], saludar: [], responder_breve: []
@@ -352,6 +411,15 @@ const CORE_TOOL_EFFECTS = {
  * cliente en vez de guardar un dato que él no dio).
  */
 const CORE_GROUNDS = {
+    // Regla de Johan (20 nov 2026): a la dueña SOLO si el cliente la pide o se nota frustrado / a punto de irse. Lo demás
+    // lo sigue atendiendo el bot y la pregunta le llega a la dueña en su informe (services/escalationPolicy).
+    escalar_a_humano(args, T) {
+        if (T.plugin.escalationPolicy === false) return { ok: true };
+        const d = escalationPolicy.shouldEscalate(customerTexts(T));
+        if (d.ok) return { ok: true, args: { ...args, razon: d.reason } };
+        try { unansweredQuestionsStore.recordUnanswered(process.env.BUSINESS_KEY, T.jid, String(T.text).slice(0, 300), `Sin escalar: ${String(args.motivo || '').slice(0, 120)}`); } catch (_) { /* best-effort */ }
+        return { ok: false, reason: 'sin frustración ni pedido de persona: el bot sigue atendiendo', reply: (T.plugin.texts && T.plugin.texts.noEscalation) || 'Eso no lo resuelvo por aquí, pero ya le dejé la nota a la dueña para que lo revise 🙏 ¿Te ayudo con algo más mientras tanto?' };
+    },
     fijar_nombre(args, T) {
         return G.nameGrounded(args.nombre, customerTexts(T)) ? { ok: true } : { ok: false, reason: `nombre "${args.nombre}" no escrito por el cliente` };
     },
@@ -372,7 +440,32 @@ const CORE_GROUNDS = {
         };
     },
     fijar_metodo_pago(args, T) {
-        return G.paymentGrounded(args.metodo, T.text, lastBotText(T)) ? { ok: true } : { ok: false, reason: `método de pago "${args.metodo}" no dicho por el cliente` };
+        if (G.paymentGrounded(args.metodo, T.text, lastBotText(T))) return { ok: true };
+        // "¿Y para pagar con tarjeta?" (prueba real 30 nov 2026): se respondía "¿Qué te provoca hoy?". Se le dice qué
+        // formas de pago hay, sin escoger una por él.
+        const card = /\b(tarjeta|dat[aá]fono|cr[eé]dito|d[eé]bito|visa|mastercard)\b/i.test(String(T.text || ''));
+        return {
+            ok: false, reason: `método de pago "${args.metodo}" no dicho por el cliente`,
+            reply: card ? '💳 Por ahora recibimos *transferencia* (Nequi, Daviplata, Bancolombia) o *efectivo*. ¿Con cuál te queda mejor?' : undefined
+        };
+    },
+    // Repetir el pedido de la VEZ PASADA solo si el cliente lo pidió así (prueba real 30 nov 2026: "¿y mi pedido?" se
+    // tomó como "repite el anterior" y se confirmó un pedido viejo en vez del que estaba armando).
+    repetir_ultimo_pedido(args, T) {
+        if (/\b(lo|la|el|los|las) mism[oa]s?\b|lo de siempre|el de siempre|repet\w*|otra vez lo|(la|el) (vez|dia|día) pasad[oa]|(pedido|orden) (anterior|pasad[oa])|la [uú]ltima vez|igual (que|a) (la|el|lo)|de nuevo (lo|el|la)/i.test(String(T.text || ''))) return { ok: true };
+        return {
+            ok: false, reason: 'el cliente no pidió repetir el pedido de la vez pasada',
+            reply: hasCartItems(T.userSession) ? undefined : '🙏 No tengo un pedido abierto tuyo en este momento. ¿Quieres que te repita el de la vez pasada, o me dices qué querías y te lo armo?'
+        };
+    },
+    // Solo se usan datos que de verdad están guardados del pedido anterior de ESE chat (nunca inventados por la IA).
+    usar_datos_anteriores(args, T) {
+        const s = datosEntrega.savedData(T.jid);
+        const key = args.dato === 'todos' ? null : args.dato;
+        const map = { direccion: 'direccion', nombre: 'nombre', telefono: 'telefono', pago: 'pago' };
+        if (s && (key ? s[map[key]] : (s.direccion || s.nombre || s.telefono || s.pago))) return { ok: true };
+        const what = { direccion: 'una dirección', nombre: 'un nombre', telefono: 'un teléfono', pago: 'una forma de pago' }[key] || 'datos';
+        return { ok: false, reason: `no hay ${what} guardados de un pedido anterior`, reply: `Todavía no tengo ${what} tuya guardada de otro pedido 🙏 ¿Me la escribes, por favor?` };
     },
     // confirmar_pedido y cancelar_pedido validan dentro de su ejecutor
     // (resumen final ya en pantalla + confirmación explícita / intención
@@ -561,7 +654,9 @@ const CORE_EXECUTORS = {
             // La dirección que el propio cliente dictó (fijar_direccion) no se
             // vuelve a pedir; la que capturó el captador pasivo sí se
             // reconfirma, igual que en el flujo de reglas.
-            if (o.pickup || T.addressSetThisTurn || (o.address && userSession._agentAddressFromCustomer === o.address)) {
+            if (plugin.datosPorAgente) {
+                await datosEntrega.next(T);
+            } else if (o.pickup || T.addressSetThisTurn || (o.address && userSession._agentAddressFromCustomer === o.address)) {
                 await checkoutHandler.askNextMissingCheckoutField(sock, jid, userSession, ctx);
             } else {
                 await checkoutHandler.handleConfirmOrderChoice(sock, jid, '1', userSession, ctx);
@@ -572,6 +667,13 @@ const CORE_EXECUTORS = {
         }
         if (phase === plugin.postAddPhase) return CORE_EXECUTORS.ir_a_pagar(args, T);
         if (CHECKOUT_DATA_PHASES.has(phase)) { T.checkoutNeedsAdvance = true; return; }
+        // "Confirmado" sin ningún pedido abierto (prueba real 30 nov 2026: el pedido se había borrado): decirlo claro y
+        // ofrecer armarlo, nunca "¿Qué te provoca hoy?" como si no hubiera pasado nada.
+        if (!hasCartItems(userSession) && !plugin.hooks.hasItemInProgress(userSession)) {
+            await say(sock, jid, '🙏 No tengo un pedido abierto tuyo en este momento. ¿Me dices qué querías y te lo armo de una? Si es lo mismo de la vez pasada, dime *"lo mismo de la otra vez"*.', ctx);
+            markPrompted(T);
+            return;
+        }
         // En cualquier otra fase "confirmar" no tiene un significado propio:
         // se deja que el cierre del turno vuelva a mostrar el paso actual.
     },
@@ -606,6 +708,28 @@ const CORE_EXECUTORS = {
         }
         await checkoutHandler.handleCartSummary(sock, jid, userSession, ctx);
         markPrompted(T);
+    },
+
+    async usar_datos_anteriores(args, T) {
+        const r = datosEntrega.useSaved(T.userSession, T.jid, args.dato || 'todos');
+        if (!r.ok) return;
+        if (r.used.includes('direccion')) { T.addressSetThisTurn = true; T.userSession._agentAddressFromCustomer = T.userSession.order.address; }
+        T.checkoutNeedsAdvance = true;
+    },
+
+    async repetir_ultimo_pedido(args, T) {
+        const { sock, jid, userSession, ctx, plugin } = T;
+        const profile = (() => { try { return require('../../services/customerProfileStore').get(process.env.BUSINESS_KEY, jid); } catch (_) { return null; } })();
+        if (!profile) { await sendClarification(T, 'No encuentro un pedido anterior tuyo 🙏 Dime qué te provoca hoy y te lo armo.', null); return; }
+        const cart = require('../modules/recurringCustomer').buildRepeatCart(profile, plugin.catalog.products(ctx));
+        if (!cart.items.length) { await say(sock, jid, 'Lo que pediste la última vez ya no está disponible 😅 Dime qué te provoca hoy.', ctx); markPrompted(T); return; }
+        const notes = [];
+        for (const c of cart.changed) notes.push(`💲 El precio de *${c.nombre}* cambió: antes ${money(c.antes)}, ahora ${money(c.ahora)}.`);
+        for (const m of cart.missing) notes.push(`⚠️ *${m}* ya no está disponible, lo dejé fuera.`);
+        if (notes.length) await say(sock, jid, notes.join('\n'), ctx);
+        const carrito = ensureCarrito(userSession);
+        for (const it of cart.items) carrito.push({ ...it });
+        T.cartChanged = true;
     },
 
     async fijar_direccion(args, T) {
@@ -709,13 +833,36 @@ const CORE_EXECUTORS = {
         }
         const unique = [...new Set(items)];
         const offer = priceOfferPlan(T, unique);
+        // Sabor que nombró ("un litro de fresa"): se confirma que existe o se dice claro que hoy no hay.
+        let flavor = null;
+        if (args.sabor && typeof T.plugin.hooks.checkFlavor === 'function') {
+            const f = T.plugin.hooks.checkFlavor(String(args.sabor).slice(0, 40), T);
+            if (f && f.name) flavor = f.name;
+            else if (f && f.missing) {
+                await say(T.sock, T.jid, `😕 Hoy no tenemos *${String(args.sabor).slice(0, 40)}*.${f.available && f.available.length ? `\nLos sabores de hoy son: ${f.available.join(', ')}.` : ''}`, T.ctx);
+            }
+        }
         if (offer && offer.kind === 'choose') {
             // Varios productos pedibles: precios numerados + "¿cuál te preparo?"
             // (un "1"/"la primera" se resuelve contra ESTA lista).
             await sendClarification(T, T.plugin.intent.texts.chooseAfterPrice, offer.items);
         } else if (unique.length) {
-            const lines = unique.map(p => `• *${nameOf(p)}* — ${money(priceOf(p))}`);
-            await say(T.sock, T.jid, `💰 Precios:\n\n${lines.join('\n')}`, T.ctx);
+            // Respuesta directa y fácil (Johan, 20 nov 2026): "el litro vale 24 mil, cualquier sabor vale lo mismo". Si
+            // vuelve a preguntar lo mismo, no quedó claro: se repite con amabilidad ("¡Claro que sí!"), nunca "como te decía",
+            // que suena a regaño (Johan: el bot es vendedor y ayuda, no hace sentir mal a nadie).
+            const asked = new Set(T.userSession._pricesAsked || []);
+            const note = (p) => (typeof T.plugin.hooks.priceNote === 'function' ? T.plugin.hooks.priceNote(p) : '');
+            let msg;
+            if (unique.length === 1) {
+                const p = unique[0];
+                const again = asked.has(nameOf(p));
+                const n = note(p);
+                msg = `💰 ${again ? '¡Claro que sí! 😊 ' : ''}*${nameOf(p)}*${flavor ? ` de *${flavor}*` : ''} vale *${money(priceOf(p))}*${n ? ` (${n})` : ''}.`;
+            } else {
+                msg = `💰 Precios:\n\n${unique.map(p => { const n = note(p); return `• *${nameOf(p)}* — ${money(priceOf(p))}${n ? ` (${n})` : ''}`; }).join('\n')}`;
+            }
+            await say(T.sock, T.jid, msg, T.ctx);
+            T.userSession._pricesAsked = [...new Set([...asked, ...unique.map(nameOf)])].slice(-20);
             T.userSession.lastMentionedProducts = unique.map(nameOf);
         }
         if (notFound.length) await say(T.sock, T.jid, `😅 No encontré *${notFound.join(', ')}* en el menú.`, T.ctx);
@@ -726,8 +873,8 @@ const CORE_EXECUTORS = {
         } else if (offer.kind === 'confirm') {
             // Solo preguntó el precio: se confirma, nunca se deja suelto.
             const name = nameOf(offer.items[0]);
-            T.userSession._agentPendingOffer = { producto: name, at: Date.now() };
-            await say(T.sock, T.jid, T.plugin.intent.texts.confirmAfterPrice(name), T.ctx);
+            T.userSession._agentPendingOffer = { producto: name, sabores: flavor ? [flavor] : undefined, at: Date.now() };
+            await say(T.sock, T.jid, T.plugin.intent.texts.confirmAfterPrice(name, flavor), T.ctx);
             markPrompted(T);
         }
     },
@@ -812,6 +959,11 @@ const CORE_EXECUTORS = {
             if (!item) item = { NombreProducto: G.sanitizeFreeText(String(o), 60), _soloTexto: true };
             if (!opts.some(x => norm(nameOf(x)) === norm(nameOf(item)))) opts.push(item);
         }
+        // Volver a hacer la MISMA pregunta = el bot no le entendió la respuesta (el bucle que hace cancelar).
+        if (escalationPolicy.isRepeatedQuestion(args.pregunta, lastBotText(T)) && noteMiss(T, 'volvió a hacer la misma pregunta')) {
+            await escalateForMisses(T);
+            return;
+        }
         // Nivel 2 automático: 4 turnos seguidos de aclaraciones sin que el
         // cliente pueda avanzar = algo que la IA no está logrando resolver.
         if (!T.countedClarify) {
@@ -826,6 +978,7 @@ const CORE_EXECUTORS = {
     },
 
     async escalar_a_humano(args, T) {
+        T.escalationReason = args.razon || null;
         await escalate(T, String(args.motivo || 'El cliente necesita a una persona').slice(0, 200));
     },
 
@@ -846,16 +999,28 @@ const CORE_EXECUTORS = {
 
     async saludar(args, T) {
         const { sock, jid, userSession, ctx, plugin } = T;
-        // Mismo comportamiento que el saludo en handler.js (paso 7): vuelve a
-        // la fase inicial y muestra la bienvenida; showWelcome descarta el
-        // producto a medio armar y el carrito se conserva. Replay real: un
-        // "hola" a mitad de pedido casi siempre era el cliente empezando de
-        // nuevo ("hola" -> "1" -> "1"), así que se mantiene esa semántica.
+        // Saludo A MITAD de un pedido (29 nov 2026, pedido real: "se equivoca, vuelve y saluda"): el cliente solo está
+        // siendo amable o retomando la charla. NO se reinicia nada - ni la fase, ni el producto que se está armando,
+        // ni el carrito ni los datos de entrega. Un saludo corto y se sigue donde iba. Para empezar de cero está
+        // cancelar_pedido.
+        if (hasCartItems(userSession) || plugin.hooks.hasItemInProgress(userSession)) {
+            if (typeof plugin.hooks.greetShort === 'function') await plugin.hooks.greetShort(T);
+            else await say(sock, jid, '¡Hola! 😊', ctx);
+            T.greeted = true;
+            // Si el saludo vino solo (sin otra herramienta en el turno), se le recuerda en qué va el pedido.
+            if (T.callCount <= 1) {
+                if (plugin.hooks.hasItemInProgress(userSession)) await plugin.hooks.showCartWhileBuilding(T);
+                else await say(sock, jid, 'Seguimos con tu pedido, lo tengo guardado 😊 ¿Qué más te anoto o te ayudo a terminarlo?', ctx);
+                markPrompted(T);
+            }
+            return;
+        }
+        // Sin pedido en curso: vuelve a la fase inicial y muestra la bienvenida (mismo comportamiento que el saludo en
+        // handler.js). Solo "hola": el resto del mensaje (si traía un pedido) lo manejan las otras herramientas que la
+        // IA llamó en este mismo turno.
         userSession.phase = plugin.flow.getInitialPhase();
         userSession.errorCount = 0;
         plugin.hooks.resetPluginState(userSession);
-        // Solo "hola": el resto del mensaje (si traía un pedido) lo manejan
-        // las otras herramientas que la IA llamó en este mismo turno.
         // Saludo CON pedido ("hola, quiero una copa..."): un saludo corto y
         // directo al pedido - no el menú de bienvenida con opciones numeradas
         // (feedback de la dueña de Mundo Helados, 3 oct 2026: "si el bot no le
@@ -876,9 +1041,17 @@ const CORE_EXECUTORS = {
         // pedido ("ya te quité...", "te anoté...") - los cambios solo los hace
         // una herramienta real, y su propio mensaje lo confirma. Una frase así
         // en texto libre sería una promesa sin respaldo en el carrito.
-        const claimsAction = /\b(ya\s+)?(agregu[eé]|anot[eé]|quit[eé]|elimin[eé]|borr[eé]|cambi[eé]|he\s+(quitado|agregado|anotado|eliminado|cambiado|borrado)|no\s+(agregar[eé]|pondr[eé])|qued[oó]\s+(anotad|agregad|quitad|registrad))/i;
-        const texto = G.sanitizeFreeText(args.texto, 300)
-            .split(/(?<=[.!?])\s+/).filter(s => !claimsAction.test(s)).join(' ').trim();
+        const claimsAction = /\b(ya\s+)?(agregu[eé]|anot[eé]|quit[eé]|elimin[eé]|borr[eé]|cambi[eé]|ajust[eé]|modifiqu[eé]|actualic[eé]|organic[eé]|separ[eé]|puse|dej[eé]\s+(listo|anotad|los|las|lo|la)|he\s+(quitado|agregado|anotado|eliminado|cambiado|borrado|ajustado|puesto)|no\s+(agregar[eé]|pondr[eé])|qued[oó]\s+(anotad|agregad|quitad|registrad|ajustad|list))/i;
+        // Prueba real (20 nov 2026): "Ya te ajusté los sabores para que cada litro sea diferente" sin que nada cambiara.
+        // UNA sola pregunta por mensaje (lo que le gustó a la dueña de Mundo Helados: el bot le seguía el hilo con una
+        // pregunta corta, no con varias). Se queda la primera.
+        let asked = false;
+        // Corto (3 dic 2026, cliente real de Mundo Helados: "esto es mucho texto"): máximo 2 frases.
+        const texto = G.sanitizeFreeText(args.texto, 220)
+            .split(/(?<=[.!?])\s+/).filter(s => !claimsAction.test(s))
+            .filter(s => { if (!/\?\s*\S{0,3}$/.test(s)) return true; if (asked) return false; asked = true; return true; })
+            .slice(0, 2)
+            .join(' ').trim();
         if (!texto) return;
         await say(T.sock, T.jid, texto, T.ctx);
     }
@@ -941,16 +1114,29 @@ async function flushPlainAdds(T, navigatingNext) {
     }
 }
 
+/**
+ * Siguiente paso de los datos de entrega. Con `plugin.datosPorAgente` (versión 2) los pide el agente en un solo mensaje
+ * y usa lo que ya sabe (v2/datosEntrega.js); si no, el paso de siempre del formulario (checkoutHandler).
+ */
+async function advanceCheckout(T) {
+    if (T.plugin.datosPorAgente) return datosEntrega.next(T);
+    return checkoutHandler.askNextMissingCheckoutField(T.sock, T.jid, T.userSession, T.ctx);
+}
+
 async function closeTurn(T) {
     const { sock, jid, userSession, ctx, plugin } = T;
     if (T.ended) return;
 
     await flushPlainAdds(T, false);
 
+    // El negocio cierra lo que el turno dejó a medias y no necesita al cliente (heladería: sin número explícito, la
+    // cantidad es 1 y no se pregunta "¿cuántas unidades?" - pedido de Johan, 29 nov 2026).
+    if (typeof plugin.hooks.settleTurn === 'function') await plugin.hooks.settleTurn(T);
+
     // En el resumen del carrito (CONFIRM_ORDER), mandar los datos de entrega
     // equivale a confirmar el carrito ("adelantó la dirección").
     if (T.checkoutNeedsAdvance && !T.checkoutAdvanced && T.startPhase === PHASE.CONFIRM_ORDER && userSession.phase === PHASE.CONFIRM_ORDER && T.addressSetThisTurn) {
-        await checkoutHandler.askNextMissingCheckoutField(sock, jid, userSession, ctx);
+        await advanceCheckout(T);
         T.checkoutAdvanced = true;
         markPrompted(T);
     }
@@ -958,7 +1144,7 @@ async function closeTurn(T) {
     // Datos de entrega recibidos en plena etapa de checkout: pedir el
     // siguiente que falte (o mostrar el resumen final).
     if (T.checkoutNeedsAdvance && !T.checkoutAdvanced && CHECKOUT_DATA_PHASES.has(userSession.phase)) {
-        await checkoutHandler.askNextMissingCheckoutField(sock, jid, userSession, ctx);
+        await advanceCheckout(T);
         markPrompted(T);
     }
 
@@ -997,9 +1183,9 @@ async function closeTurn(T) {
         } else if (phase === PHASE.CONFIRM_ORDER && T.sentSomething()) {
             await checkoutHandler.handleCartSummary(sock, jid, userSession, ctx);
         } else if (CHECKOUT_DATA_PHASES.has(phase) && phase !== PHASE.FINALIZE_ORDER) {
-            await checkoutHandler.askNextMissingCheckoutField(sock, jid, userSession, ctx);
+            await advanceCheckout(T);
         } else if (phase === PHASE.FINALIZE_ORDER && T.sentSomething() === false) {
-            await checkoutHandler.askNextMissingCheckoutField(sock, jid, userSession, ctx);
+            await advanceCheckout(T);
         }
     }
 
@@ -1043,7 +1229,10 @@ function orderForCustomer(messages, T) {
 async function flushOutbox(T, realSock, outbox, turnStartIso) {
     const { jid, ctx, plugin } = T;
     if (ctx.__agentBufferingJids) ctx.__agentBufferingJids.delete(jid);
-    if (!outbox.length) return;
+    if (!outbox.length) {
+        if (!T.escalated) replyAudit.auditTurn({ jid, phase: T.userSession && T.userSession.phase, customerText: T.text, replies: [] });
+        return;
+    }
     let final = outbox;
     try {
         const presented = plugin.hooks.present(outbox.map(m => ({ ...m })), T);
@@ -1051,10 +1240,61 @@ async function flushOutbox(T, realSock, outbox, turnStartIso) {
     } catch (e) {
         logger.error(`[${plugin.logTag}] ${jid} error presentando la respuesta, se envía tal cual: ${e.message}`);
     }
+    // Tono del cliente (corto si va de afán, de usted si es formal): solo cortesía, nunca datos del pedido.
+    if (plugin.styleAdaptation !== false) {
+        try {
+            const style = conversationStyle.detectStyle(customerTexts(T));
+            if (T.userSession) T.userSession.estiloCliente = style;
+            const adapted = conversationStyle.adaptMessages(final, style, { customerText: T.text });
+            if (Array.isArray(adapted) && adapted.length) final = adapted;
+        } catch (e) {
+            logger.warn(`[${plugin.logTag}] ${jid} no se pudo ajustar el tono, se envía tal cual: ${e.message}`);
+        }
+    }
     // El historial registró el texto crudo (say lo anota al "enviar"): se
     // reemplaza por lo que el cliente de verdad va a ver.
     try { chatHistory.removeBotMessagesSince(jid, turnStartIso); } catch (_) { /* best-effort */ }
     try { await require('../../services/bot_core').sendTypingIndicator(realSock, jid); } catch (_) { /* opcional */ }
+    // El volteo (services/conversationWriter): la IA escribe la respuesta como vendedor con los datos verdaderos del
+    // sistema; lo estructurado (resumen, total, pago, imágenes) va tal cual. Si algo no cuadra, va la versión segura.
+    if (!T.escalated && conversationWriter.enabled(plugin)) {
+        try {
+            const biz = process.env.BUSINESS_KEY;
+            const style = (T.userSession && T.userSession.estiloCliente) || 'neutral';
+            let extra = `ESTILO DEL CLIENTE: ${conversationStyle.describe(style)}`;
+            if (plugin.customerMemory !== false && biz) {
+                try {
+                    extra += `\nCLIENTE: ${customerMemory.describeCustomer(biz, jid)}`;
+                    const ex = customerMemory.ownerExamples(biz);
+                    if (ex.length) extra += `\nASÍ ESCRIBE LA DUEÑA (imita el tono, nunca copies datos): ${ex.map(e => `"${e}"`).join(' · ')}`;
+                } catch (_) { /* sin memoria: sigue */ }
+            }
+            const lastBot = [...recentHistory(jid)].reverse().find(m => m.fromMe);
+            const r = await conversationWriter.rewrite({
+                messages: final, customerText: String(T.text || ''), history: describeHistory(jid),
+                lastBotText: lastBot ? lastBot.text : '', extra, plugin,
+                businessName: (require('../../config/env.loader').business || {}).name,
+                model: ctx.__writerModel,
+                // Fuente de verdad para las cifras: lo que dijo el sistema en este turno + el catálogo completo
+                // (precios de productos y toppings). Prueba real 20 nov: "La Copa Unicornio ($13.000) trae…" se
+                // descartaba solo porque ese precio no salió en este turno, aunque es el del catálogo.
+                sourceTexts: [
+                    ...outbox.filter(m => typeof m.content === 'string').map(m => m.content),
+                    ...catalogLines(plugin, ctx)
+                ]
+            });
+            if (r.rewritten) final = r.messages;
+            else if (r.reason && r.reason !== 'nada que reescribir') logger.info(`[${plugin.logTag}] ${jid} respuesta segura (${r.reason})`);
+        } catch (e) {
+            logger.warn(`[${plugin.logTag}] ${jid} el redactor falló, se envía la versión segura: ${e.message}`);
+        }
+    }
+    // Reglas fijas del negocio (v2/reglasFijas.js): el último filtro, después de la IA y del redactor.
+    if (plugin.reglasFijas) {
+        try { final = reglasFijas.aplicar(final, { ...plugin.reglasFijas, sinPreguntaDeCantidad: !!T.qtyDefaulted }); } catch (e) { logger.warn(`[${plugin.logTag}] ${jid} reglas fijas: ${e.message}`); }
+    }
+    // Detector de humo (services/replyAudit): anota lo sospechoso para la revisión diaria; no cambia lo que se envía.
+    replyAudit.auditTurn({ jid, phase: T.userSession && T.userSession.phase, customerText: T.text, replies: final });
     const writingMs = Number(process.env.TIME_WRITING_SIMULATION_MS || process.env.WRITING_SIMULATION_MS || 900) || 900;
     await new Promise(r => setTimeout(r, Math.min(writingMs, 1500)));
     for (const m of final) {
@@ -1181,8 +1421,28 @@ function createCartAgent(plugin) {
         } catch (_) { /* nunca romper el turno por una traza */ }
     }
 
+    /** Ficha del cliente y ejemplos de la dueña (services/customerMemory): unas líneas, una lectura SQLite. */
+    function memoryLines(jid) {
+        if (plugin.customerMemory === false || !process.env.BUSINESS_KEY) return '';
+        try {
+            const biz = process.env.BUSINESS_KEY;
+            const examples = customerMemory.ownerExamples(biz);
+            const ex = examples.length
+                ? `\n\nASÍ RESPONDE LA DUEÑA (ejemplos reales: imita el TONO en tus textos libres, nunca copies datos):\n${examples.map(e => `- "${e}"`).join('\n')}`
+                : '';
+            const saved = plugin.datosPorAgente ? datosEntrega.describeForAgent(jid) : '';
+            return `\n\nCLIENTE: ${customerMemory.describeCustomer(biz, jid)}${saved}${ex}`;
+        } catch (e) {
+            logger.warn(`[${plugin.logTag}] memoria del cliente no disponible: ${e.message}`);
+            return '';
+        }
+    }
+
     function buildUserContent(userSession, jid, text) {
-        return `ESTADO DEL PEDIDO:\n${plugin.describeState(userSession)}\n\nHISTORIAL RECIENTE (más viejo arriba):\n${describeHistory(jid)}\n\nMENSAJE NUEVO DEL CLIENTE:\n"${text}"`;
+        const pastCustomer = recentHistory(jid).filter(m => !m.fromMe).slice(-6).map(m => m.text);
+        const style = conversationStyle.detectStyle([text, ...pastCustomer]);
+        const styleLine = plugin.styleAdaptation === false ? '' : `\n\nESTILO DEL CLIENTE: ${conversationStyle.describe(style)} (Aplica a tus textos libres, como responder_breve.)`;
+        return `ESTADO DEL PEDIDO:\n${plugin.describeState(userSession)}${styleLine}${memoryLines(jid)}\n\nHISTORIAL RECIENTE (más viejo arriba):\n${describeHistory(jid)}\n\nMENSAJE NUEVO DEL CLIENTE:\n"${text}"`;
     }
 
     /**
@@ -1242,6 +1502,8 @@ function createCartAgent(plugin) {
             userSession._agentPendingOptionsText = null;
             userSession._agentPendingOffer = null;
             emitTrace({ jid, text, path: 'fallback-legacy', phase, latencyMs: Date.now() - t0 });
+            replyAudit.auditTurn({ jid, phase, customerText: text, path: 'fallback-legacy' });
+            await alertOwnerIfAiDown(sock, ctx);
             return false;
         }
         // Las opciones numeradas pendientes ya se le mostraron a la IA en este
@@ -1336,6 +1598,11 @@ function createCartAgent(plugin) {
                 if (g && g.ok === false) {
                     logger.warn(`[${plugin.logTag}] ${jid} ${c.name} BLOQUEADA por grounding (${(EFFECTS[c.name] || []).join('/')}): ${g.reason}`);
                     safetyEvent('grounding_blocked', jid, phase, c.name);
+                    if (c.name === 'escalar_a_humano' && noteMiss(T, 'pidió algo que el bot no resuelve')) {
+                        await escalateForMisses(T);
+                        executed.push(`${c.name}!no_entiende`);
+                        continue;
+                    }
                     if (g.reply) await sendClarification(T, g.reply, null);
                     executed.push(`${c.name}!blocked`);
                     continue;
@@ -1345,7 +1612,13 @@ function createCartAgent(plugin) {
             } catch (e) {
                 logger.error(`[${plugin.logTag}] ${jid} herramienta ${c.name} falló: ${e.stack || e.message}`);
                 executed.push(`${c.name}!error`);
+                if (!T.ended && noteMiss(T, `falló ${c.name}`)) await escalateForMisses(T);
             }
+        }
+        // No encontró lo que pidió por segunda vez seguida: en vez de otro "no lo encuentro", pasa a la dueña.
+        if (T.notFound && !T.ended && noteMiss(T, 'no encontró lo que el cliente pidió')) {
+            if (buffering) outbox.length = 0;
+            await escalateForMisses(T);
         }
         try {
             await closeTurn(T);
@@ -1353,7 +1626,21 @@ function createCartAgent(plugin) {
             if (buffering) await flushOutbox(T, sock, outbox, turnStartIso);
         }
 
+        // Memoria del cliente (sin su texto): estilo y cómo quedó la conversación. Después de responder: no demora nada.
+        if (plugin.customerMemory !== false && process.env.BUSINESS_KEY) {
+            try {
+                const ok = (n) => executed.includes(n);
+                const outcome = T.escalated ? 'escalado'
+                    : (ok('confirmar_pedido') && userSession.phase !== phase && !(userSession.carrito || []).length) ? 'pidio'
+                        : (executed.length && executed.every(n => /^(responder_pregunta|informar_precios|saludar|responder_breve)/.test(n))) ? 'pregunto'
+                            : 'conversando';
+                customerMemory.recordTurn(process.env.BUSINESS_KEY, jid, { style: userSession.estiloCliente, outcome });
+            } catch (e) {
+                logger.warn(`[${plugin.logTag}] ${jid} no se pudo guardar la memoria del cliente: ${e.message}`);
+            }
+        }
         if (!T.clarified) userSession._agentClarifyStreak = 0;
+        if (!T.missWhy && !T.escalated) userSession._agentMissStreak = 0;
         if (!T.escalated && !T.notFound) userSession.errorCount = 0;
         if (T.notFound && !T.prompted) userSession.errorCount = (userSession.errorCount || 0) + 1;
 

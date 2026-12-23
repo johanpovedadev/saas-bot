@@ -14,6 +14,7 @@ const envConfig = require('../../config/env.loader');
 const frustrationService = require('../../services/frustrationService');
 const mutedStore = require('../../services/mutedStore');
 const waitingHumanStore = require('../../services/waitingHumanStore');
+const settingsStore = require('../../services/settingsStore');
 
 /**
  * Obtiene los JIDs de los administradores
@@ -31,7 +32,13 @@ function getAdminJids(ctx = {}) {
     if (envConfig.admin?.business_admin_jids?.length) admins.push(...envConfig.admin.business_admin_jids);
     if (envConfig.admin?.system_admin_jids?.length) admins.push(...envConfig.admin.system_admin_jids);
     if (envConfig.admin?.orders_admin_jids?.length) admins.push(...envConfig.admin.orders_admin_jids);
-    
+    // Números puestos por el dueño en Lion Platform (29 nov 2026): también son admins, para que el bot no los atienda
+    // como clientes apenas se cambian desde el panel.
+    for (const role of ['business', 'orders', 'safetyNet']) {
+        const fromPanel = settingsStore.numbersFor(role);
+        if (fromPanel) admins.push(...fromPanel);
+    }
+
     // 2. Desde .env (compatibilidad hacia atrás)
     if (process.env.ADMIN_JID) admins.push(process.env.ADMIN_JID);
     if (process.env.SOCIA_JID) admins.push(process.env.SOCIA_JID);

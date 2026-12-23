@@ -109,7 +109,11 @@ function rewriteToppingsPrompt(text, answeredLater) {
     // Conserva la confirmación de lo anterior ("✅ Sabores: *...*.", "✅
     // Sabores unidad *2*: *Lulo*.").
     const first = text.split('\n')[0];
-    const confirm = /^✅ Sabores/.test(first) ? first : '';
+    // Producto sin sabores que empieza directo en toppings ("🍦 *Fresas con Crema Sencillas* seleccionado."): el nombre
+    // se conserva. Frases reales 30 nov 2026: con "una de 18 y una de 16", al pasar a la segunda solo salía "¿Le agregamos
+    // toppings?" justo después de "Sin toppings", y el cliente no sabía para cuál era.
+    const sel = (first.match(/^🍦 \*(.+?)\* seleccionad/) || [])[1];
+    const confirm = /^✅ Sabores/.test(first) ? first : (sel ? `🍦 Seguimos con *${sel}*.` : '');
     if (answeredLater) return confirm || null;
     // Regla de Johan (6 oct 2026): al preguntar por toppings se envía la lista COMPLETA con precios, aclarando que son
     // opcionales y tienen costo adicional (sin códigos T1..: el cliente los pide por nombre).
@@ -118,7 +122,8 @@ function rewriteToppingsPrompt(text, answeredLater) {
 }
 
 function rewriteToppingsList(text) {
-    // El cliente PIDIÓ la lista: se muestra, sin códigos.
+    // El cliente PIDIÓ la lista: se muestra, sin códigos. Johan (3 dic 2026): la lista de toppings SÍ va completa,
+    // un topping por renglón (es lo único que no se acorta).
     const unidad = (text.match(/📍 \*Toppings disponibles \(unidad (\d+)\):\*/) || [])[1];
     // Johan (5 nov 2026): la lista es larga y el "o *no*" quedaba al final, donde muchos no llegan. Lo que tiene que
     // hacer el cliente va ARRIBA, antes de la lista (y se repite al final).
@@ -181,6 +186,8 @@ function stripInstructions(text) {
         .replace(/Escribe el \*número\* del producto que deseas \*quitar\*\./, '¿Cuál quieres quitar?')
         .replace(/\n*_?Escribe el número de la opción[^\n]*_?/g, '')
         .replace(/\n*_Tip:[^\n]*_/g, '')
+        // "Ejemplo: s2 s2" son códigos: con el agente el cliente escribe el sabor como habla.
+        .replace(/\s*_?Los sabores pueden repetirse o ser distintos\. Ejemplo:[^\n]*_?/g, '')
         .replace(/ ?Escribe \*men[uú]\* para (ver|empezar)[^.\n]*\.?/gi, ' Si quieres te muestro el menú 🍦')
         .replace(/ ?¿Deseas pedirlo\? Escribe \*1\* para agregarlo/g, ' ¿Te lo agrego?')
         .replace(/ Escribe el nombre del producto\./g, '')

@@ -120,7 +120,6 @@ function forbiddenIn(log) {
             postedOrders = 0;
             const { log, s } = await conversation([
                 ['Hola, quiero una copa osito de fresa, chocolate y lulo con oreo, es para recoger', [C('saludar'), C('agregar_producto', { producto: 'Copa Osito', sabores: ['Fresa', 'Chocolate', 'Lulo'], toppings: ['galletas oreo'] }), C('fijar_recogida_en_local')]],
-                ['solo una', [C('fijar_cantidad', { cantidad: 1 })]],
                 ['listo, eso es todo', [C('ir_a_pagar')]],
                 ['sí', [C('confirmar_pedido')]],
                 ['Ana Gómez, 3001234567, nequi', [C('fijar_nombre', { nombre: 'Ana Gómez' }), C('fijar_telefono', { telefono: '3001234567' }), C('fijar_metodo_pago', { metodo: 'transferencia' })]],
@@ -128,11 +127,14 @@ function forbiddenIn(log) {
             ]);
             const first = log[0].sent.join('\n');
             check(forbiddenIn(log).length === 0, `1) ningún mensaje le pide al cliente leer menús, números ni códigos (${forbiddenIn(log).join(' | ') || 'ok'})`);
-            check(!/Ver nuestro menú y hacer un pedido|\[imagen\]/.test(first), '1) "hola + pedido": saludo corto, sin menú de bienvenida ni imágenes');
+            check(!/Ver nuestro menú y hacer un pedido/.test(first), '1) "hola + pedido": saludo corto, sin el menú de bienvenida numerado');
+            // Johan (3 dic 2026): cuando piden un pedido, SÍ van las 2 fotos del menú (una vez por conversación).
+            check((first.match(/\[imagen\]/g) || []).length === 2, '1) "hola + pedido": manda las 2 fotos del menú una vez');
+            check(!log.slice(1).some((t) => /\[imagen\]/.test(t.sent.join('\n'))), '1) en el resto de la conversación no repite las fotos');
             check(!/¿Le agregamos algún topping/.test(first), '1) no pregunta por toppings: el cliente ya dijo "con oreo"');
-            check(/Toppings:[\s\S]*oreo/.test(first) && /¿Cuántas unidades/.test(first), '1) confirma lo que entendió y pregunta SOLO lo que falta (cantidad)');
+            check(/Toppings:[\s\S]*oreo/.test(first) && !/¿Cuántas unidades/.test(first), '1) confirma lo que entendió y NO pregunta la cantidad (es 1)');
             check(postedOrders === 1 && (s.carrito || []).length === 0, '1) el pedido se envió al negocio');
-            const resumen = log[4].sent.join('\n');
+            const resumen = log[3].sent.join('\n');
             check(/\$\s14\.500/.test(resumen) && /Respóndeme \*sí\*/.test(resumen), '1) resumen final con el precio del catálogo ($13.000 + oreo $1.500) y confirmación natural');
         }
 
@@ -148,7 +150,7 @@ function forbiddenIn(log) {
             check(forbiddenIn(log).length === 0, `2) sin instrucciones en toda la conversación (${forbiddenIn(log).join(' | ') || 'ok'})`);
             check(/¿De qué sabores la quieres\?/.test(log[2].sent.join('\n')) && !/¿Quieres que te agregue/.test(log[2].sent.join('\n')),
                 '2) "dame una entonces" tras hablar de la Copa Osito: la arma de una (no pregunta "¿quieres que te agregue...?")');
-            check(s.heladoFlow && s.heladoFlow.saboresSeleccionados.length === 3 && s.phase === PHASE.HELADO_QUANTITY, '2) "de vainilla toda" llena los 3 sabores y "sin nada" pasa a la cantidad');
+            check(!s.heladoFlow && s.carrito.length === 1 && s.carrito[0].sabores.length === 3 && (s.carrito[0].cantidad || 1) === 1, '2) "de vainilla toda" llena los 3 sabores y "sin nada" la deja en el pedido (1 unidad, sin preguntar)');
         }
 
         // ---- 3) Dos unidades distintas, pregunta en medio y lista pedida ----

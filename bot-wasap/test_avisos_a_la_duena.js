@@ -13,10 +13,10 @@ const envConfig = require('./config/env.loader');
 const notificationService = require('./services/notificationService');
 const ownerMessages = require('./services/ownerMessages');
 
-const DUENA = '573136939663@c.us';
-const PEDIDOS = '573228246114@c.us';
+const DUENA = '573000001208@c.us';
+const PEDIDOS = '573000001216@c.us';
 const JOHAN = '573138777115@c.us';
-const CLIENTE = '573163001122@c.us';
+const CLIENTE = '573000001212@c.us';
 const LID = '184422660526302@lid';
 
 let failures = 0;
@@ -54,9 +54,9 @@ const ctxCon = (session) => ({ sessions: { [CLIENTE]: session } });
     const session = { order: { name: 'Ana Gómez' }, carrito: [{ nombre: 'Copa Osito', cantidad: 2, precio: 12000 }, { nombre: 'Cono', cantidad: 1, precio: 4000 }] };
     await notificationService.notifyHumanNeeded(sock, ctxCon(session), { jid: CLIENTE, kind: 'persona', said: 'quiero hablar con alguien, mi pedido no llegó', reason: 'Pidió hablar con una persona', now: 1000 });
     const msg = to(sock, PEDIDOS)[0] || '';
-    check(/Ana Gómez/.test(msg) && /\+57 316 300 1122/.test(msg), '3) trae el nombre y el número legible (+57 316 300 1122)');
+    check(/Ana Gómez/.test(msg) && /\+57 300 000 1212/.test(msg), '3) trae el nombre y el número legible (+57 300 000 1212)');
     check(/mi pedido no llegó/.test(msg) && /2x Copa Osito, 1x Cono/.test(msg) && /\$28\.000/.test(msg), '3) trae lo que dijo y lo que llevaba pedido con el total');
-    check(/Por qué te aviso: Pidió hablar con una persona/.test(msg) && /https:\/\/wa\.me\/573163001122/.test(msg), '3) trae el motivo y el link para responderle');
+    check(/Por qué te aviso: Pidió hablar con una persona/.test(msg) && /https:\/\/wa\.me\/573000001212/.test(msg), '3) trae el motivo y el link para responderle');
     check(!/@c\.us|errorCount|Cliente frustrado|Ultimo mensaje/.test(msg), '3) no deja textos internos ni el identificador crudo @c.us');
     check(to(sock, DUENA).length === 0, '3) llega a quien atiende los pedidos y no se duplica a la dueña');
 

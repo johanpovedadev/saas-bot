@@ -12,6 +12,7 @@ const { logger } = require('../utils/logger');
 const sessionService = require('./sessionService');
 const pilatesRoster = require('./pilatesRoster');
 const PHASE = require('../utils/phases');
+const pilatesStore = require('./pilatesStore');
 const { sendStaggered, pickRandom } = require('./humanBroadcast');
 
 // Variantes de redaccion del mismo mensaje — nunca el mismo texto exacto
@@ -22,7 +23,7 @@ const { sendStaggered, pickRandom } = require('./humanBroadcast');
 // sus propias palabras (ver handleSaturdayReply) y Bri lo gestiona directo.
 const MESSAGE_VARIANTS = [
     (nombre, dayLabel, timeLabel) =>
-        `¡Hola ${nombre}! 🧘‍♀️ Estoy armando tu semana ideal — ¿seguimos con ${dayLabel} ${timeLabel} como siempre, o preferís otro horario?`,
+        `¡Hola ${nombre}! 🧘‍♀️ Estoy armando tu semana ideal — ¿seguimos con ${dayLabel} ${timeLabel} como siempre, o prefieres otro horario?`,
     (nombre, dayLabel, timeLabel) =>
         `¡Hola ${nombre}! 🧘‍♀️ Ya casi cierro la agenda de la próxima semana — ¿tu clase de ${dayLabel} ${timeLabel} sigue en pie, o la movemos?`,
     (nombre, dayLabel, timeLabel) =>
@@ -49,7 +50,47 @@ function buildCampaignMessage(client, dayLabel, timeLabel) {
  * no esperar minutos reales) — en produccion se usa el default de
  * sendStaggered (1-5 min).
  */
+/** Lunes (YYYY-MM-DD local) de la semana que contiene `now`. */
+function mondayOf(now) {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12);
+    d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+    return d;
+}
+
+function isoOf(d) {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** Las clases de ESTA semana de la clienta, llevadas a la semana que viene: [{ fecha, start }]. */
+function nextWeekPlan(jid, now = new Date()) {
+    const mon = mondayOf(now);
+    const sun = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + 6, 12);
+    const seen = new Set();
+    const out = [];
+    for (const b of pilatesStore.getBookingsForJidBetween(jid, isoOf(mon), isoOf(sun))) {
+        const d = new Date(`${b.date_iso}T12:00:00`);
+        const next = isoOf(new Date(d.getFullYear(), d.getMonth(), d.getDate() + 7, 12));
+        const key = `${next} ${b.start_time}`;
+        if (!seen.has(key)) { seen.add(key); out.push({ fecha: next, start: b.start_time }); }
+    }
+    return out;
+}
+
+/** Bri, 3 dic 2026: "¿las mismas clases y horarios de esta semana? sí/no". */
+function buildWeekMessage(nombre, plan) {
+    const agent = require('../handlers/flows/pilates.agent');
+    const first = String(nombre || '').trim().split(/\s+/)[0];
+    const hola = `¡Hola${first ? ` ${first}` : ''}! 🧘‍♀️`;
+    if (!plan.length) return `${hola} ¿Qué días y a qué hora quieres tus clases la próxima semana? (lunes, miércoles o viernes)`;
+    return `${hola} ¿Te dejo las mismas clases y horarios de esta semana?\n${plan.map((c) => `• *${agent.dateLabel(c.fecha)} ${agent.timeLabel(c.start)}*`).join('\n')}\nResponde *sí* o *no*.`;
+}
+
+function pilatesAgentOn() {
+    try { return require('../handlers/agent/agentRegistry').active() === require('../handlers/flows/pilates.agent'); } catch (_) { return false; }
+}
+
 async function runSaturdayCampaign(sock, ctx, opts = {}) {
+    if (opts.agent || (opts.agent === undefined && pilatesAgentOn())) return runWeekConfirmation(sock, ctx, opts);
     const pilcFlow = require('../handlers/flows/pilates_clientas.flow.js');
     const { AVAILABLE_DAYS, SLOTS, matchDay, slotKey, extractTimeKey } = pilcFlow._internal;
 
@@ -75,6 +116,27 @@ async function runSaturdayCampaign(sock, ctx, opts = {}) {
     return result;
 }
 
+/** Con el agente encendido: la pregunta cerrada de Bri, y la respuesta la atiende el agente (closedFlows "semana"). */
+async function runWeekConfirmation(sock, ctx, opts = {}) {
+    const send = opts.say || say;
+    const now = opts.now ? opts.now() : new Date();
+    const regulars = await pilatesRoster.getActiveRegulars();
+    const result = await sendStaggered(regulars, async (client) => {
+        const plan = nextWeekPlan(client.jid, now);
+        if (ctx.sessions && !ctx.sessions[client.jid]) sessionService.resetChat(client.jid, ctx);
+        const us = ctx.sessions && ctx.sessions[client.jid];
+        if (us) {
+            us.briAgent = us.briAgent || {};
+            us.briAgent.semana = plan.length ? { step: 'si_no', clases: plan, at: now.getTime() } : null;
+        }
+        await send(sock, client.jid, buildWeekMessage(client.nombre, plan), ctx);
+        // 20 dic 2026: queda anotado a quién se le preguntó, para que el informe del sábado diga quién falta por contestar.
+        try { pilatesStore.recordEvent('semana_pregunta', { jid: client.jid, name: client.nombre || '' }, now.getTime()); } catch (_) { /* solo registro */ }
+    }, opts);
+    logger.info(`pilatesCampaign: confirmación de semana enviada a ${result.sent}/${result.total} clientas`);
+    return result;
+}
+
 /**
  * Programa la campana de sabados dentro del proceso ya conectado — mismo
  * patron de polling liviano que finance.flow.js#startNightReporter (revisa
@@ -83,17 +145,13 @@ async function runSaturdayCampaign(sock, ctx, opts = {}) {
  * (ver el hook en index.js).
  */
 function startSaturdayCampaign(sock, ctx) {
-    const CHECK_INTERVAL_MS = 15 * 60 * 1000;
+    // Sábados, a una hora distinta cada semana entre 8:00 y 10:00 a. m. (Johan, 5 dic 2026: "todo es aleatorio").
+    const daily = require('./randomDailyTime');
     setInterval(() => {
-        const now = new Date();
-        if (now.getDay() !== 6) return; // solo sabados
-        if (now.getHours() < 9 || now.getHours() >= 10) return; // ventana 9-10am
-        const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-        if (ctx._pilatesCampaignLastRun === todayKey) return; // ya se envio hoy
-        ctx._pilatesCampaignLastRun = todayKey;
+        if (!daily.isDue(ctx, 'pilates-sabado', new Date(), '08:00', '10:00', { days: [6] })) return;
         runSaturdayCampaign(sock, ctx).catch(e => logger.error(`pilatesCampaign: error corriendo la campana: ${e.message}`));
-    }, CHECK_INTERVAL_MS);
-    logger.info('pilatesCampaign: scheduler de sabados iniciado (ventana 9-10am, revisa cada 15 min)');
+    }, 60 * 1000);
+    logger.info('pilatesCampaign: sábados a una hora al azar entre 8:00 y 10:00 a. m.');
 }
 
-module.exports = { runSaturdayCampaign, startSaturdayCampaign, buildCampaignMessage };
+module.exports = { runSaturdayCampaign, startSaturdayCampaign, buildCampaignMessage, buildWeekMessage, nextWeekPlan, runWeekConfirmation };

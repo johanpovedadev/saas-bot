@@ -1,5 +1,8 @@
 # Servidor de Oracle (gratis) para los bots
 
+> Qué corre hoy en Oracle, qué en el PC y qué en la nube: [`docs/DONDE_CORRE_CADA_COSA.md`](../../docs/DONDE_CORRE_CADA_COSA.md)
+> (regla 21 de `REGLAS_ECOSISTEMA.md`). La tabla "Qué se muda y qué no" de abajo es la mudanza de noviembre.
+
 **En fácil:** un computador en la nube, gratis y prendido siempre, donde viven los bots de
 WhatsApp, Leo y los informes de la mañana. Así el PC ya no tiene que quedar encendido.
 
@@ -44,3 +47,48 @@ La lista vive en `ecosystem.oracle.config.js` (`MUDAR`). Toma todo lo demás del
   debería pasar.
 - Antes de arrancar algo, revisar que el puerto esté libre (regla del ecosistema):
   `ss -ltnp | grep <puerto>`.
+
+## Actualización automática (desde el 27 nov 2026)
+
+**En fácil:** cada 10 minutos el servidor mira si hay un cambio nuevo aprobado en GitHub (rama `develop`). Si lo hay, se
+lo baja, revisa que no tenga errores, lo pone, reinicia el bot y mira que haya quedado vivo. Si no arranca, vuelve solo
+a la versión anterior. Siempre avisa por Telegram (Jarvis). Ya no hace falta el PC ni el doble clic al `.bat`.
+
+| Qué | Dónde en el servidor | Cómo se reinicia |
+|---|---|---|
+| Bot de la heladería (y Django si cambió Python) | `~/lion-stack/saas-bot` | `docker compose restart heladeria-bot` |
+| Leo | `~/saas-bot` | `pm2 restart bot-finance-telegram` |
+| AGentVents | `~/agentvents` | su instalador (`instalar_agentvents.sh`), conservando `.env` y `data/` |
+
+**Nunca toca:** `.env`, `bot-wasap/data/` (sesión de WhatsApp, bases), `node_modules`.
+**No se sube solo:** código con errores de escritura, o un cambio de dependencias (`package-lock.json`): avisa para instalarlo a mano.
+
+**Términos:** *temporizador de systemd* (*systemd timer*) = el despertador de Linux que lo corre cada 10 minutos (es como *cron*, pero viene siempre instalado) · *SHA* = la huella de cada versión en
+GitHub · *tarball* = el código de una versión en un solo archivo · *rollback* = volver a la versión anterior ·
+*flock* = candado para que nunca corran dos a la vez.
+
+- Instalar (una vez): `curl -fsSL https://raw.githubusercontent.com/johanpovedadev/saas-bot/develop/deploy/oracle/instalar_auto_actualizar.sh | bash`
+- Registro: `~/lion-stack/auto/auto.log` · Huellas aplicadas: `~/lion-stack/auto/estado/`
+- Ver cuándo corre: `systemctl list-timers auto-actualizar.timer` · Apagarlo: `sudo systemctl disable --now auto-actualizar.timer`
+- Prueba sin internet ni servidor: `node bot-wasap/test_auto_actualizar.js`
+
+## lion-ctl.sh: las manos de Jarvis (dic 2026)
+
+Jarvis (Hermes, el bot de Telegram) entra por SSH y solo puede pedir lo que está en `lion-ctl.sh` (lista blanca):
+
+| Orden | Qué hace |
+|---|---|
+| `estado` | JSON con contenedores (estado, reinicios, RAM), Leo (PM2), WhatsApp de Evolution, RAM y disco |
+| `reiniciar <servicio>` | Reinicia UN servicio: heladeria, django, bri, escucha-bri, escucha-313, evolution, lion-api, caddy, postgres, leo |
+| `logs <servicio> [n]` | Últimas n líneas (máx. 80) sin secretos |
+| `vincular <instancia> qr` / `codigo <número>` | QR o código de 8 letras de Evolution, para que Jarvis lo mande al instante por Telegram |
+
+Cualquier otra cosa responde `orden no permitida`. Prueba: `bot-wasap/test_lion_ctl.js` (docker/pm2/curl falsos).
+
+Órdenes nuevas (6 dic 2026): `actualizar` (corre ya el actualizador; solo baja lo que pasó las pruebas de GitHub) y
+`resumen` (JSON del parte diario de Jarvis: chats de las últimas 24 h por bot, frenos bot contra bot y estados
+publicados; los tokens de cada bot se leen de Lion Platform y nunca se imprimen). `estado` trae además la versión
+desplegada y el último aviso del actualizador.
+
+El actualizador ahora también reinicia **Bri y los escuchas** (comparten el código de `~/lion-stack/saas-bot`): antes
+seguían con la versión vieja en memoria. Si alguno no arranca con la versión nueva, vuelve atrás para todos.

@@ -47,7 +47,7 @@ async function classifyWithAI(text, geminiApiKey) {
 	try {
 		const { GoogleGenerativeAI } = require('@google/generative-ai');
 		const genAI = new GoogleGenerativeAI(geminiApiKey);
-		const model = genAI.getGenerativeModel({ model: 'gemini-1.5-flash' });
+		const model = genAI.getGenerativeModel({ model: 'gemini-3.1-flash-lite' }) // 1.5-flash ya no existe (dic 2026);
 		const prompt = `Clasifica la intención de compra de este mensaje de un cliente de WhatsApp como exactamente una palabra: LOW, MEDIUM o HIGH. Responde solo esa palabra, nada más.\n\nMensaje: "${text}"`;
 		const result = await Promise.race([
 			model.generateContent(prompt),

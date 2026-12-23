@@ -90,17 +90,17 @@ async function send(text) {
     const s6 = ctx.sessions[JID];
     s6.order = { items: [{ codigo: '21', nombre: 'Copa', precio: 5000, cantidad: 1, sabores: [], toppings: [] }] };
     s6.phase = PHASE.CHECK_DIR;
-    await send('Cra 23 #10-05\nJuan Perez\n3139848800\nefectivo');
+    await send('Cra 23 #10-05\nJuan Perez\n3000001210\nefectivo');
     console.log('   order:', JSON.stringify({ n: s6.order.name, a: s6.order.address, t: s6.order.telefono, p: s6.order.paymentMethod }));
     console.log('   fase:', s6.phase);
 
     // ============ BUG 6b: datos separados por comas pero en varias líneas ============
-    console.log('=== BUG 6b: en checkout_dir, "Cra 23 #10-05, Juan Perez, 3139848800, efectivo" ===');
+    console.log('=== BUG 6b: en checkout_dir, "Cra 23 #10-05, Juan Perez, 3000001210, efectivo" ===');
     sessionService.resetChat(JID, ctx);
     const s6b = ctx.sessions[JID];
     s6b.order = { items: [{ codigo: '21', nombre: 'Copa', precio: 5000, cantidad: 1, sabores: [], toppings: [] }] };
     s6b.phase = PHASE.CHECK_DIR;
-    await send('Cra 23 #10-05, Juan Perez, 3139848800, efectivo');
+    await send('Cra 23 #10-05, Juan Perez, 3000001210, efectivo');
     console.log('   order:', JSON.stringify({ n: s6b.order.name, a: s6b.order.address, t: s6b.order.telefono, p: s6b.order.paymentMethod }));
     console.log('   fase:', s6b.phase);
 

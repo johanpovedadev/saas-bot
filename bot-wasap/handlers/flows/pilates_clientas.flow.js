@@ -42,15 +42,15 @@ const PILC_PHASES = [
 // MUTAN en el mismo lugar en cada refresh — así los ~20 sitios de este
 // archivo que ya los leen directamente (AVAILABLE_DAYS[dia], SLOTS.map...)
 // siguen funcionando sin cambios, viendo siempre el valor más reciente.
-let AVAILABLE_DAYS = { lunes: 'Lunes', miercoles: 'Miércoles', viernes: 'Viernes' };
-let DAY_ORDER = ['lunes', 'miercoles', 'viernes'];
+let AVAILABLE_DAYS = { lunes: 'Lunes', martes: 'Martes', miercoles: 'Miércoles', jueves: 'Jueves', viernes: 'Viernes' };
+let DAY_ORDER = ['lunes', 'martes', 'miercoles', 'jueves', 'viernes'];
 let SLOTS = [
-    { start: '05:00', end: '06:00', label: '5:00 am', capacity: 6 },
-    { start: '06:00', end: '07:00', label: '6:00 am', capacity: 6 },
-    { start: '17:00', end: '18:00', label: '5:00 pm', capacity: 6 },
-    { start: '19:00', end: '20:00', label: '7:00 pm', capacity: 6 }
+    { start: '06:00', end: '07:00', label: '6:00 am', capacity: 6, dows: [1, 3, 5] },
+    { start: '07:00', end: '08:00', label: '7:00 am', capacity: 6, dows: [1, 3, 5] },
+    { start: '17:00', end: '18:00', label: '5:00 pm', capacity: 6, dows: [1, 2, 3, 4, 5] },
+    { start: '18:00', end: '19:00', label: '6:00 pm', capacity: 6, dows: [1, 2, 3, 4, 5] }
 ];
-let DAY_DOW = { lunes: 1, miercoles: 3, viernes: 5 }; // 0=domingo..6=sabado
+let DAY_DOW = { lunes: 1, martes: 2, miercoles: 3, jueves: 4, viernes: 5 }; // 0=domingo..6=sabado
 
 /** "05:00" -> "5:00 am" / "17:00" -> "5:00 pm" (formato usado en toda la conversación). */
 function formatTimeLabel(startTime) {
@@ -82,7 +82,10 @@ function refreshScheduleFromStore() {
     DAY_ORDER.push(...days.map(d => d.day_key));
 
     SLOTS.length = 0;
-    SLOTS.push(...slots.map(s => ({ start: s.start_time, end: s.end_time, label: formatTimeLabel(s.start_time), capacity: s.capacity })));
+    SLOTS.push(...slots.map(s => ({
+        start: s.start_time, end: s.end_time, label: formatTimeLabel(s.start_time), capacity: s.capacity,
+        dows: s.dows ? String(s.dows).split(',').filter(Boolean).map(Number) : null
+    })));
 }
 
 function stripAccents(s) {
@@ -151,7 +154,7 @@ function toLocalISODate(date) {
 // Convierte "lunes"/"miercoles"/"viernes" a la fecha ISO (YYYY-MM-DD) mas
 // proxima de ese dia de la semana (hoy incluido).
 function nextDateForDay(dayKey) {
-    const targetDow = { lunes: 1, miercoles: 3, viernes: 5 }[dayKey];
+    const targetDow = DAY_DOW[dayKey] !== undefined ? DAY_DOW[dayKey] : { lunes: 1, martes: 2, miercoles: 3, jueves: 4, viernes: 5 }[dayKey];
     const now = new Date();
     const diff = (targetDow - now.getDay() + 7) % 7;
     const target = new Date(now);
@@ -169,8 +172,12 @@ function slotDateTime(dateISO, startTime) {
 }
 
 function getOfferedSlots(dateISO) {
+    // 20 dic 2026 (Johan): en festivo Bri normalmente no da clase; solo hay cupos si ella abre ese día.
+    if (require('../../services/pilatesFestivos').closedHoliday(dateISO)) return [];
     const availability = pilatesStore.getSessionAvailability(dateISO);
-    return SLOTS.map(slot => {
+    // Un horario puede valer solo ciertos días (Bri: mañana L-M-V, tarde L-V).
+    const dow = new Date(`${dateISO}T12:00:00`).getDay();
+    return SLOTS.filter(slot => !Array.isArray(slot.dows) || !slot.dows.length || slot.dows.includes(dow)).map(slot => {
         const session = availability[slot.start];
         const bookedCount = session ? session.booked_count : 0;
         const capacity = session ? session.capacity : slot.capacity;
@@ -263,34 +270,12 @@ async function commitBooking(jid, name, phone, day, dateISO, slot, isCortesia = 
     const updated = pilatesStore.incrementSessionCount(session.id);
     if (!updated) return { ok: false, reason: 'llena' };
 
+    // 16 dic 2026 (Bri): la reserva va al Google Calendar de Bri, en un evento del bot por clase ("Pilates — Miércoles
+    // 6:00 a. m. (2/6)") con la lista de quién viene. Los eventos que crea Bri (uno por persona, con su Meet) no se tocan.
     let eventId = session.calendar_event_id;
-    const titleBase = `Pilates — ${AVAILABLE_DAYS[day]} ${slot.label}`;
-    if (calendarService.isConfigured()) {
-        try {
-            if (!eventId) {
-                const result = await calendarService.bookAppointment({
-                    name: `${titleBase} (${updated.booked_count}/${updated.capacity})`,
-                    phone,
-                    dateISO,
-                    startTime: slot.start,
-                    endTime: slot.end,
-                    // Marca visible para Bri: sabe de un vistazo en su Calendar
-                    // quién viene por primera vez (clase de cortesía) para
-                    // recibirla distinto y darle seguimiento despues.
-                    notes: isCortesia
-                        ? `🎁 CLASE DE CORTESÍA (primera vez) — ${name}, tel: ${phone}`
-                        : 'Clase grupal — Bri Pilates (clientas recurrentes)'
-                });
-                if (result.synced) {
-                    eventId = result.eventId;
-                    pilatesStore.setSessionCalendarEvent(session.id, eventId);
-                }
-            } else {
-                const label = updated.booked_count >= updated.capacity ? `${titleBase} — LLENO` : `${titleBase} (${updated.booked_count}/${updated.capacity})`;
-                await calendarService.updateEventTitle(eventId, label);
-            }
-        } catch (e) {
-            logger.error(`pilates_clientas commitBooking: error sincronizando Calendar: ${e.message}`);
+    if (calendarService.isConfigured() && !eventId) {
+        try { eventId = await ensureSessionEvent(updated || session, isCortesia ? `🎁 Primera clase de cortesía: ${name}` : ''); } catch (e) {
+            logger.error(`pilates_clientas commitBooking: error buscando/creando el evento en Calendar: ${e.message}`);
         }
     }
 
@@ -300,6 +285,7 @@ async function commitBooking(jid, name, phone, day, dateISO, slot, isCortesia = 
         status: 'confirmada', sessionId: session.id,
         calendarSynced: !!eventId, calendarEventId: eventId, isCortesia
     });
+    if (eventId) await syncSessionRoster(session.id, eventId);
 
     return { ok: true, bookingId: id, wasFirstOfSession: wasEmpty };
 }
@@ -316,14 +302,80 @@ async function releaseBooking(booking) {
     if (!calendarService.isConfigured() || !session.calendar_event_id) return;
     try {
         if (session.booked_count === 0) {
-            await calendarService.deleteEvent(session.calendar_event_id);
+            // Un evento que creó Bri nunca se borra (solo se limpia la lista); uno que creó el bot sí.
+            await calendarService.releaseEvent(session.calendar_event_id);
+            pilatesStore.setSessionCalendarEvent(session.id, null);
         } else {
-            const titleBase = `Pilates — ${session.day} ${SLOTS.find(s => s.start === session.start_time)?.label || session.start_time}`;
-            await calendarService.updateEventTitle(session.calendar_event_id, `${titleBase} (${session.booked_count}/${session.capacity})`);
+            await syncSessionRoster(session.id, session.calendar_event_id, booking.id);
         }
     } catch (e) {
         logger.error(`pilates_clientas releaseBooking: error liberando en Calendar: ${e.message}`);
     }
+}
+
+function sessionTitle(session) {
+    const slot = SLOTS.find((s) => s.start === session.start_time);
+    const dayName = AVAILABLE_DAYS[session.day] || session.day;
+    return `Pilates — ${dayName} ${slot ? slot.label : session.start_time}`;
+}
+
+/** Busca el evento del bot para esa clase o lo crea; guarda el id en la sesión. Devuelve el id o null. */
+async function ensureSessionEvent(session, note = '') {
+    if (!calendarService.isConfigured()) return null;
+    const found = await calendarService.findClassEvent(session.date_iso, session.start_time);
+    let eventId = found ? found.id : null;
+    if (!eventId) {
+        const slot = SLOTS.find((s) => s.start === session.start_time);
+        const result = await calendarService.bookAppointment({
+            summary: sessionTitle(session),
+            description: note || 'Clase grupal — Bri Pilates',
+            dateISO: session.date_iso,
+            startTime: session.start_time,
+            endTime: session.end_time || (slot && slot.end) || session.start_time,
+            withMeet: true
+        });
+        if (result.synced) eventId = result.eventId;
+    }
+    if (eventId) pilatesStore.setSessionCalendarEvent(session.id, eventId);
+    return eventId;
+}
+
+/** Escribe en el evento quién viene a esa clase (nombre, y si es su clase de cortesía). */
+async function syncSessionRoster(sessionId, eventId, excludeBookingId = null) {
+    try {
+        const session = pilatesStore.getSessionById(sessionId);
+        const bookings = pilatesStore.getBookingsForSession(sessionId).filter((b) => b.id !== excludeBookingId);
+        for (const b of bookings) if (!b.calendar_synced) pilatesStore.markCalendarSynced(b.id, eventId);
+        const lines = bookings.map((b) => `• ${b.name || 'Sin nombre'}${b.is_cortesia ? ' 🎁 cortesía (primera vez)' : ''}`);
+        const cap = session ? session.capacity : '';
+        const title = session ? `${sessionTitle(session)} (${bookings.length}/${cap})${bookings.length >= cap ? ' — LLENO' : ''}` : '';
+        await calendarService.syncRoster(eventId, { lines, title });
+        // Con el permiso de la dueña, la sala de Meet de la clase se crea apenas hay reservas (queda en el calendario).
+        if (bookings.length && calendarService.canCreateMeet()) await calendarService.ensureMeet(eventId);
+    } catch (e) {
+        logger.error(`pilates_clientas syncSessionRoster: ${e.message}`);
+    }
+}
+
+/** Pone al día en el Calendar las clases que ya tenían reservas antes de conectar el calendario. */
+async function syncPendingSessionsToCalendar(now = new Date()) {
+    if (!calendarService.isConfigured()) return 0;
+    const today = new Date(now.getTime() - 5 * 3600e3).toISOString().slice(0, 10);
+    let n = 0;
+    for (const session of pilatesStore.getSessionsWithoutCalendarEvent(today)) {
+        // 22 dic 2026: una clase que solo tiene reservas copiadas del calendario de Bri (puestas a mano por ella) ya
+        // tiene su evento allá; no se le crea otro del bot.
+        const reservas = pilatesStore.getBookingsForSession(session.id) || [];
+        if (reservas.length && reservas.every((b) => String(b.id).startsWith('cal_'))) continue;
+        try {
+            const eventId = await ensureSessionEvent(session);
+            if (eventId) { await syncSessionRoster(session.id, eventId); n++; }
+        } catch (e) {
+            logger.error(`pilates_clientas syncPending: ${e.message}`);
+        }
+    }
+    if (n) logger.info(`pilates_clientas: ${n} clase(s) con reservas quedaron en el Google Calendar`);
+    return n;
 }
 
 async function showWelcome(sock, jid, ctx) {
@@ -344,7 +396,7 @@ async function showMenu(sock, jid, ctx, name) {
     const userSession = ctx?.sessions?.[jid];
     userSession.phase = PHASE.PILC_MENU;
     await say(sock, jid,
-        `¡Hola${name ? ` ${name}` : ''}! 🧘‍♀️ ¿Qué necesitás hoy?\n\n` +
+        `¡Hola${name ? ` ${name}` : ''}! 🧘‍♀️ ¿Qué necesitas hoy?\n\n` +
         `1️⃣ Agendar una clase\n` +
         `2️⃣ Reagendar una clase\n` +
         `3️⃣ Hablar con Bri\n` +
@@ -357,6 +409,18 @@ async function handle(sock, jid, text, userSession, ctx) {
     const pil = initPilc(userSession);
     const t = (text || '').trim();
     if (!t) return;
+
+    // 16 dic 2026 (en vivo, Andrea): con el agente de IA encendido, el menú viejo NUNCA debe aparecer. Le llegó
+    // "¡Hola Me cambiaron el turnooop…! ¿Qué necesit…s hoy? 1️⃣ Agendar…": su mensaje se guardó como su NOMBRE porque
+    // la conversación cayó a la fase inicial del flujo de reglas (pedir nombre). Ahora, si hay agente, todo lo atiende
+    // la IA; si el agente no lo toma (p. ej. la conversación la tiene Bri), el bot se queda callado.
+    const agent = (() => { try { return require('../agent/agentRegistry').active(); } catch (_) { return null; } })();
+    if (agent && agent !== module.exports && userSession.phase !== PHASE.WAITING_HUMAN) {
+        if (userSession.phase === PHASE.PILC_ASK_NAME) userSession.phase = PHASE.PILC_MENU;
+        if (await agent.processMessage(sock, jid, t, userSession, ctx)) return;
+        logger.warn(`[${jid}] PilatesClientas: el agente no tomó el mensaje; no se muestra el menú viejo`);
+        return;
+    }
 
     logger.info(`[${jid}] PilatesClientas | Msg: "${t.substring(0, 80)}" | Phase: ${userSession.phase}`);
 
@@ -405,7 +469,7 @@ async function handleMenu(sock, jid, t, userSession, ctx, pil) {
         resetNotUnderstood(pil);
         return await handleMyClasses(sock, jid, userSession, ctx);
     }
-    await handleFallback(sock, jid, t, userSession, ctx, `¿Qué necesitás? 1) Agendar 2) Reagendar 3) Hablar con Bri 4) Ver mis clases`);
+    await handleFallback(sock, jid, t, userSession, ctx, `¿Qué necesitas? 1) Agendar 2) Reagendar 3) Hablar con Bri 4) Ver mis clases`);
 }
 
 /**
@@ -913,8 +977,43 @@ module.exports = {
     startScheduledJobs: (sock, ctx) => {
         refreshScheduleFromStore();
         require('../../services/pilatesCampaign').startSaturdayCampaign(sock, ctx);
-        require('../../services/pilatesReminders').startClassReminders(sock, ctx);
+        // Solo el aviso de la tarde anterior (Johan, 1 dic 2026: "solo el día antes, para no generar spam"). El de
+        // 30-45 min antes queda disponible con PILATES_REMINDER_30MIN=1.
+        if (process.env.PILATES_REMINDER_30MIN === '1') require('../../services/pilatesReminders').startClassReminders(sock, ctx);
         require('../../services/pilatesDayBeforeReminders').startDayBeforeReminders(sock, ctx);
+        // Google Calendar de Bri (16 dic 2026): pone al día las clases ya reservadas y, ~10 min antes de cada clase,
+        // manda a cada clienta el enlace de Meet que está en el evento. Sin calendario configurado no hace nada.
+        if (calendarService.isConfigured()) {
+            const avisarABri = async (text) => {
+                const ns = require('../../services/notificationService');
+                const admins = [...new Set([...ns.getOrdersAdminJids(), ...ns.getBusinessAdminJids()])];
+                for (const a of admins) await say(sock, a, text, ctx);
+            };
+            syncPendingSessionsToCalendar().catch((e) => logger.error(`pilates_clientas: syncPending: ${e.message}`));
+            setInterval(() => syncPendingSessionsToCalendar().catch(() => {}), 30 * 60 * 1000);
+            if (process.env.PILATES_CLASS_LINKS !== '0') require('../../services/pilatesClassLinks').startClassLinks(sock, ctx, avisarABri);
+            // 22 dic 2026 (Johan): las clases que Bri pone a mano en su calendario entran a la base y siguen el mismo
+            // camino (cupo, paquete, confirmación de la noche y enlace).
+            if (process.env.PILATES_CALENDAR_IMPORT !== '0') require('../../services/pilatesCalendarImport').startCalendarImport(avisarABri);
+        }
+        // Informe corto de la noche para Bri (3 dic 2026): cortesías, reprogramaciones con su motivo y quién viene mañana.
+        require('../../services/pilatesNightlyReport').startNightlyReport(sock, ctx, async (text) => {
+            const ns = require('../../services/notificationService');
+            const admins = [...new Set([...ns.getOrdersAdminJids(), ...ns.getBusinessAdminJids()])];
+            for (const a of admins) await say(sock, a, text, ctx);
+        });
+        // Novedades para Bri, una sola vez por novedad (22 dic 2026, aprobado por Johan): le llegan a sus números.
+        require('../../services/pilatesOwnerNews').startOwnerNews(async (text) => {
+            const ns = require('../../services/notificationService');
+            const admins = [...new Set([...ns.getOrdersAdminJids(), ...ns.getBusinessAdminJids()])];
+            for (const a of admins) await say(sock, a, text, ctx);
+        });
+        // Reporte semanal de valor para Bri (20 dic 2026): domingos en la mañana, lo que su asistente hizo por ella.
+        require('../../services/pilatesWeeklyValue').startWeeklyValueReport(sock, ctx, async (text) => {
+            const ns = require('../../services/notificationService');
+            const admins = [...new Set([...ns.getOrdersAdminJids(), ...ns.getBusinessAdminJids()])];
+            for (const a of admins) await say(sock, a, text, ctx);
+        });
     },
     getInitialPhase: () => PHASE.PILC_ASK_NAME,
     isFlowPhase: (phase) => PILC_PHASES.includes(phase),
@@ -922,7 +1021,7 @@ module.exports = {
     // Expuestos para pilatesCampaign.js (envio del mensaje de sabados).
     _internal: {
         AVAILABLE_DAYS, DAY_ORDER, SLOTS, nextDateForDay, getOfferedSlots, formatSlotsList,
-        commitBooking, slotKey, extractTimeKey, matchDay, getDaysAvailableThisWeek, hasDayPassedThisWeek,
+        commitBooking, releaseBooking, ensureSessionEvent, syncSessionRoster, syncPendingSessionsToCalendar, slotKey, extractTimeKey, matchDay, getDaysAvailableThisWeek, hasDayPassedThisWeek,
         hasActiveBookingOnDay, isBookingWithinCutoff, slotDateTime, matchRescheduleOption,
         refreshScheduleFromStore, formatTimeLabel
     }

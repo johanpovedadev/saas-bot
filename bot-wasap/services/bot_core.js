@@ -13,6 +13,7 @@ const PHASE = require('../utils/phases');
 const leadsTracker = require('../lion-leads-readonly');
 const chatHistory = require('../lion-chat-readonly');
 const messageButtons = require('../utils/messageButtons');
+const loopGuard = require('./botLoopGuard');
 
 // Validación y fallback para business.location
 if (!envConfig.business.location || typeof envConfig.business.location !== 'object') {
@@ -75,6 +76,9 @@ function getProgressIndicator(producto, currentStep, ctx) {
  * REGLA: Usar get_clean_inventory() del backend para obtener datos limpios
  */
 async function loadAllProductsCache(ctx) {
+    // Bots sin catálogo (Bri Pilates): PRODUCTS_CACHE=0 evita intentar el inventario de la heladería cada 5 min
+    // (ECONNREFUSED 127.0.0.1:8001 en los logs de Bri, 8 dic 2026).
+    if (process.env.PRODUCTS_CACHE === '0') { if (ctx && !Array.isArray(ctx.productsCache)) ctx.productsCache = []; return; }
     const rawBase = (envConfig.backend.apiBase || process.env.API_BASE || 'http://127.0.0.1:8000/api').replace(/\/$/, '');
     const apiBase = rawBase.includes('/api') ? rawBase : rawBase + '/api';
     const listAllEndpoint = process.env.API_ENDPOINT_GET_ALL_PRODUCTS || '/obtener_todos_los_productos/';
@@ -254,7 +258,35 @@ async function sendTypingIndicator(sock, jid) {
  * en canales sin botones se agregan al texto como opciones numeradas (ver utils/messageButtons.js).
  * Sin `options` se comporta igual que siempre.
  */
+function isAdminJid(jid) {
+    try {
+        const digits = String(jid || '').split('@')[0];
+        return require('./notificationService').getAdminJids().some((a) => String(a).split('@')[0] === digits);
+    } catch (_) { return false; }
+}
+
+/** Aviso del freno bot-contra-bot a la administración (una vez por chat silenciado / por pausa). */
+async function alertLoopGuard(sock, ctx, key, text) {
+    if (!loopGuard.shouldAlertOnce(ctx, key)) return;
+    try { await require('./notificationService').notifyAdmin(sock, ctx, text); } catch (e) { logger.error(`[freno-bots] no se pudo avisar: ${e.message}`); }
+}
+
 async function say(sock, jid, text, ctx, options) {
+    // 14 dic 2026: bot APAGADO desde Lion Platform: no le escribe a ninguna clienta (ni respuestas, ni campañas, ni
+    // recordatorios). Los avisos a la administración sí pasan.
+    if (!isAdminJid(jid) && require('./botPause').isPaused(process.env.BUSINESS_KEY)) {
+        logger.info(`[pausa] bot apagado desde Lion Platform: no se envía a ${jid}`);
+        return null;
+    }
+    // Freno bot contra bot (services/botLoopGuard.js): un chat que parece otro bot, o demasiados mensajes seguidos,
+    // no recibe más respuestas. Los avisos a la administración siempre pasan.
+    const guard = loopGuard.beforeSend(ctx, jid, Date.now(), { isAdmin: isAdminJid(jid) });
+    if (!guard.allow) {
+        logger.warn(`[freno-bots] no se envía a ${jid}: ${guard.reason}`);
+        if (guard.justMuted) await alertLoopGuard(sock, ctx, `chat:${jid}:${Date.now()}`, loopGuard.alertText(jid, guard.reason));
+        if (guard.justPaused) await alertLoopGuard(sock, ctx, `pausa:${Math.floor(Date.now() / 60000)}`, `⚠️ *Freno de seguridad*: el bot se pausó 5 minutos porque mandó ${guard.reason}. Así evitamos un bloqueo de WhatsApp. Vuelve solo.`);
+        return null;
+    }
     const buttons = options && options.buttons ? messageButtons.normalizeButtons(options.buttons) : [];
     if (buttons.length > 0) {
         messageButtons.rememberButtons(ctx, jid, buttons);
@@ -375,7 +407,7 @@ async function askGemini(ctx, question) {
     }
 
     const genAI = new GoogleGenerativeAI(key);
-    const model = genAI.getGenerativeModel({ model: "models/gemini-2.5-flash", generationConfig: { responseMimeType: "application/json" } });
+    const model = genAI.getGenerativeModel({ model: "models/gemini-3.1-flash-lite", generationConfig: { responseMimeType: "application/json" } });
 
     // Usar configuración genérica desde .env
     const businessName = envConfig.business.name || 'Mundo Helados';

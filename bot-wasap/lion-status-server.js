@@ -23,6 +23,10 @@ const chatHistory = require('./lion-chat-readonly');
 const socketRef = require('./lion-socket-ref-readonly');
 const { say } = require('./services/bot_core');
 const pm2Control = require('./services/pm2Control');
+const botPause = require('./services/botPause');
+const settingsStore = require('./services/settingsStore');
+const settingsPanel = require('./services/settingsPanel');
+const businessCard = require('./v2/businessCard');
 
 const PHONE_RE = /\d{7,15}/;
 const HHMM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -70,7 +74,9 @@ function readJsonBody(req) {
     });
 }
 
-function startStatusServer({ botName, businessSlug, port } = {}) {
+// extraRoute (opcional, 20 dic 2026): (req, res, url) => true si atendió la petición. Lo usa el bot sobre Evolution
+// para recibir su webhook en este mismo puerto (services/evolutionWebhook.js). Sin extraRoute, todo queda igual.
+function startStatusServer({ botName, businessSlug, port, extraRoute } = {}) {
     // Sin puerto propio NO se levanta (auditoría 1 oct 2026): antes caía por
     // defecto en 8096, que es el puerto de heladería - un bot sin
     // LION_STATUS_PORT (ej. bot-dev) que arrancara primero se quedaba con el
@@ -85,6 +91,33 @@ function startStatusServer({ botName, businessSlug, port } = {}) {
     const server = http.createServer(async (req, res) => {
         const url = new URL(req.url, 'http://localhost');
 
+        if (typeof extraRoute === 'function') {
+            try {
+                if (extraRoute(req, res, url)) return;
+            } catch (e) {
+                console.error(`[lion-status-server] ruta extra: ${e.message}`);
+                return sendJson(res, 500, { ok: false, error: 'internal' });
+            }
+        }
+
+        // Regreso de Google cuando la dueña autoriza su calendario (16 dic 2026). Es pública a propósito (Google llega
+        // aquí desde el navegador de ella, vía Caddy /oauth/bri/*); la protege el `state` de un solo uso.
+        if (/^\/oauth\/[a-z0-9_-]+\/callback$/.test(url.pathname) && req.method === 'GET') {
+            let r;
+            try {
+                r = await require('./services/googleUserAuth').handleCallback({
+                    code: url.searchParams.get('code'), state: url.searchParams.get('state'), error: url.searchParams.get('error')
+                });
+            } catch (e) {
+                r = { ok: false, message: 'No se pudo conectar. Intenta otra vez.' };
+                console.error(`[lion-status-server] oauth callback: ${e.message}`);
+            }
+            const esc = (t) => String(t).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+            res.writeHead(r.ok ? 200 : 400, { 'Content-Type': 'text/html; charset=utf-8' });
+            res.end(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Calendario</title><body style="font-family:system-ui;padding:32px;font-size:20px;line-height:1.5"><p>${esc(r.message)}</p></body>`);
+            return;
+        }
+
         if (url.pathname === '/health') {
             sendJson(res, 200, { ok: true });
             return;
@@ -94,8 +127,24 @@ function startStatusServer({ botName, businessSlug, port } = {}) {
             if (!isAuthorized(req)) return sendJson(res, 401, { ok: false, error: 'unauthorized' });
             const detail = healthMonitor.getStatus();
             const connected = detail.whatsapp?.status === 'OK';
-            sendJson(res, 200, { ok: true, botName, businessSlug, connected, detail });
+            sendJson(res, 200, { ok: true, botName, businessSlug, connected, paused: botPause.isPaused(businessSlug), detail });
             return;
+        }
+
+        // 14 dic 2026: apagar/prender ESTE bot desde Lion Platform sin matar el proceso (services/botPause.js).
+        // Apagado = sigue conectado y visible, pero no le responde ni le escribe a ninguna clienta.
+        if (url.pathname === '/bot/pause' && req.method === 'GET') {
+            if (!isAuthorized(req)) return sendJson(res, 401, { ok: false, error: 'unauthorized' });
+            return sendJson(res, 200, { ok: true, ...botPause.getState(businessSlug) });
+        }
+
+        if (url.pathname === '/bot/pause' && req.method === 'POST') {
+            if (!isAuthorized(req)) return sendJson(res, 401, { ok: false, error: 'unauthorized' });
+            const body = await readJsonBody(req);
+            if (typeof body.paused !== 'boolean') return sendJson(res, 400, { ok: false, error: 'paused_must_be_boolean' });
+            botPause.setPaused(businessSlug, body.paused, body.by || 'lion-platform');
+            console.log(`[lion-status-server] ${businessSlug}: bot ${body.paused ? 'APAGADO' : 'PRENDIDO'} desde Lion Platform`);
+            return sendJson(res, 200, { ok: true, ...botPause.getState(businessSlug) });
         }
 
         // Kill switch real desde Lion Platform (issue #17) — mismo pm2Control.js
@@ -228,6 +277,35 @@ function startStatusServer({ botName, businessSlug, port } = {}) {
             if (!DATE_RE.test(body.date || '')) return sendJson(res, 400, { ok: false, error: 'invalid_date' });
             hoursStore.setClosedDate(businessSlug, body.date, body.closed !== false);
             return sendJson(res, 200, { ok: true });
+        }
+
+        // Configuración del negocio editable desde Lion Platform (29 nov 2026): números de aviso, datos del negocio,
+        // reglas, prender/apagar la IA y, si el catálogo es "web", los productos. services/settingsPanel.js revisa
+        // lo que llega; services/settingsStore.js lo guarda. Lion Platform ya revisó que quien edita sea el dueño de
+        // este negocio o el súper admin; aquí solo entra quien tenga el token (fail-closed, como todo lo demás).
+        if (url.pathname === '/settings/business' && req.method === 'GET') {
+            if (!isAuthorized(req)) return sendJson(res, 401, { ok: false, error: 'unauthorized' });
+            return sendJson(res, 200, { ok: true, settings: settingsPanel.read(businessSlug) });
+        }
+
+        if (url.pathname === '/settings/business' && req.method === 'POST') {
+            if (!isAuthorized(req)) return sendJson(res, 401, { ok: false, error: 'unauthorized' });
+            const body = await readJsonBody(req);
+            const checked = settingsPanel.validateBusiness(body);
+            if (checked.error) return sendJson(res, 400, { ok: false, error: checked.error, detail: checked.detail });
+            settingsStore.update(businessSlug, checked.patch, { by: req.headers['x-lion-user'] });
+            return sendJson(res, 200, { ok: true, settings: settingsPanel.read(businessSlug) });
+        }
+
+        if (url.pathname === '/settings/catalog' && req.method === 'POST') {
+            if (!isAuthorized(req)) return sendJson(res, 401, { ok: false, error: 'unauthorized' });
+            // Mundo Helados y el restaurante siguen con su Sheet (pedido de Johan): aquí no se pisa ese catálogo.
+            if (businessCard.catalogSource(businessSlug) !== 'web') return sendJson(res, 409, { ok: false, error: 'catalog_from_sheet' });
+            const body = await readJsonBody(req);
+            const checked = settingsPanel.validateCatalog(body);
+            if (checked.error) return sendJson(res, 400, { ok: false, error: checked.error, detail: checked.detail });
+            settingsStore.update(businessSlug, { products: checked.products }, { by: req.headers['x-lion-user'] });
+            return sendJson(res, 200, { ok: true, settings: settingsPanel.read(businessSlug) });
         }
 
         // Agendamiento de citas (issue #8) — generalización nueva sobre

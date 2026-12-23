@@ -3,6 +3,8 @@ const { logger } = require('../utils/logger');
 const { say } = require('./bot_core');
 const envConfig = require('../config/env.loader');
 const ownerMessages = require('./ownerMessages');
+// Números editados desde Lion Platform (29 nov 2026): si el dueño los cambió en el panel, mandan sobre el config.
+const settingsStore = require('./settingsStore');
 
 // ISSUE 60: Cola de notificaciones para cuando WhatsApp está offline
 const pendingNotifications = [];
@@ -14,6 +16,8 @@ function normalizeJid(jid) {
 }
 
 function getBusinessAdminJids() {
+    const fromPanel = settingsStore.numbersFor('business');
+    if (fromPanel) return fromPanel;
     const config = envConfig.admin?.business_admin_jids;
     if (config && Array.isArray(config) && config.length > 0) {
         return config.map(normalizeJid).filter(Boolean);
@@ -62,6 +66,8 @@ function getSystemAdminJids() {
  */
 /** Quién recibe los avisos de la red de seguridad: safety_net_admin_jids o, si no hay, la dueña (business). */
 function getSafetyNetAdminJids() {
+    const fromPanel = settingsStore.numbersFor('safetyNet');
+    if (fromPanel) return fromPanel;
     const config = envConfig.admin?.safety_net_admin_jids;
     if (config && Array.isArray(config) && config.length > 0) {
         return config.map(normalizeJid).filter(Boolean);
@@ -71,6 +77,8 @@ function getSafetyNetAdminJids() {
 const SAFETY_NET_KINDS = new Set(['abandono', 'atascado', 'revisar']);
 
 function getOrdersAdminJids() {
+    const fromPanel = settingsStore.numbersFor('orders');
+    if (fromPanel) return fromPanel;
     const config = envConfig.admin?.orders_admin_jids;
     if (config && Array.isArray(config) && config.length > 0) {
         return config.map(normalizeJid).filter(Boolean);
@@ -117,6 +125,27 @@ async function _sendToJids(sock, jids, msg, ctx) {
  * @param {string} [p.address]
  * @param {number} [p.now] solo para pruebas
  */
+/**
+ * Copia por Telegram (Jarvis) de los avisos de "atiende a este cliente" (8 dic 2026). En fácil: mientras el bot de Bri
+ * vive en un número de prueba, sus avisos le llegaban a ese mismo número y nadie los veía; con HANDOFF_TELEGRAM=1 también
+ * le llegan a Johan por Telegram. Usa HERMES_BOT_TOKEN y ADMIN_TELEGRAM_ID (los mismos de la revisión diaria).
+ * @returns {Promise<boolean>}
+ */
+async function copyToTelegram(text, deps = {}) {
+    if (process.env.HANDOFF_TELEGRAM !== '1') return false;
+    try {
+        const negocio = process.env.OWNER_TELEGRAM_LABEL || process.env.BUSINESS_KEY || 'bot';
+        return await require('./dailyReview').sendTelegram(`📲 ${negocio}\n\n${String(text).replace(/\*/g, '')}`, {
+            token: process.env.HANDOFF_TELEGRAM_TOKEN || undefined,
+            chatId: process.env.HANDOFF_TELEGRAM_CHAT || undefined,
+            fetchImpl: deps.fetchImpl
+        });
+    } catch (e) {
+        logger.error(`No se pudo copiar el aviso a Telegram: ${e.message}`);
+        return false;
+    }
+}
+
 async function notifyHumanNeeded(sock, ctx, { jid, kind = 'persona', said, reason, address, now, botSaid, cartText }) {
     try {
         const gate = ownerMessages.shouldNotify(kind, jid, now);
@@ -127,6 +156,7 @@ async function notifyHumanNeeded(sock, ctx, { jid, kind = 'persona', said, reaso
         const msg = ownerMessages.buildHumanNeededMessage({ jid, session, kind, said, reason, address, more: gate.more, orderCount, botSaid, cartText });
         const admins = SAFETY_NET_KINDS.has(kind) ? getSafetyNetAdminJids() : getOrdersAdminJids();
         await _sendToJids(sock, admins, msg, ctx);
+        await copyToTelegram(msg);
         if (admins.length === 0) logger.warn(`Cliente ${jid} necesita una persona pero no hay administradores de pedidos configurados`);
         return admins.length > 0;
     } catch (e) {
@@ -238,10 +268,19 @@ async function notifyAdmin(sock, ctx, text) {
  * revisar/cerrar puntualmente (con "reactivar mia <número>" una vez
  * resueltas - si no, seguirán apareciendo cada noche).
  */
-async function notifyDailySummary(sock, ctx, { respondidas, pendientes, pendientesNuevas = 0, pendientesAcumuladas = 0, numerosAcumulados = [] }) {
+function conteoLines(conteo) {
+    if (!conteo || !conteo.ayer || !conteo.semana) return '';
+    const m = (n) => `${n} mensaje${n === 1 ? '' : 's'}`;
+    const c = (n) => `${n} chat${n === 1 ? '' : 's'}`;
+    return `📊 *Ayer* respondí ${m(conteo.ayer.messages)} en ${c(conteo.ayer.chats)}\n` +
+        `📅 *Últimos 7 días*: ${m(conteo.semana.messages)} en ${c(conteo.semana.chats)}\n`;
+}
+
+async function notifyDailySummary(sock, ctx, { respondidas, pendientes, pendientesNuevas = 0, pendientesAcumuladas = 0, numerosAcumulados = [], conteo = null }) {
     const businessName = envConfig.business?.name || 'tu negocio';
+    const semana = conteo && conteo.semana ? conteo.semana.messages : 0;
     // Un día sin movimiento no merece un mensaje: a quien atiende un negocio le sobra ruido.
-    if (!respondidas && !pendientes) { logger.info('Resumen diario omitido: hoy no hubo conversaciones'); return; }
+    if (!respondidas && !pendientes && !semana) { logger.info('Resumen diario omitido: hoy no hubo conversaciones'); return; }
     let pendientesLine;
     if (pendientes === 0) {
         pendientesLine = `✅ No quedó ninguna conversación pendiente.`;
@@ -256,7 +295,8 @@ async function notifyDailySummary(sock, ctx, { respondidas, pendientes, pendient
             `_Apenas resuelvas una, escribe "reactivar mia <número>" para que deje de salir aquí._`;
     }
     const msg = `¡Hola! Resumen de hoy en ${businessName}:\n\n` +
-        `✅ Respondí en ${respondidas} conversacion${respondidas === 1 ? '' : 'es'}\n` +
+        conteoLines(conteo) +
+        (respondidas ? `✅ Respondí en ${respondidas} conversacion${respondidas === 1 ? '' : 'es'} hoy\n` : '') +
         `${pendientesLine}\n\n` +
         `¿Necesitas algo más? Escríbeme.`;
     await notifyAdmin(sock, ctx, msg);
@@ -342,6 +382,7 @@ async function notifyDjangoRecovered(sock, ctx) {
 }
 
 module.exports = {
+    copyToTelegram,
     technicalAlertsMuted,
     getAdminJids,
     getBusinessAdminJids,

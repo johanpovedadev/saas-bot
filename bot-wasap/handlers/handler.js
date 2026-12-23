@@ -30,6 +30,34 @@ const frustrationService = require('../services/frustrationService');
 const safetyNet = require('../services/safetyNet');
 const waitingHumanStore = require('../services/waitingHumanStore');
 
+/**
+ * ¿La espera de una persona ya venció? Cuenta desde lo último que pasó en ese chat (el paso a la persona o el último
+ * mensaje del cliente mientras esperaba): si la dueña está conversando con el cliente, él escribe seguido y no vence;
+ * si pasaron WAITING_HUMAN_MAX_MS sin nada, la conversación se acabó o nadie atendió. 0 o sin valor = nunca vence
+ * (así los bots que no lo configuran siguen igual).
+ */
+function waitingHumanExpired(userSession, now = Date.now()) {
+    const max = Number(process.env.WAITING_HUMAN_MAX_MS || 0);
+    const last = Math.max(Number(userSession && userSession.frustrationTimestamp) || 0, Number(userSession && userSession.waitingLastMsgAt) || 0);
+    return max > 0 && last > 0 && now - last > max;
+}
+
+/** Recordatorio al cliente que sigue escribiendo mientras espera (solo con WAITING_HUMAN_ACK=1). */
+async function maybeAckWaiting(sock, jid, userSession, ctx, now = Date.now()) {
+    if (process.env.WAITING_HUMAN_ACK !== '1') return false;
+    const every = Number(process.env.WAITING_HUMAN_ACK_EVERY_MS || 30 * 60 * 1000);
+    if (userSession.waitingAckAt && now - userSession.waitingAckAt < every) return false;
+    userSession.waitingAckAt = now;
+    const quien = process.env.OWNER_DISPLAY_NAME ? `*${process.env.OWNER_DISPLAY_NAME}*` : 'una persona del equipo';
+    try {
+        await require('../services/bot_core').say(sock, jid, `Ya le avisé a ${quien} y te escribe por aquí en cuanto pueda 🙏`, ctx);
+        return true;
+    } catch (e) {
+        logger.error(`[${jid}] No se pudo enviar el recordatorio de espera: ${e.message}`);
+        return false;
+    }
+}
+
 // ===================================
 // IMPORTS - Specialized Modules
 // ===================================
@@ -234,9 +262,10 @@ async function handlePostAddOptions(sock, jid, text, userSession, ctx) {
  * podía fallar la cantidad 2+ veces seguidas sin que el sistema se enterara.
  */
 async function checkGlobalFrustration(sock, jid, text, userSession, ctx) {
-    // Regla fija para todos los bots y fases: al 2do error consecutivo se
-    // escala a humano, sin excepciones por negocio ni por fase.
-    const frustrationThreshold = 2;
+    // Bots de reglas (sin agente de IA): al 2do error consecutivo se escala a humano.
+    // Con el agente de IA encendido, la IA decide si hay frustración (ve toda la conversación; services/escalationPolicy):
+    // 2 errores seguidos ya no pasan solos a la dueña (regla de Johan, 20 nov 2026). 4 queda como red de seguridad.
+    const frustrationThreshold = agentRegistry.active() ? 4 : 2;
     const customNotifyFlow = flowRegistry.getTenantFlowWithCapability('notifyHumanEscalation');
     if (userSession.errorCount >= frustrationThreshold && userSession.phase !== PHASE.WAITING_HUMAN) {
         logger.warn(`[${jid}] 🚨 Verificación global de frustración: errorCount=${userSession.errorCount}`);
@@ -287,7 +316,7 @@ const KNOWN_ADMIN_COMMAND_PREFIXES = [
 ];
 
 // Bug real (2026-09-03): el dueño probando su propio pedido como cliente
-// ("Cra 23 #10-05, Juan Pérez, 3139848800, efectivo") quedó atrapado por el
+// ("Cra 23 #10-05, Juan Pérez, 3000001210, efectivo") quedó atrapado por el
 // clasificador de IA de Caso B, que lo interpretó como "actualizar un campo
 // del Sheet" y guardó basura en vez de dejarlo seguir el checkout normal.
 // Mismo filtro determinístico que KNOWN_ADMIN_COMMAND_PREFIXES, para este
@@ -569,6 +598,13 @@ async function processIncomingMessageCore(sock, messageData, ctx) {
             logger.info(`[${jid}] Chat silenciado, ignorando mensaje`);
             return;
         }
+        // 14 dic 2026: bot APAGADO desde Lion Platform (services/botPause.js): no atiende a nadie, ni siquiera a los
+        // admins (lo prende Johan desde la plataforma). El mensaje igual queda registrado para verlo allá.
+        if (require('../services/botPause').isPaused(process.env.BUSINESS_KEY)) {
+            logger.info(`[${jid}] Bot apagado desde Lion Platform: no respondo`);
+            try { messageHandler.logIncomingMessage(jid, text, null); } catch (_) { /* solo registro */ }
+            return;
+        }
 
         // Pedido de Johan: mostrar "escribiendo..." apenas llega el mensaje
         // (mientras el bot "piensa" - clasifica intención, llama a la IA,
@@ -596,6 +632,16 @@ async function processIncomingMessageCore(sock, messageData, ctx) {
             const adminSession = initializeUserSession(jid, ctx);
             if (await adminHandler.handleAdminCommand(sock, jid, text, adminSession, ctx)) {
                 return;
+            }
+            // 20 dic 2026 (Johan): Bri Pilates tiene su propia asistente. Lo que Bri le pide al bot desde su número
+            // (agendarle el mes a una clienta, abrir los sábados...) se entiende y se aplica de una vez, sin pasar por
+            // Johan. Solo en pilates_clientas y solo con los números de la dueña; ver handlers/flows/pilates.owner.agent.js.
+            if (process.env.BUSINESS_KEY === 'pilates_clientas') {
+                try {
+                    if (await require('./flows/pilates.owner.agent').processMessage(sock, jid, text, adminSession, ctx)) return;
+                } catch (ownerErr) {
+                    logger.error(`[${jid}] Asistente de la dueña: ${ownerErr.message}`);
+                }
             }
             logger.info(`[${jid}] Admin detectado — mensaje NO procesado como cliente (regla: admins siempre aparte)`);
             return;
@@ -741,6 +787,24 @@ async function processIncomingMessageCore(sock, messageData, ctx) {
         // cliente no se dé cuenta de que se está reactivando de nuevo. Si
         // sigue en WAITING_HUMAN pero el panel ya lo sacó del registro
         // compartido, se resetea la fase y se le muestra el saludo normal.
+        // 4.4 La espera VENCE (8 dic 2026): Johan le escribió al bot de Bri "me duele la oreja", el bot lo pasó a una
+        // persona, el aviso se fue al mismo número del bot y nadie lo atendió; el chat quedó mudo para siempre.
+        // En fácil: si el chat lleva WAITING_HUMAN_MAX_MS sin movimiento (2 h en el bot de Bri), el bot retoma y responde
+        // ESTE mensaje.
+        // Técnico: timeout del handoff humano. Para recordarlo: la llamada en espera se cae sola y vuelve a la operadora.
+        if (userSession.phase === PHASE.WAITING_HUMAN && waitingHumanExpired(userSession)) {
+            const fallbackPhase = currentFlow ? currentFlow.getInitialPhase() : PHASE.SELECCION_OPCION;
+            logger.info(`[${jid}] La espera de atención humana venció sin que nadie atendiera — el bot retoma en ${fallbackPhase}`);
+            waitingHumanStore.clearWaiting(process.env.BUSINESS_KEY, jid);
+            userSession.waitingForHuman = false;
+            delete userSession.frustrationTimestamp;
+            delete userSession.waitingAckAt;
+            delete userSession.waitingLastMsgAt;
+            userSession.phase = fallbackPhase;
+            userSession.errorCount = 0;
+            // Sin return: el mensaje que acaba de llegar se procesa normal (el agente le responde lo que pidió).
+        }
+
         if (userSession.phase === PHASE.WAITING_HUMAN && !waitingHumanStore.isWaiting(process.env.BUSINESS_KEY, jid)) {
             const fallbackPhase = currentFlow ? currentFlow.getInitialPhase() : PHASE.SELECCION_OPCION;
             logger.info(`[${jid}] Reactivado desde el panel web — reseteando fase a ${fallbackPhase}`);
@@ -1118,6 +1182,12 @@ async function delegateToPhaseHandler(sock, jid, text, userSession, ctx) {
         // ===================================
         case PHASE.WAITING_HUMAN:
             logger.info(`[${jid}] Usuario esperando atención humana. Mensaje: "${text.substring(0, 50)}..."`);
+            // 22 dic 2026 (Bri Pilates): un "Gracias" / "ok listo" / "👍" solo cierra la conversación: no se le avisa a la
+            // dueña ("sigue esperando a que lo atiendan") ni se le contesta. Tampoco alarga la espera (services/closingMessage.js).
+            if (require('../services/closingMessage').isClosingMessage(text)) {
+                logger.info(`[${jid}] Mensaje de cierre mientras espera a una persona: sin aviso ni respuesta`);
+                break;
+            }
             // Reenviar mensaje del cliente a los admins. Si el flow tiene su propio
             // notificador (ej. finance/Telegram vía Jarvis - notificationService.js
             // asume JIDs de WhatsApp y falla en silencio para transportes distintos),
@@ -1132,6 +1202,10 @@ async function delegateToPhaseHandler(sock, jid, text, userSession, ctx) {
                     await notificationService.notifyHumanNeeded(sock, ctx, { jid, kind: 'persona', said: text, reason: 'Sigue esperando a que lo atiendan' });
                 }
             } catch (_) {}
+            // Que el cliente no quede "sin nada" (8 dic 2026): con WAITING_HUMAN_ACK=1, si vuelve a escribir mientras
+            // espera, se le recuerda (máx. una vez cada WAITING_HUMAN_ACK_EVERY_MS) que ya hay alguien avisado.
+            await maybeAckWaiting(sock, jid, userSession, ctx);
+            userSession.waitingLastMsgAt = Date.now();
             break;
 
         // ===================================
@@ -1356,6 +1430,22 @@ async function processSocketMessage(sock, msg, messageData, ctx) {
         }
     }
 
+    // Freno bot contra bot (services/botLoopGuard.js, incidente de Bri Pilates dic 2026): si este chat parece otro
+    // bot (contesta al instante, repite, o escribe demasiado), no se le responde y la administración recibe un aviso.
+    if (messageData.from && !messageData.fromMe && !/@g\.us|status@broadcast|@newsletter/.test(messageData.from)) {
+        const loopGuard = require('../services/botLoopGuard');
+        let isAdmin = false;
+        try { isAdmin = require('../services/notificationService').getAdminJids().some((a) => String(a).split('@')[0] === String(messageData.from).split('@')[0]); } catch (_) { isAdmin = false; }
+        const verdict = loopGuard.onIncoming(ctx, messageData.from, messageData.text || messageData.mediaType || '', Date.now(), { isAdmin });
+        if (verdict.block) {
+            logger.warn(`[freno-bots] ${messageData.from} ignorado: ${verdict.reason}`);
+            if (verdict.justMuted && loopGuard.shouldAlertOnce(ctx, `chat:${messageData.from}:${Date.now()}`)) {
+                try { await require('../services/notificationService').notifyAdmin(sock, ctx, loopGuard.alertText(messageData.from, verdict.reason)); } catch (_) { /* best-effort */ }
+            }
+            return;
+        }
+    }
+
     // Handle audio/image messages BEFORE text validation (media may have no caption)
     if (messageData.mediaType === 'audio' || messageData.mediaType === 'image') {
         // Ignorar media de grupos/estados/boletines y propios (igual que shouldProcessMessage)
@@ -1554,6 +1644,9 @@ const unmuteChat = handlerUtils.unmuteChat;
 // ===================================
 
 module.exports = {
+    // Espera de una persona (8 dic 2026)
+    waitingHumanExpired,
+    maybeAckWaiting,
     // Main processors
     processIncomingMessage,
     processSocketMessage,

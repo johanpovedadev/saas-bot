@@ -23,7 +23,7 @@ const geminiGuard = require('./geminiGuard');
 
 const MODELS = {
     intent: 'models/gemini-3.1-flash-lite',
-    audio: 'models/gemini-flash-latest',
+    audio: 'models/gemini-3.1-flash-lite', // fijo (dic 2026): "latest" apuntaba a modelos 3 veces más caros y Google duplica su precio el 1 ene 2027
     audioFallback: 'models/gemini-3.1-flash-lite'
 };
 

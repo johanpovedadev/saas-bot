@@ -48,14 +48,55 @@ function separarPendientesPorAntiguedad(pendientesList) {
     return { nuevas, acumuladas };
 }
 
+// 14 dic 2026: el resumen de Bri decía "22 conversaciones pendientes" y eran números de PRUEBA (57300099xxxx) que se
+// colaron de las pruebas automáticas, más chats de hace semanas. Se limpian antes de contar: los de prueba siempre y los
+// que llevan más de PENDING_MAX_DAYS (14 por defecto) sin cerrar, que ya no son "pendientes" sino olvidados.
+const TEST_JID = /^57300099\d{4}@/;
+function limpiarPendientesViejos(businessKey, { now = Date.now(), maxDays } = {}) {
+    const days = Number.isFinite(maxDays) ? maxDays : (parseInt(process.env.PENDING_MAX_DAYS, 10) || 14);
+    const limite = now - days * 24 * 3600 * 1000;
+    let quitados = 0;
+    for (const p of waitingHumanStore.listWaiting(businessKey)) {
+        if (TEST_JID.test(String(p.jid)) || (Number(p.since) || 0) < limite) {
+            waitingHumanStore.clearWaiting(businessKey, p.jid);
+            quitados++;
+        }
+    }
+    if (quitados) logger.info(`Resumen diario: ${quitados} pendiente(s) de prueba o de más de ${days} días quitados de la lista`);
+    return quitados;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** Medianoche de hoy en Colombia (UTC-5), en ms. */
+function startOfBogotaDay(now = new Date()) {
+    const bogota = new Date(now.getTime() - 5 * 3600 * 1000);
+    return Date.UTC(bogota.getUTCFullYear(), bogota.getUTCMonth(), bogota.getUTCDate()) + 5 * 3600 * 1000;
+}
+
 async function runDailySummary(sock, ctx) {
     const businessKey = process.env.BUSINESS_KEY;
+    limpiarPendientesViejos(businessKey);
     const pendientesList = waitingHumanStore.listWaiting(businessKey);
     const pendientes = pendientesList.length;
     const { nuevas, acumuladas } = separarPendientesPorAntiguedad(pendientesList);
     const total = dailyActivityStore.getActivityCountToday(businessKey);
     const respondidas = Math.max(0, total - pendientes);
+    // 16 dic 2026 (Johan): mensajes que respondió el bot ayer y en los últimos 7 días (sin contar avisos a la dueña).
+    let conteo = null;
+    try {
+        const store = require('./conversationStore').forBusiness(businessKey);
+        const admins = [...notificationService.getOrdersAdminJids(), ...notificationService.getSystemAdminJids()];
+        const now = new Date();
+        const hoy0 = startOfBogotaDay(now);
+        conteo = {
+            ayer: store.replyStats(hoy0 - DAY_MS, hoy0, admins),
+            semana: store.replyStats(hoy0 - 7 * DAY_MS, hoy0, admins)
+        };
+    } catch (e) {
+        logger.warn(`Resumen diario: no pude contar los mensajes respondidos: ${e.message}`);
+    }
     await notificationService.notifyDailySummary(sock, ctx, {
+        conteo,
         respondidas,
         pendientes,
         pendientesNuevas: nuevas.length,
@@ -70,6 +111,7 @@ async function runDailySummary(sock, ctx) {
  */
 async function runOwnerReport(sock, ctx) {
     const businessKey = process.env.BUSINESS_KEY;
+    limpiarPendientesViejos(businessKey);
     const text = ownerReport.buildOwnerReport({
         businessName: (envConfig.business && envConfig.business.name) || 'tu negocio',
         stats: ownerStatsStore.getToday(businessKey),
@@ -118,4 +160,4 @@ function startDailySummaryJob(sock, ctx) {
     logger.info(`dailySummaryScheduler: iniciado (envia resumen diario a las ${hour}:00, revisa cada 15 min)`);
 }
 
-module.exports = { startDailySummaryJob, startOwnerReportJob, runDailySummary, runOwnerReport };
+module.exports = { startDailySummaryJob, startOwnerReportJob, runDailySummary, runOwnerReport, limpiarPendientesViejos, startOfBogotaDay };

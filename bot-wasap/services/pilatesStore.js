@@ -5,8 +5,9 @@ const fs = require('fs');
 const Database = require('better-sqlite3');
 const { logger } = require('../utils/logger');
 
-const DB_DIR = path.join(__dirname, '..', 'data');
-const DB_PATH = path.join(DB_DIR, 'pilates.db');
+// PILATES_DB_PATH: para pruebas aisladas (agente de Bri, 1 dic 2026); en producción, data/pilates.db de siempre.
+const DB_PATH = process.env.PILATES_DB_PATH || path.join(__dirname, '..', 'data', 'pilates.db');
+const DB_DIR = path.dirname(DB_PATH);
 
 let db = null;
 
@@ -71,6 +72,11 @@ function getDb() {
                 updated_at TEXT NOT NULL DEFAULT (datetime('now'))
             )
         `);
+        // 15 dic 2026: paquete de N clases que NO va por mes calendario (Bri vende paquetes de 8 o 12 sesiones).
+        // ya_tomadas = clases que ya llevaba al cargarla; paquete_desde = desde cuándo se cuentan las del bot.
+        const ccols = db.prepare(`PRAGMA table_info(pilates_clients)`).all().map(c => c.name);
+        if (!ccols.includes('ya_tomadas')) db.exec(`ALTER TABLE pilates_clients ADD COLUMN ya_tomadas INTEGER NOT NULL DEFAULT 0`);
+        if (!ccols.includes('paquete_desde')) db.exec(`ALTER TABLE pilates_clients ADD COLUMN paquete_desde TEXT`);
         // Migracion aditiva: pilates_bookings puede existir de antes (bot de
         // captacion) sin la columna session_id — se agrega si falta.
         const cols = db.prepare(`PRAGMA table_info(pilates_bookings)`).all().map(c => c.name);
@@ -97,6 +103,19 @@ function getDb() {
         if (!sessionCols.includes('day_before_reminded')) {
             db.exec(`ALTER TABLE pilates_sessions ADD COLUMN day_before_reminded INTEGER NOT NULL DEFAULT 0`);
         }
+        // Migracion aditiva (16 dic 2026, Bri): ya se mandó el enlace de Meet de esta clase (o se le avisó a Bri que falta).
+        if (!sessionCols.includes('link_sent')) {
+            db.exec(`ALTER TABLE pilates_sessions ADD COLUMN link_sent INTEGER NOT NULL DEFAULT 0`);
+        }
+        // Migracion aditiva (3 dic 2026, Bri): la clienta confirma "sí" la noche anterior -> queda marcada.
+        const bookingCols2 = db.prepare(`PRAGMA table_info(pilates_bookings)`).all().map(c => c.name);
+        if (!bookingCols2.includes('attendance_confirmed')) {
+            db.exec(`ALTER TABLE pilates_bookings ADD COLUMN attendance_confirmed INTEGER NOT NULL DEFAULT 0`);
+        }
+        // Registro de lo que pasa en el día (cortesías, reprogramaciones con su motivo, confirmaciones) para el
+        // informe corto de la noche a Bri.
+        db.exec(`CREATE TABLE IF NOT EXISTS pilates_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, type TEXT NOT NULL, jid TEXT, name TEXT, detail TEXT)`);
         // Horario editable desde el panel (Fase 4): antes vivia quemado en
         // codigo (AVAILABLE_DAYS/SLOTS en pilates_clientas.flow.js). Si la
         // tabla esta vacia (primera vez), se siembra con esos MISMOS valores
@@ -119,26 +138,76 @@ function getDb() {
                 created_at TEXT NOT NULL DEFAULT (datetime('now'))
             )
         `);
+        // Migracion aditiva (2 dic 2026): un horario puede valer solo ciertos días. Bri: la mañana es lunes, miércoles y
+        // viernes; la tarde, de lunes a viernes. dows = "1,3,5" (0=domingo..6=sábado); vacío = todos los días de clase.
+        const slotCols = db.prepare(`PRAGMA table_info(pilates_schedule_slots)`).all().map(c => c.name);
+        if (!slotCols.includes('dows')) {
+            db.exec(`ALTER TABLE pilates_schedule_slots ADD COLUMN dows TEXT`);
+        }
         const daysCount = db.prepare(`SELECT COUNT(*) n FROM pilates_schedule_days`).get().n;
         if (daysCount === 0) {
             const insertDay = db.prepare(`INSERT INTO pilates_schedule_days (id, day_key, day_label, dow) VALUES (?, ?, ?, ?)`);
             insertDay.run('day_lunes', 'lunes', 'Lunes', 1);
+            insertDay.run('day_martes', 'martes', 'Martes', 2);
             insertDay.run('day_miercoles', 'miercoles', 'Miércoles', 3);
+            insertDay.run('day_jueves', 'jueves', 'Jueves', 4);
             insertDay.run('day_viernes', 'viernes', 'Viernes', 5);
         }
         const slotsCount = db.prepare(`SELECT COUNT(*) n FROM pilates_schedule_slots`).get().n;
         if (slotsCount === 0) {
-            const insertSlot = db.prepare(`INSERT INTO pilates_schedule_slots (id, start_time, end_time, capacity) VALUES (?, ?, ?, ?)`);
-            insertSlot.run('slot_0500', '05:00', '06:00', 6);
-            insertSlot.run('slot_0600', '06:00', '07:00', 6);
-            insertSlot.run('slot_1700', '17:00', '18:00', 6);
-            insertSlot.run('slot_1900', '19:00', '20:00', 6);
+            const insertSlot = db.prepare(`INSERT INTO pilates_schedule_slots (id, start_time, end_time, capacity, dows) VALUES (?, ?, ?, ?, ?)`);
+            // Horario real de Bri (1-2 dic 2026): mañana lunes, miércoles y viernes, abierto de 6 a 10 a. m. (cupos 6 y 7);
+            // tarde de lunes a viernes, abierto de 4 a 7 p. m. (cupos 5 y 6). Se cambia desde el panel sin tocar código.
+            insertSlot.run('slot_0600', '06:00', '07:00', 6, '1,3,5');
+            insertSlot.run('slot_0700', '07:00', '08:00', 6, '1,3,5');
+            // Tarde (Bri, 2 dic 2026): de lunes a viernes, abierto de 4 a 7 p. m.; hoy con cupos a las 5 y a las 6.
+            insertSlot.run('slot_1700', '17:00', '18:00', 6, '1,2,3,4,5');
+            insertSlot.run('slot_1800', '18:00', '19:00', 6, '1,2,3,4,5');
         }
+        applyScheduleUpdates(db);
         logger.info(`pilatesStore: DB opened at ${DB_PATH}`);
         return db;
     } catch (err) {
         logger.error(`pilatesStore: Failed to open DB: ${err.message}`);
         return null;
+    }
+}
+
+/**
+ * Horario nuevo de Bri (Johan, 22 dic 2026): lunes a viernes 5, 6, 7, 8 y 9 a. m. y 5 y 6 p. m.; sábado 7, 8 y 9 a. m.
+ * y 5 y 6 p. m.; 6 personas por clase. Se aplica UNA sola vez por base (queda la marca en pilates_events); después Bri
+ * lo sigue cambiando desde su asistente o el panel, y esto no lo vuelve a pisar.
+ * En fácil: como pegar el horario nuevo en la cartelera una vez; si luego Bri lo cambia, se respeta lo de ella.
+ */
+const SCHEDULE_UPDATES = [{
+    id: 'horario_2026_12_22',
+    days: [['lunes', 'Lunes', 1], ['martes', 'Martes', 2], ['miercoles', 'Miércoles', 3], ['jueves', 'Jueves', 4], ['viernes', 'Viernes', 5], ['sabado', 'Sábado', 6]],
+    slots: [
+        ['05:00', '06:00', '1,2,3,4,5'], ['06:00', '07:00', '1,2,3,4,5'],
+        ['07:00', '08:00', '1,2,3,4,5,6'], ['08:00', '09:00', '1,2,3,4,5,6'], ['09:00', '10:00', '1,2,3,4,5,6'],
+        ['17:00', '18:00', '1,2,3,4,5,6'], ['18:00', '19:00', '1,2,3,4,5,6']
+    ],
+    capacity: 6
+}];
+
+function applyScheduleUpdates(database) {
+    for (const u of SCHEDULE_UPDATES) {
+        try {
+            const done = database.prepare(`SELECT 1 FROM pilates_events WHERE type = 'horario_actualizado' AND detail = ? LIMIT 1`).get(u.id);
+            if (done) continue;
+            database.transaction(() => {
+                database.prepare(`DELETE FROM pilates_schedule_days`).run();
+                database.prepare(`DELETE FROM pilates_schedule_slots`).run();
+                const insDay = database.prepare(`INSERT INTO pilates_schedule_days (id, day_key, day_label, dow) VALUES (?, ?, ?, ?)`);
+                for (const [k, label, dow] of u.days) insDay.run(`day_${k}`, k, label, dow);
+                const insSlot = database.prepare(`INSERT INTO pilates_schedule_slots (id, start_time, end_time, capacity, dows) VALUES (?, ?, ?, ?, ?)`);
+                for (const [start, end, dows] of u.slots) insSlot.run(`slot_${start.replace(':', '')}`, start, end, u.capacity, dows);
+                database.prepare(`INSERT INTO pilates_events (at, type, detail) VALUES (?, 'horario_actualizado', ?)`).run(Date.now(), u.id);
+            })();
+            logger.info(`pilatesStore: horario actualizado (${u.id})`);
+        } catch (err) {
+            logger.error(`pilatesStore: no se pudo aplicar el horario ${u.id}: ${err.message}`);
+        }
     }
 }
 
@@ -424,6 +493,36 @@ function countBookingsThisMonth(jid) {
     }
 }
 
+/** Reservas activas de una clienta creadas desde una fecha (para paquetes que no van por mes). */
+function countBookingsSince(jid, sinceIso) {
+    const database = getDb();
+    if (!database) return 0;
+    try {
+        const row = database.prepare(`
+            SELECT COUNT(*) AS n FROM pilates_bookings
+            WHERE jid = ? AND status IN ('pendiente','confirmada') AND created_at >= ?
+        `).get(jid, sinceIso);
+        return row ? row.n : 0;
+    } catch (err) {
+        logger.error(`pilatesStore: countBookingsSince error: ${err.message}`);
+        return 0;
+    }
+}
+
+/** 15 dic 2026: deja la clienta en modo paquete: ya_tomadas al cargarla y se cuenta desde hoy. */
+function setClientPackage(jid, yaTomadas, desdeIso) {
+    const database = getDb();
+    if (!database) return false;
+    try {
+        database.prepare(`UPDATE pilates_clients SET ya_tomadas = ?, paquete_desde = ?, updated_at = datetime('now') WHERE jid = ?`)
+            .run(Math.max(0, parseInt(yaTomadas, 10) || 0), desdeIso, jid);
+        return true;
+    } catch (err) {
+        logger.error(`pilatesStore: setClientPackage error: ${err.message}`);
+        return false;
+    }
+}
+
 /** Crea o actualiza el cupo mensual de una clienta cargada desde el panel. */
 function upsertLocalClient(jid, nombre, telefono, allotment) {
     const database = getDb();
@@ -601,19 +700,43 @@ function getScheduleSlots() {
 }
 
 /** Agrega un horario o edita uno existente (misma start_time = reemplaza). */
-function upsertScheduleSlot(startTime, endTime, capacity) {
+function upsertScheduleSlot(startTime, endTime, capacity, dows) {
     const database = getDb();
     if (!database) return null;
     try {
         const id = `slot_${startTime.replace(':', '')}`;
+        // dows: undefined = no cambia los días del horario; '' = todos los días de clase; '1,3,5' = solo esos.
+        const d = dows === undefined ? null : String(dows).replace(/[^0-6,]/g, '');
         database.prepare(`
-            INSERT INTO pilates_schedule_slots (id, start_time, end_time, capacity) VALUES (?, ?, ?, ?)
-            ON CONFLICT(start_time) DO UPDATE SET end_time = excluded.end_time, capacity = excluded.capacity
-        `).run(id, startTime, endTime, capacity);
+            INSERT INTO pilates_schedule_slots (id, start_time, end_time, capacity, dows) VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(start_time) DO UPDATE SET end_time = excluded.end_time, capacity = excluded.capacity,
+                dows = COALESCE(excluded.dows, pilates_schedule_slots.dows)
+        `).run(id, startTime, endTime, capacity, d);
         return id;
     } catch (err) {
         logger.error(`pilatesStore: upsertScheduleSlot error: ${err.message}`);
         return null;
+    }
+}
+
+/**
+ * Reemplaza todo el horario (días y horas) en un solo paso. days: [[day_key, label, dow]]; slots: [[inicio, fin, dows]].
+ * Lo usan las pruebas para fijar un horario conocido.
+ */
+function replaceSchedule(days, slots, capacity = 6) {
+    const database = getDb();
+    if (!database) return false;
+    try {
+        database.transaction(() => {
+            database.prepare(`DELETE FROM pilates_schedule_days`).run();
+            database.prepare(`DELETE FROM pilates_schedule_slots`).run();
+            for (const [k, label, dow] of days) database.prepare(`INSERT INTO pilates_schedule_days (id, day_key, day_label, dow) VALUES (?, ?, ?, ?)`).run(`day_${k}`, k, label, dow);
+            for (const [start, end, dows] of slots) database.prepare(`INSERT INTO pilates_schedule_slots (id, start_time, end_time, capacity, dows) VALUES (?, ?, ?, ?, ?)`).run(`slot_${start.replace(':', '')}`, start, end, capacity, dows || null);
+        })();
+        return true;
+    } catch (err) {
+        logger.error(`pilatesStore: replaceSchedule error: ${err.message}`);
+        return false;
     }
 }
 
@@ -639,7 +762,121 @@ function getLocalClients() {
     }
 }
 
+/** Marca que la clienta confirmó que asiste (respondió "sí" al aviso de la noche anterior). */
+function confirmAttendance(bookingId) {
+    const database = getDb();
+    if (!database) return false;
+    try { return database.prepare(`UPDATE pilates_bookings SET attendance_confirmed = 1 WHERE id = ?`).run(bookingId).changes > 0; } catch (err) { logger.error(`pilatesStore: confirmAttendance error: ${err.message}`); return false; }
+}
+
+/** Reservas activas de un día (con la hora de la clase), para el informe y el aviso de la noche anterior. */
+function getBookingsForDate(dateIso) {
+    const database = getDb();
+    if (!database) return [];
+    try {
+        return database.prepare(`SELECT b.*, s.start_time, s.date_iso FROM pilates_bookings b JOIN pilates_sessions s ON s.id = b.session_id
+            WHERE s.date_iso = ? AND b.status IN ('pendiente','confirmada') ORDER BY s.start_time, b.name`).all(dateIso);
+    } catch (err) { logger.error(`pilatesStore: getBookingsForDate error: ${err.message}`); return []; }
+}
+
+/** Reservas activas de una persona entre dos fechas (YYYY-MM-DD, inclusive), con fecha y hora. */
+function getBookingsForJidBetween(jid, fromIso, toIso) {
+    const database = getDb();
+    if (!database) return [];
+    try {
+        return database.prepare(`SELECT b.*, s.start_time, s.date_iso FROM pilates_bookings b JOIN pilates_sessions s ON s.id = b.session_id
+            WHERE b.jid = ? AND s.date_iso BETWEEN ? AND ? AND b.status IN ('pendiente','confirmada') ORDER BY s.date_iso, s.start_time`).all(jid, fromIso, toIso);
+    } catch (err) { logger.error(`pilatesStore: getBookingsForJidBetween error: ${err.message}`); return []; }
+}
+
+function recordEvent(type, { jid = null, name = null, detail = null } = {}, at = Date.now()) {
+    const database = getDb();
+    if (!database) return false;
+    try { database.prepare(`INSERT INTO pilates_events (at, type, jid, name, detail) VALUES (?, ?, ?, ?, ?)`).run(at, type, jid, name, detail ? String(detail).slice(0, 300) : null); return true; } catch (err) { logger.error(`pilatesStore: recordEvent error: ${err.message}`); return false; }
+}
+
+/**
+ * Reservas creadas entre dos momentos (ms), para el reporte semanal de Bri (20 dic 2026). created_at se guarda en UTC
+ * ("YYYY-MM-DD HH:MM:SS", datetime('now') de SQLite), así que se compara en UTC.
+ */
+function getBookingsCreatedBetween(fromMs, toMs) {
+    const database = getDb();
+    if (!database) return [];
+    const utc = (ms) => new Date(ms).toISOString().slice(0, 19).replace('T', ' ');
+    try {
+        return database.prepare(`SELECT * FROM pilates_bookings WHERE created_at >= ? AND created_at < ?`).all(utc(fromMs), utc(toMs));
+    } catch (err) { logger.error(`pilatesStore: getBookingsCreatedBetween error: ${err.message}`); return []; }
+}
+
+/** ¿Ya hay un evento de ese tipo para ese chat desde `sinceMs`? (para contar cada conversación una vez al día) */
+function hasEventSince(type, jid, sinceMs) {
+    const database = getDb();
+    if (!database) return false;
+    try { return !!database.prepare(`SELECT 1 FROM pilates_events WHERE type = ? AND jid = ? AND at >= ? LIMIT 1`).get(type, jid, sinceMs); } catch (_) { return false; }
+}
+
+function getEventsSince(ts) {
+    const database = getDb();
+    if (!database) return [];
+    try { return database.prepare(`SELECT * FROM pilates_events WHERE at >= ? ORDER BY at`).all(ts); } catch (err) { return []; }
+}
+
+/**
+ * Cortesías con horario abierto (Bri, 3 dic 2026: "6, 7, 8, 9 o 10; yo después las muevo"): si la clase ya está llena,
+ * le abre un cupo más para que la cortesía quede guardada igual.
+ */
+function ensureRoom(day, dateISO, startTime, endTime) {
+    const session = findOrCreateSession(day, dateISO, startTime, endTime);
+    if (!session) return null;
+    if (session.booked_count < session.capacity) return session;
+    try {
+        getDb().prepare(`UPDATE pilates_sessions SET capacity = ?, status = 'activa' WHERE id = ?`).run(session.booked_count + 1, session.id);
+        return getDb().prepare(`SELECT * FROM pilates_sessions WHERE id = ?`).get(session.id);
+    } catch (err) { logger.error(`pilatesStore: ensureRoom error: ${err.message}`); return session; }
+}
+
+/** Sesiones con reservas que empiezan entre min y max minutos desde ahora y que aún no recibieron el enlace de Meet. */
+function getSessionsNeedingLink(minMinutesAhead, maxMinutesAhead, now = Date.now()) {
+    const database = getDb();
+    if (!database) return [];
+    try {
+        return database.prepare(`SELECT * FROM pilates_sessions WHERE link_sent = 0 AND booked_count > 0`).all().filter((r) => {
+            const minutesAhead = (new Date(`${r.date_iso}T${r.start_time}:00`).getTime() - now) / 60000;
+            return minutesAhead >= minMinutesAhead && minutesAhead <= maxMinutesAhead;
+        });
+    } catch (err) {
+        logger.error(`pilatesStore: getSessionsNeedingLink error: ${err.message}`);
+        return [];
+    }
+}
+
+function markSessionLinkSent(sessionId) {
+    const database = getDb();
+    if (!database) return;
+    try {
+        database.prepare(`UPDATE pilates_sessions SET link_sent = 1 WHERE id = ?`).run(sessionId);
+    } catch (err) {
+        logger.error(`pilatesStore: markSessionLinkSent error: ${err.message}`);
+    }
+}
+
+/** Sesiones desde una fecha con reservas y sin evento en el Calendar (para ponerlas al día). */
+function getSessionsWithoutCalendarEvent(fromIso) {
+    const database = getDb();
+    if (!database) return [];
+    try {
+        return database.prepare(`SELECT * FROM pilates_sessions WHERE date_iso >= ? AND booked_count > 0 AND (calendar_event_id IS NULL OR calendar_event_id = '') ORDER BY date_iso, start_time`).all(fromIso);
+    } catch (err) {
+        logger.error(`pilatesStore: getSessionsWithoutCalendarEvent error: ${err.message}`);
+        return [];
+    }
+}
+
 module.exports = {
+    countBookingsSince, setClientPackage,
+    ensureRoom,
+    confirmAttendance, getBookingsForDate, getBookingsForJidBetween, recordEvent, getEventsSince,
+    getBookingsCreatedBetween, hasEventSince,
     saveBooking, markCalendarSynced, getBookingsByJid, getAllBookings, hasUsedCortesia,
     findOrCreateSession, setSessionCalendarEvent, incrementSessionCount, decrementSessionCount,
     getSessionAvailability, getActiveBookingByJid, getBookingById, rescheduleBooking,
@@ -647,6 +884,7 @@ module.exports = {
     upsertLocalClient, getLocalClients,
     getBookingsForSession, getSessionsNeedingReminder, markSessionReminded, getSessionById,
     getSessionsWithBookings, getSessionsForDate, markSessionDayBeforeReminded,
+    getSessionsNeedingLink, markSessionLinkSent, getSessionsWithoutCalendarEvent,
     getScheduleDays, upsertScheduleDay, removeScheduleDay,
-    getScheduleSlots, upsertScheduleSlot, removeScheduleSlot
+    getScheduleSlots, upsertScheduleSlot, removeScheduleSlot, replaceSchedule, SCHEDULE_UPDATES
 };

@@ -1,5 +1,6 @@
 'use strict';
 
+const PHASE = require('./utils/phases');
 const path = require('path');
 const fs = require('fs');
 
@@ -27,6 +28,18 @@ process.env.BUSINESS_KEY = RAW_BUSINESS_KEY;
     }
 }
 
+// Motor de WhatsApp por negocio (20 dic 2026, utils/waTransport.js): con WA_TRANSPORT=evolution en .env.<negocio> el
+// bot corre sobre Evolution API, sin Chrome (index-evolution.js). Sin esa variable, todo sigue aquí igual que siempre.
+// Se decide ANTES de cargar whatsapp-web.js para no abrir Chrome ni cargar puppeteer en un bot de Evolution.
+require('./config/env.loader');
+if (require('./utils/waTransport').chooseTransport() === 'evolution') {
+    require('./index-evolution').startEvolutionBot().catch((err) => {
+        console.error('Fallo al iniciar el bot (Evolution):', err && err.stack ? err.stack : err);
+        process.exit(1);
+    });
+    return; // eslint-disable-line no-unreachable -- CommonJS: el resto de este archivo es el motor whatsapp-web.js
+}
+
 const { Client, LocalAuth, Message } = require('whatsapp-web.js');
 
 // PATCH: WhatsApp Web renombró el getter id._serialized → id.$1 (2026).
@@ -47,6 +60,8 @@ const __wwebMsgPatch = (function () {
     return true;
 })();
 if (__wwebMsgPatch) console.log('🩹 Patch whatsapp-web.js aplicado: id._serialized ← id.$1');
+// 14 dic 2026: vincular con código usando la pieza nueva de WhatsApp Web (la de whatsapp-web.js 1.34.8).
+if (require('./utils/wwebjsPairingPatch').applyPairingPatch(Client)) console.log('🩹 Patch whatsapp-web.js aplicado: código de vinculación (WAWebAltDeviceLinkingApi)');
 const { GoogleGenerativeAI } = require("@google/generative-ai");
 const { say, loadAllProductsCache, startProductsCacheRefresher } = require('./services/bot_core');
 const { setupSocketHandlers } = require('./handlers/handler');
@@ -66,6 +81,11 @@ const QR_PATH = path.join(__dirname, 'assets', BUSINESS_KEY, 'qr_code.png');
 // botName/businessSlug reales del negocio (antes hardcodeados a "Empanadas
 // Bot (dev)" para TODOS los negocios — hacía imposible distinguirlos desde
 // Lion Platform, que los identifica por este nombre).
+// Parte del día de Jarvis (20 dic 2026): la lista de chats (/leads) se guarda en disco para no perderla en cada
+// reinicio de auto_actualizar.sh. LION_LEADS_PERSIST=0 lo apaga. Solo fechas y nivel de interés, nunca el texto.
+if (process.env.LION_LEADS_PERSIST !== '0') {
+    try { require('./lion-leads-readonly').enablePersistence(); } catch (e) { console.error('[leads] no se pudo abrir el guardado:', e.message); }
+}
 const lionEnvConfig = require('./config/env.loader');
 require('./lion-status-server').startStatusServer({
     botName: lionEnvConfig.business.name,
@@ -456,6 +476,10 @@ const startBot = async () => {
         geminiAvailable: false
     };
 
+    // Pedidos abiertos que sobreviven a un reinicio (services/sessionSnapshot.js, 30 nov 2026): se recuperan ANTES de
+    // atender el primer mensaje y se guardan cada pocos segundos y al apagarse.
+    try { require('./services/sessionSnapshot').start(ctx); } catch (e) { console.warn('Pedidos abiertos: no se pudo activar la recuperación:', e.message); }
+
     try {
         await loadAllProductsCache(ctx);
         ctx.cachedInventory = ctx.productsCache;
@@ -519,10 +543,15 @@ const startBot = async () => {
 
     console.log(`🔐 Usando sesion: ${AUTH_DIR}`);
 
+    // Vincular con CÓDIGO de 8 letras en vez de QR (1 dic 2026, bot de Bri Pilates en Oracle): si WA_PAIR_PHONE trae el
+    // número, WhatsApp da un código que se escribe en el celular (⋮ → Dispositivos vinculados → Vincular con número de
+    // teléfono). Sin la variable, todo igual que siempre (QR).
+    const pairPhone = String(process.env.WA_PAIR_PHONE || '').replace(/\D/g, '');
     const sock = new Client({
         authStrategy: new LocalAuth({
             dataPath: AUTH_DIR
         }),
+        ...(pairPhone.length >= 11 ? { pairWithPhoneNumber: { phoneNumber: pairPhone, showNotification: true, intervalMs: 180000 } } : {}),
         authTimeoutMs: 600000,
         puppeteer: {
             // En el servidor (Docker/Linux) el Chrome es otro y no hay pantalla: CHROME_PATH y WA_HEADLESS=1. Sin esas
@@ -554,6 +583,54 @@ const startBot = async () => {
         } catch (e) {
             logger.debug(`Lion Platform: no se pudo registrar message_ack: ${e.message}`);
         }
+    });
+
+    // Memoria del bot (services/customerMemory): las respuestas que la DUEÑA escribe a mano cuando toma una conversación
+    // (chat escalado o silenciado) quedan como ejemplos de su tono. Se espera unos segundos y se descarta si el texto lo
+    // envió el propio bot (queda en su historial al enviar).
+    sock.on('message_create', (msg) => {
+        try {
+            if (!msg || !msg.fromMe || msg.isStatus || typeof msg.body !== 'string' || !msg.body.trim()) return;
+            const jid = msg.to;
+            if (!jid || /@g\.us$|status@broadcast/.test(jid)) return;
+            const session = ctx.sessions && ctx.sessions[jid];
+            const humanOwned = (session && session.phase === PHASE.WAITING_HUMAN) || (ctx.mutedChats && ctx.mutedChats.has(jid));
+            const body = msg.body;
+            setTimeout(() => {
+                try {
+                    const sentByBot = require('./lion-chat-readonly').getRecentMessages(jid)
+                        .some((m) => m.fromMe && String(m.text || '').trim() === body.trim());
+                    if (sentByBot) return;
+                    if (humanOwned && require('./services/customerMemory').recordOwnerReply(BUSINESS_KEY, body)) logger.info('Memoria: guardé una respuesta de la dueña como ejemplo de tono');
+                    // Aprender de la dueña (3 dic 2026): si este chat se le pasó por una pregunta que el bot no supo, su
+                    // respuesta queda como la respuesta de esa pregunta (services/ownerReplyLearning.js).
+                    // 22 dic 2026: solo se aprende si la IA dice que la respuesta sirve para todos (no la cita de una persona).
+                    require('./services/ownerReplyLearning').learnFromOwnerReply(BUSINESS_KEY, jid, body).catch(() => {});
+                } catch (e) { logger.debug(`Memoria: no se pudo guardar la respuesta de la dueña: ${e.message}`); }
+            }, 4000);
+        } catch (e) {
+            logger.debug(`Memoria: message_create: ${e.message}`);
+        }
+    });
+
+    // Código de vinculación (ver WA_PAIR_PHONE arriba): queda en assets/<negocio>/pairing_code.txt para que el script de
+    // despliegue lo muestre; se borra al conectar.
+    const PAIR_FILE = path.join(path.dirname(QR_PATH), 'pairing_code.txt');
+    // 14 dic 2026: mientras espera que lo vinculen, el bot no se reinicia en bucle y manda el código a Telegram.
+    const pairingWatch = require('./services/pairingWatch').createPairingWatch({
+        label: process.env.OWNER_TELEGRAM_LABEL || envConfig.bot.business_name || BUSINESS_KEY,
+        send: (text) => require('./services/notificationService').copyToTelegram(text)
+    });
+    sock.on('code', (code) => {
+        const pretty = String(code || '').replace(/^(.{4})(.{4})$/, '$1-$2');
+        console.log(`🔑 Código para vincular este WhatsApp: ${pretty}`);
+        try { fs.mkdirSync(path.dirname(PAIR_FILE), { recursive: true }); fs.writeFileSync(PAIR_FILE, `${pretty}\n${new Date().toISOString()}\n`); } catch (_) { /* best-effort */ }
+        pairingWatch.onCode(pretty).catch(() => {});
+    });
+    sock.on('qr', () => { pairingWatch.onCode(null).catch(() => {}); });
+    sock.on('ready', () => {
+        try { fs.unlinkSync(PAIR_FILE); } catch (_) { /* no había */ }
+        pairingWatch.onReady().catch(() => {});
     });
 
     sock.on('qr', (qr) => {
@@ -599,10 +676,26 @@ const startBot = async () => {
                 const resolved = rawAdmin.includes('@')
                     ? rawAdmin
                     : (await sock.getNumberId(rawAdmin))?._serialized || rawAdmin + '@c.us';
-                await say(sock, resolved, `Hola, el bot se ha iniciado con exito! ✅`, ctx);
+                // 14 dic 2026: a Bri le llegaba "el bot se ha iniciado con exito" en cada reinicio (3 hoy). Es un aviso
+                // técnico: solo va si ese número está entre los admins de SISTEMA, nunca a la dueña del negocio.
+                const sysAdmins = notificationService.getSystemAdminJids();
+                if (sysAdmins.includes(resolved)) {
+                    await say(sock, resolved, `Hola, el bot se ha iniciado con exito! ✅`, ctx);
+                } else {
+                    logger.info('Saludo de inicio omitido: el ADMIN_JID no es admin de sistema (no se le manda lo técnico a la dueña)');
+                }
             }
         } catch (e) {
             logger.warn(`No se pudo notificar al admin en inicio: ${e.message}`);
+        }
+        // 14 dic 2026: buzón para leer el historial de chats (solo lectura) cuando el .bat de lectura lo pida.
+        try {
+            require('./services/knownContact').setClient(sock);
+            require('./services/chatHistoryExport').startChatHistoryExport(sock, {
+                dataDir: path.join(__dirname, 'data'), businessKey: RAW_BUSINESS_KEY, logger
+            });
+        } catch (e) {
+            logger.warn(`No se pudo iniciar el buzón de lectura de chats: ${e.message}`);
         }
         // ISSUE #33+#34 - Iniciar heartbeat SOLO despues de conectar WhatsApp
         const healthMonitor = require('./services/healthMonitor');
@@ -633,6 +726,13 @@ const startBot = async () => {
             }
         } catch (e) {
             console.warn('Jobs programados no disponibles:', e.message);
+        }
+
+        // Estados de WhatsApp automáticos (solo con STATUS_ENABLED=1 en .env.<negocio>): 3 al día a horas al azar.
+        try {
+            require('./services/whatsappStatusPoster').startStatusPoster(sock, BUSINESS_KEY);
+        } catch (e) {
+            console.warn('Estados automáticos no disponibles:', e.message);
         }
 
         // Resumen diario automatico + preguntas graduales de conocimiento
@@ -693,8 +793,38 @@ const startBot = async () => {
 
     setupSocketHandlers(sock, ctx);
 
+    const PAIR_CODE_STALE_MS = 200000; // el código de WhatsApp dura ~3 min
+    let pairRefreshFails = 0;
     // ISSUE 66: Start ready timeout BEFORE initialize (cubre casos donde initialize cuelga)
-    readyTimer = setTimeout(async () => {
+    const onReadyTimeout = async () => {
+        if (!readyReceived && pairingWatch.isWaiting()) {
+            // Esperando que alguien ponga el código en el celular: no es una falla, no se reinicia (evita el bucle).
+            // 14 dic 2026: WhatsApp dejó de mandar códigos nuevos a las ~2 h y el bot esperaba con uno vencido. Si el
+            // código tiene más de ~3 min, se pide uno fresco; si WhatsApp no lo da 3 veces seguidas, se reinicia UNA vez
+            // (Chrome nuevo = código nuevo), que ya no es bucle porque solo pasa cuando de verdad se trabó.
+            const age = pairingWatch.codeAgeMs();
+            if (pairPhone.length >= 11 && (age === null || age > PAIR_CODE_STALE_MS)) {
+                try {
+                    await Promise.race([
+                        sock.requestPairingCode(pairPhone, true, 180000),
+                        new Promise((_, rej) => setTimeout(() => rej(new Error('WhatsApp no respondió en 30 s')), 30000))
+                    ]);
+                    pairRefreshFails = 0;
+                } catch (e) {
+                    pairRefreshFails++;
+                    logger.warn(`No pude pedir un código nuevo a WhatsApp (${pairRefreshFails}/3): ${e.message}`);
+                }
+            }
+            if (pairRefreshFails < 3) {
+                const st = pairingWatch.stats();
+                logger.warn(`Esperando vinculación de WhatsApp. Código vigente: ${pairingWatch.currentCode() || '(pidiendo uno)'}`
+                    + ` · aviso a Telegram: ${st.lastSendOk === true ? 'enviado' : st.lastSendOk === false ? 'NO salió' : 'pendiente'} · no reinicio`);
+                readyTimer = setTimeout(onReadyTimeout, 60000);
+                return;
+            }
+            logger.error('WhatsApp no da códigos nuevos: reinicio una vez para pedir uno fresco');
+            process.exit(0);
+        }
         if (!readyReceived) {
             logger.error('READY TIMEOUT - el bot no entro en estado ready');
             console.error('❌ TIMEOUT: El bot no alcanzo estado ready.');
@@ -706,7 +836,8 @@ const startBot = async () => {
             } catch (_) {}
             process.exit(0);
         }
-    }, 300000);
+    };
+    readyTimer = setTimeout(onReadyTimeout, 300000);
 
     // ISSUE 60: Reintentar initialize si falla por Chrome ya corriendo
     // ISSUE 66: Timeout por si initialize cuelga (Chrome nunca termina de cargar)

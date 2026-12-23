@@ -1,0 +1,116 @@
+# Agentes de citas: lecciones aprendidas
+
+Johan, 22 dic 2026: "Toda esa información, como son para citas, debe quedar en el repositorio para todos los agentes
+que vengan para citas". Este archivo es eso: lo que aprendimos con el bot de Bri Pilates (el primer agente de citas)
+para que cualquier agente nuevo de citas (estudio, consultorio, peluquería…) nazca sin estos errores.
+
+Cada lección dice qué pasó, la regla y dónde está hecha hoy (para copiarla o generalizarla).
+
+En fácil: es la lista de "esto ya nos pasó, que no vuelva a pasar".
+
+## 1. La dueña también agenda por fuera del bot
+
+- **Qué pasó (Patricia, 22 dic):** ya tenía su clase de las 6 p. m., puesta a mano por Bri en su Google Calendar. La
+  pidió otra vez y el bot le dijo "no tenemos disponibilidad", porque esa clase no estaba en la base del bot.
+- **Reglas:**
+  - Lo que la dueña agenda a mano en su calendario se copia a la base del bot y sigue el mismo camino que cualquier
+    cita: cuenta en el cupo y en el paquete, recibe la confirmación y el enlace. Si la dueña lo borra o lo mueve, la copia
+    se quita. Solo cuenta un evento de la dueña con enlace o que diga que es una clase, y con el nombre de UNA persona de
+    la lista (si hay dos con ese nombre, se le pide el nombre completo).
+  - Antes de negar un cupo o de agendar, mirar también el calendario de la dueña.
+- **Dónde:** `services/pilatesCalendarImport.js`, `services/calendarService.js#findClientEvent` (PR #309 y el de esta
+  lección).
+
+## 2. Mover no es agendar (también para la dueña)
+
+- **Qué pasó (Martha, 21-22 dic):** la clienta sí puede mover su clase sola con el bot, pero solo a una hora del horario
+  con cupo. Martha pidió el martes a las 8 a. m., que no está en el horario, y el bot se la pasó a Bri (bien). Bri tenía
+  que moverla con su asistente, y el asistente solo sabía *agendar* y *cancelar*: vio que ese día ya tenía clase y no
+  cambió nada. El bot siguió con las 6 p. m.: le mandó el recordatorio y el enlace de esa hora.
+- **Regla:** el asistente de la dueña necesita una acción de **mover** (soltar la cita vieja y tomar la nueva). Primero
+  se reserva la nueva; si no se puede, la vieja no se toca. Se le avisa a la persona y a la dueña.
+- **Dónde:** acción `mover_clase` en `handlers/flows/pilates.owner.agent.js`.
+
+## 3. El enlace de la cita virtual
+
+- **Qué pasó (Martha):** su clase no tenía enlace de Meet en el calendario. El bot solo le avisó a la dueña y la
+  clienta se quedó esperando sin saber ("tu robot no deja").
+- **Reglas:**
+  - El bot manda el enlace unos minutos antes. Si no lo encuentra, le dice a la persona que la dueña se lo manda y le
+    avisa a la dueña.
+  - Una cuenta de servicio de Google **no puede crear salas de Meet**. Para que el bot cree el enlace de cada cita, la
+    dueña conecta su Google una vez (OAuth, `scripts/conectar_google.js`) o se configura un enlace fijo
+    (`PILATES_MEET_LINK`).
+- **Dónde:** `services/pilatesClassLinks.js`, `services/googleUserAuth.js`.
+
+## 4. Un "gracias" no es pedir una persona
+
+- **Qué pasó (22 dic):** mientras un chat esperaba a la dueña, cada "Gracias" le llegaba como "Un cliente quiere hablar
+  con una persona… Sigue esperando".
+- **Regla:** los mensajes de puro cierre ("Gracias", "ok listo", "👍") no avisan, no se contestan y no alargan la espera.
+  Si además piden algo, sí se avisa.
+- **Dónde:** `services/closingMessage.js` (sirve para todos los bots), `handlers/handler.js` (PR #309).
+
+## 5. Lo que la dueña escribe a mano no es una orden
+
+- **Qué pasó (Martha, 21 dic):** Bri le escribió "ya te agendé martes 8am" desde el número del negocio, en el chat de la
+  clienta. Eso no cambia la agenda del bot. Además, el bot podía aprender esa frase como respuesta para todas.
+- **Reglas:** la agenda se cambia hablándole al asistente desde el número de la dueña. Del chat a mano solo se aprenden
+  respuestas **generales** (horarios, precios), nunca las de una persona (una cita, un pago).
+- **Dónde:** `services/ownerReplyLearning.js` (PR #308).
+
+## 6. Una persona, dos identificadores
+
+- **Qué pasó (Andrea, 18 dic):** WhatsApp a veces identifica a la persona por un código interno (`@lid`) y no por su
+  número. Su clase estaba guardada con el número y el bot no la veía.
+- **Regla:** buscar las citas con todos los identificadores de la persona.
+- **Dónde:** `services/pilatesRoster.js#clientJids`, `upcomingBookings` en `pilates.agent.js`.
+
+## 7. Cupo por cita y horario
+
+- Bri: 6 personas por clase (confirmado por Johan, 22 dic). Las citas que la dueña pone a mano también ocupan cupo
+  (lección 1). El cupo y el horario viven en la base y los cambia la dueña; un cambio de horario que hacemos nosotros se
+  aplica UNA vez con marca, para no pisar lo que ella cambie después (`pilatesStore.applyScheduleUpdates`).
+
+## 7b. Decir que no sin decir "no" (tono)
+
+Johan, 22 dic 2026: "que ya las cosas no sean negativas… más cordial, más diplomático". Buenas prácticas de atención al
+cliente (Call Centre Helper, HubSpot, Help Scout, Shopify):
+
+1. Empezar por lo que SÍ se puede ("Los horarios disponibles en este momento son…").
+2. Dar siempre una alternativa concreta.
+3. Nunca "no está disponible", "no se puede", "lamentablemente", "eso no lo puedo hacer".
+4. Dejar la puerta abierta ("si prefieres esa hora, le pregunto a Bri").
+5. Cerrar con un paso claro ("¿Cuál te queda mejor?").
+
+Cómo lo aplica el bot: la primera vez ofrece lo que hay; si la persona insiste en lo mismo, pasa a la dueña con una
+frase que dice qué se va a hacer. La regla también está en el prompt de la IA (no solo en frases fijas).
+**Dónde:** `offerOrAskBri` y regla 7k en `handlers/flows/pilates.agent.js`.
+
+## 7c. Festivos y fechas especiales por aforo
+
+- Solo hay clase si se completa el grupo. La persona queda anotada ("la clase se abre si se completa el grupo; ya te
+  anoté y te aviso"), la dueña ve "Van 3 de 6" y decide; si abre, el bot les avisa a las anotadas.
+- **Dónde:** `holidayReply` en `pilates.agent.js`, `services/pilatesFestivos.js` (`aforo`, `requesterChats`),
+  `accionFestivo` en `pilates.owner.agent.js`.
+
+## 8. Fechas que la persona dice mal, festivos y horarios
+
+- Una fecha pasada casi siempre es un error: se le ofrece el próximo día con ese nombre. Solo si insiste, a la dueña.
+- Festivos de Colombia calculados sin internet; ese día no se ofrece salvo que la dueña lo abra.
+- La confirmación de la noche sale en una franja fija (Bri: 7:00 a 7:30 p. m.) y no más tarde (Johan, 22 dic: "no debe
+  llegar muy tarde").
+- **Dónde:** `services/festivosColombia.js`, `services/pilatesFestivos.js`, `services/pilatesDayBeforeReminders.js`.
+
+## 8b. Contarle a la dueña lo nuevo
+
+- Cuando cambia algo que la dueña usa (horario, frases para su asistente), se le avisa **una sola vez** por el mismo
+  canal donde maneja su agenda, con el texto aprobado por Johan y ejemplos de qué escribir. La marca queda en la base para
+  que un reinicio no lo repita. **Dónde:** `services/pilatesOwnerNews.js`.
+
+## 9. Cómo se prueba un caso real
+
+1. Reproducir el caso en una prueba con **IA simulada** y datos de prueba (nunca nombres ni números reales).
+2. Ver que con el código viejo la prueba da el mismo mensaje que recibió la persona.
+3. Arreglar y ver la prueba en verde. Ejemplos: `test_bri_clase_a_mano.js`, `test_bri_asistente_duena.js` (casos 14 y 15),
+   `test_espera_humana.js` (3b).

@@ -38,7 +38,7 @@ const ctx = {};
 
         sent.length = 0;
         await notificationService.notifyAdminsNewOrder(sock, SAME_JID, {
-            nombre: 'Juan Pérez', telefono: '3139848800', direccion: 'Cra 23 #10-05',
+            nombre: 'Juan Pérez', telefono: '3000001210', direccion: 'Cra 23 #10-05',
             producto: 'Copa Osito x1', pago: 'efectivo', estado: 'Por despachar'
         }, 11000, ctx);
 

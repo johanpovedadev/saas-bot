@@ -12,7 +12,6 @@
 // nivel de codigo, no solo por convencion en el frontend.
 
 const path = require('path');
-const http = require('http');
 const fs = require('fs');
 const { resolveWwebjs, wwebjsVersion } = require('./lion-readonly-wwebjs');
 const WWEBJS = resolveWwebjs();
@@ -26,70 +25,16 @@ const { extractText } = require('./lion-readonly-message-text');
 const { detectAuthor } = require('./lion-readonly-author');
 const { openStore, retentionDays } = require('./lion-readonly-store');
 
-const STATUS_PORT = Number(process.env.LION_READONLY_STATUS_PORT || 8096);
-const STATUS_TOKEN = String(process.env.LION_READONLY_STATUS_TOKEN || '').trim();
-const AUTH_DIR = path.join(__dirname, process.env.LION_READONLY_AUTH_DIR || 'auth_readonly_ssv');
-const QR_PATH = path.join(__dirname, 'lion_readonly_qr.png');
+const { readonlyConfig, clientOptions, formatCode } = require('./lion-readonly-config');
+const { startReadOnlyStatusServer } = require('./lion-readonly-server');
+// Cada escucha con su nombre, puerto, sesión, QR y (opcional) código de vinculación: ver lion-readonly-config.js.
+const CFG = readonlyConfig();
+const STATUS_TOKEN = CFG.token;
+const AUTH_DIR = CFG.authDir;
+const QR_PATH = CFG.qrPath;
 
 let connected = false;
-
-function isAuthorized(req) {
-    if (!STATUS_TOKEN) return false;
-    const header = req.headers['authorization'] || '';
-    const match = /^Bearer\s+(.+)$/i.exec(header);
-    return !!match && match[1].trim() === STATUS_TOKEN;
-}
-
-function sendJson(res, status, body) {
-    res.writeHead(status, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify(body));
-}
-
-function startReadOnlyStatusServer() {
-    const server = http.createServer((req, res) => {
-        const url = new URL(req.url, 'http://localhost');
-
-        if (url.pathname === '/health') {
-            sendJson(res, 200, { ok: true });
-            return;
-        }
-        if (!isAuthorized(req)) {
-            sendJson(res, 401, { ok: false, error: 'unauthorized' });
-            return;
-        }
-        if (url.pathname === '/status') {
-            sendJson(res, 200, { ok: true, botName: 'Service Store VIP (solo lectura)', connected });
-            return;
-        }
-        if (url.pathname === '/leads') {
-            sendJson(res, 200, { ok: true, leads: leadsTracker.getAllLeads() });
-            return;
-        }
-        if (url.pathname === '/messages' && req.method === 'GET') {
-            const phone = url.searchParams.get('phone');
-            if (!phone) {
-                sendJson(res, 400, { ok: false, error: 'missing_phone' });
-                return;
-            }
-            sendJson(res, 200, { ok: true, messages: chatHistory.getRecentMessages(phone) });
-            return;
-        }
-        if (url.pathname === '/send') {
-            sendJson(res, 403, { ok: false, error: 'read_only_bot_cannot_send' });
-            return;
-        }
-
-        sendJson(res, 404, { ok: false, error: 'not_found' });
-    });
-
-    server.on('error', (err) => {
-        console.error(`[lion-readonly-bot] no se pudo levantar el puerto ${STATUS_PORT}: ${err.message}`);
-    });
-
-    server.listen(STATUS_PORT, () => {
-        console.log(`[lion-readonly-bot] control-plane de solo lectura en http://localhost:${STATUS_PORT}`);
-    });
-}
+let pairing = null; // { code: 'ABCD-1234', at: ISO } mientras se espera que la dueña lo escriba en su celular
 
 function start() {
     console.log(`[lion-readonly-bot] usando sesion: ${AUTH_DIR}`);
@@ -97,25 +42,17 @@ function start() {
 
     const client = new Client({
         authStrategy: new LocalAuth({ dataPath: AUTH_DIR }),
-        authTimeoutMs: 600000,
-        // Con la copia aparte no se usa la página de WhatsApp Web guardada en .wwebjs_cache (puede ser vieja).
-        ...(WWEBJS.separate ? { webVersionCache: { type: 'none' } } : {}),
-        puppeteer: {
-            executablePath: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-            headless: false,
-            args: [
-                '--no-sandbox', '--disable-setuid-sandbox',
-                '--disable-gpu', '--disable-dev-shm-usage',
-                '--disable-web-security',
-                '--no-first-run', '--no-zygote',
-                '--disable-features=IsolateOrigins,site-per-process',
-                '--app-name=lion-readonly-ssv',
-            ],
-        },
+        ...clientOptions(CFG, { separate: WWEBJS.separate }),
+    });
+
+    // Vinculación con código (sin QR): lo deja en /pairing y en el log para pasárselo a la dueña.
+    client.on('code', (code) => {
+        pairing = { code: formatCode(code), at: new Date().toISOString() };
+        console.log(`[lion-readonly-bot] código de vinculación para ${CFG.botName}: ${pairing.code} (WhatsApp → Dispositivos vinculados → Vincular con número de teléfono)`);
     });
 
     client.on('qr', (qr) => {
-        console.log('Escaneá este código QR con el WhatsApp de Service Store VIP:');
+        console.log(`Escaneá este código QR con el WhatsApp de ${CFG.botName}:`);
         const qrDir = path.dirname(QR_PATH);
         if (!fs.existsSync(qrDir)) fs.mkdirSync(qrDir, { recursive: true });
         qrcode.toFile(QR_PATH, qr, { type: 'png', width: 400, margin: 2 }, (err) => {
@@ -134,6 +71,7 @@ function start() {
 
     client.on('ready', () => {
         connected = true;
+        pairing = null;
         console.log('[lion-readonly-bot] conectado como', client.info?.wid?._serialized, '— solo lectura, nunca va a enviar mensajes.');
     });
 
@@ -191,6 +129,8 @@ if (!STATUS_TOKEN) {
 
 // #186: historial guardado y cifrado. Sin LION_READONLY_ENCRYPTION_KEY no se
 // guarda nada en disco (el escucha sigue igual, solo en RAM).
+// Lista de chats (/leads) guardada en disco: sobrevive a los reinicios (parte del día de Jarvis, 20 dic 2026).
+if (process.env.LION_LEADS_PERSIST !== '0') leadsTracker.enablePersistence();
 let store = null;
 try {
     store = openStore();
@@ -212,5 +152,10 @@ if (store) {
     console.warn('[lion-readonly-bot] LION_READONLY_ENCRYPTION_KEY ausente: el historial queda solo en RAM');
 }
 
-startReadOnlyStatusServer();
+startReadOnlyStatusServer({
+    cfg: CFG,
+    state: () => ({ connected, pairing }),
+    leads: () => leadsTracker.getAllLeads(),
+    messages: (phone) => chatHistory.getRecentMessages(phone),
+});
 start();

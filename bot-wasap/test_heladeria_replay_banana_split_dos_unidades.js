@@ -10,6 +10,8 @@
  *   2. Ignoraba "de queso como el anterior" en la unidad 2 porque la unidad 1
  *      ya tenía queso, y repetía la pregunta de toppings.
  *   3. No entendía "Los mismos del anterior" ni "Bueno asi esta bien".
+ * 29 nov 2026: ya no se pregunta "¿cuántas unidades?" (pedido de Johan): el helado entra con 1 y las otras unidades
+ * se piden después ("2", "la otra de fresa"); las secciones 0-4 prueban ese camino.
  * Pruebas SIN IA real: la decisión de la IA se simula con lo que se vio en el log.
  *
  * Uso: node test_heladeria_replay_banana_split_dos_unidades.js
@@ -76,18 +78,18 @@ function setup() {
 }
 async function say(t, text, calls) { nextDecision = calls; t.sent.length = 0; await handler.processIncomingMessage(t.sock, { from: t.jid, text }, t.ctx); }
 
-/** Arma la primera unidad (vainilla, fresa, arequipe + queso) y pide 2. */
+/** Arma la primera unidad (vainilla, fresa, arequipe + queso): queda en el carrito con 1 (no se pregunta la cantidad) y pide 2. */
 async function hastaDosUnidades(t) {
     await say(t, 'Banana split', [{ name: 'agregar_producto', args: { producto: 'Banana Split' } }]);
     await say(t, 'La quiero de  vainilla y fresa', [{ name: 'elegir_sabores', args: { sabores: ['Vainilla', 'Fresa'] } }]);
     await say(t, 'Ah entonces con arequipe', [{ name: 'elegir_sabores', args: { sabores: ['Arequipe'] } }]);
     await say(t, 'Con un topi de queso', [{ name: 'elegir_toppings', args: { toppings: ['queso'] } }]);
-    await say(t, '2', null);
+    t.afterToppings = t.sent.join('\n');
+    await say(t, '2', [{ name: 'cambiar_cantidad_en_pedido', args: { producto: 'Banana Split', cantidad: 2 } }]);
 }
 async function unidadDosDiferente(t) {
     await say(t, 'No el otro  fresa vainilla y vteado de mora', [
-        { name: 'elegir_modo_unidades', args: { modo: 'diferentes' } },
-        { name: 'elegir_sabores', args: { sabores: ['Fresa', 'Vainilla', 'Veteado de mora'] } }
+        { name: 'editar_producto_del_pedido', args: { producto: 'Banana Split', solo_una_unidad: true, sabores: ['Fresa', 'Vainilla', 'Veteado de mora'] } }
     ]);
 }
 const sab = (it) => (it.sabores || []).join(',');
@@ -95,66 +97,56 @@ const tops = (it) => (it.toppings || []).map(x => x.nombre || x).join(',');
 
 (async () => {
     try {
-        // ---- 0) El resumen de unidades no repite sabores/toppings ----
+        // ---- 0) Sin pregunta de cantidad: la Banana Split entra con 1 y "2" la deja en 2 (29 nov 2026) ----
         {
             const t = setup();
             await hastaDosUnidades(t);
-            const out = t.sent.join('\n');
-            check(t.s().phase === 'HELADO_UNITS_MODE', 'con "2" el bot pregunta si las unidades van iguales o diferentes');
-            check((out.match(/Vainilla, Fresa, Arequipe/g) || []).length === 1, 'el resumen "Vas a pedir 2 unidades" menciona los sabores UNA sola vez');
+            const c = t.s().carrito || [];
+            check(!/unidades deseas/i.test(t.afterToppings) && /Banana Split/.test(t.afterToppings), 'al elegir el topping la Banana Split entra al pedido sin preguntar "¿cuántas unidades?"');
+            check(c.length === 1 && c[0].cantidad === 2 && sab(c[0]) === 'Vainilla,Fresa,Arequipe' && tops(c[0]) === 'queso', '"2" deja 2 Banana Split con los mismos sabores y queso');
         }
 
-        // ---- 1) "No el otro ..." = unidades diferentes; la unidad 1 se conserva ----
+        // ---- 1) "No el otro <sabores>" = la otra unidad con otros sabores; la primera se conserva ----
         {
             const t = setup();
             await hastaDosUnidades(t);
             await unidadDosDiferente(t);
-            const f = t.s().heladoFlow;
-            check(t.s().phase === 'HELADO_PER_UNIT_TOPPINGS', '"No el otro <sabores>" se toma como unidades diferentes y pasa a toppings de la unidad 2');
-            check(f && f.customization && f.customization.units.length === 1 && f.customization.units[0].sabores.map(x => x.NombreProducto || x).join(',') === 'Vainilla,Fresa,Arequipe',
-                'la unidad 1 conserva Vainilla, Fresa, Arequipe');
-
-            // ---- 2) "Los mismos del anterior" copia el queso y cierra el pedido ----
-            await say(t, 'Los mismos del anterior', [{ name: 'elegir_toppings', args: { toppings: ['queso'] } }]);
             const c = t.s().carrito || [];
-            check(c.length === 2, `quedan las 2 Banana Split en el carrito (hay ${c.length})`);
-            check(c[0] && sab(c[0]) === 'Vainilla,Fresa,Arequipe' && tops(c[0]) === 'queso', 'unidad 1: Vainilla, Fresa, Arequipe + queso');
-            check(c[1] && sab(c[1]) === 'Fresa,Vainilla,Veteado de mora' && tops(c[1]) === 'queso', 'unidad 2: Fresa, Vainilla, Veteado de mora + queso (copiado de la anterior)');
+            const units = c.reduce((n, it) => n + (Number(it.cantidad) || 1), 0);
+            check(units === 2 && c.length === 2, `quedan 2 Banana Split en 2 líneas (líneas ${c.length}, unidades ${units})`);
+            check(c.some(it => sab(it) === 'Vainilla,Fresa,Arequipe' && tops(it) === 'queso'), 'unidad 1: Vainilla, Fresa, Arequipe + queso');
+            check(c.some(it => sab(it) === 'Fresa,Vainilla,Veteado de mora'), 'unidad 2: Fresa, Vainilla, Veteado de mora');
             check(c.every(it => it.precio === 18500), 'precio por unidad = $16.000 + queso $2.500, calculado por el código');
-            check(!/Toppings \(opcional\)|¿Le agregamos/.test(t.sent.join('\n')), 'no vuelve a preguntar toppings');
+
+            // ---- 2) "Los mismos del anterior" / "con queso": el queso no se cobra dos veces ----
+            await say(t, 'De queso como el anterior', [{ name: 'elegir_toppings', args: { toppings: ['queso'] } }]);
+            const c2 = t.s().carrito || [];
+            check(c2.every(it => tops(it) === 'queso') && c2.every(it => it.precio === 18500), '"de queso como el anterior": ya lo lleva, no se duplica ni se cobra dos veces');
+            check(/ya lleva/i.test(t.sent.join('\n')), '...y se lo dice al cliente');
         }
 
-        // ---- 3) "De queso como el anterior": repetir el topping avanza ----
+        // ---- 3) "La otra sin queso": se quita solo de esa ----
         {
             const t = setup();
             await hastaDosUnidades(t);
             await unidadDosDiferente(t);
-            decideCalls = 0;
-            await say(t, 'De queso como el amterior', [{ name: 'elegir_toppings', args: { toppings: ['queso'] } }]);
+            await say(t, 'la de mora sin queso', [{ name: 'editar_producto_del_pedido', args: { producto: 'Banana Split', cual: 2, quitar_toppings: ['queso'] } }]);
             const c = t.s().carrito || [];
-            check(c.length === 2 && tops(c[1]) === 'queso', '"De queso como el anterior" pone queso en la unidad 2 y cierra el pedido');
+            const mora = c.find(it => /Veteado de mora/.test(sab(it)));
+            const primera = c.find(it => sab(it) === 'Vainilla,Fresa,Arequipe');
+            check(mora && tops(mora) === '' && mora.precio === 16000, 'la de mora queda sin queso ($16.000)');
+            check(primera && tops(primera) === 'queso' && primera.precio === 18500, 'la primera conserva su queso ($18.500)');
         }
 
-        // ---- 3b) Un topping ya puesto en la unidad 1 SÍ se acepta en la unidad 2 (vía IA) ----
+        // ---- 4) Topping dicho justo después de agregar: se suma a ESE helado ----
         {
             const t = setup();
-            await hastaDosUnidades(t);
-            await unidadDosDiferente(t);
+            await say(t, 'Banana split de vainilla fresa y arequipe', [{ name: 'agregar_producto', args: { producto: 'Banana Split', sabores: ['Vainilla', 'Fresa', 'Arequipe'] } }]);
             await say(t, 'con queso', [{ name: 'elegir_toppings', args: { toppings: ['queso'] } }]);
+            await say(t, 'y también gomitas', [{ name: 'elegir_toppings', args: { toppings: ['gomitas trululu'] } }]);
             const c = t.s().carrito || [];
-            check(c.length === 2 && tops(c[1]) === 'queso', '"con queso" en la unidad 2 se agrega aunque la unidad 1 ya tenga queso');
-        }
-
-        // ---- 4) "Bueno asi esta bien" cierra el paso de toppings ----
-        {
-            const t = setup();
-            await hastaDosUnidades(t);
-            await unidadDosDiferente(t);
-            decideCalls = 0;
-            await say(t, 'Bueno asi esta bien', [{ name: 'agregar_producto', args: { producto: 'Banana Split', sabores: ['Vainilla', 'Veteado de mora'] } }]);
-            const c = t.s().carrito || [];
-            check(decideCalls === 0, '"Bueno asi esta bien" en toppings lo resuelven las reglas (0 llamadas a la IA)');
-            check(c.length === 2 && tops(c[1]) === '', 'la unidad 2 queda sin toppings y el pedido se cierra con las 2 unidades');
+            check(c.length === 1 && tops(c[0]) === 'queso,gomitas trululu' && c[0].precio === 19500, '"y también gomitas" se suma a la Banana Split recién agregada ($16.000 + $2.500 + $1.000)');
+            check(!/se agrega después de elegir/i.test(t.sent.join('\n')), '...sin decirle que primero elija un helado');
         }
 
         // ---- 6) "Para pedir una banana split cuanto vale": lo pidió EXPLÍCITO -> arranca ----

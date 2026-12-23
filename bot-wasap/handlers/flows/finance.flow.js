@@ -18,6 +18,7 @@ const { isReviewPromptActive, applyReviewReply } = require('../../services/finan
 const financeReceipts = require('../../services/financeReceipts');
 const financeStores = require('../../services/financeStores');
 const financeWeekly = require('../../services/financeWeekly');
+const financeOffice = require('../../services/financeOffice');
 const financeEmailInbox = require('../../services/financeEmailInbox');
 const financeGoals = require('../../services/financeGoals');
 const financeWelcome = require('../../services/financeWelcome');
@@ -2439,15 +2440,46 @@ const NIGHT_REPORT_INTERVAL = null; // Set externally
  * guardadas en la base de datos. Exportada aparte (ver _internal) para poder
  * probarla sin depender del setInterval real.
  */
+/**
+ * ¿Ya se le mandó el informe de esta noche? (20 dic 2026, Johan: "que no se envíe doble").
+ * La fecha es la de Bogotá (`todayInBogota`, "YYYY-MM-DD"), no la del servidor: en Oracle el reloj va en UTC y a las
+ * 9 p. m. de Bogotá allá ya es el día siguiente. También acepta el formato viejo (`new Date().toDateString()`, el que
+ * se guardaba antes de este arreglo) para que la noche del cambio nadie reciba el informe dos veces.
+ */
+function alreadyReportedTonight(fin, bogotaToday, now = new Date()) {
+    const last = (fin && fin.lastReportDate) || '';
+    return last !== '' && (last === bogotaToday || last === now.toDateString());
+}
+
+// Una sola barrida a la vez en este proceso: la hora de las 9 tiene 4 vueltas de 15 min y, si una barrida tarda más
+// de 15 min (muchas personas o Telegram lento), la siguiente empezaba encima y podía mandarle el informe doble a quien
+// todavía no tenía su fecha guardada.
+let nightSweepRunning = false;
+
 async function runNightReportSweep(sock, ctx) {
+    if (nightSweepRunning) {
+        logger.warn('[runNightReportSweep] ya hay una barrida en curso: esta vuelta no hace nada (evita el informe doble)');
+        return { skipped: true };
+    }
+    nightSweepRunning = true;
+    try {
+        return await nightReportSweep(sock, ctx);
+    } finally {
+        nightSweepRunning = false;
+    }
+}
+
+async function nightReportSweep(sock, ctx) {
     let users;
     try {
         users = financeAdmin.listUsers({ limit: 10000 });
     } catch (e) {
         logger.error(`[runNightReportSweep] Error listando usuarios: ${e.message}`);
-        return;
+        return { error: 'no se pudo leer la lista de usuarios' };
     }
-    const today = new Date().toDateString();
+    // Solo conteos para la Oficina de agentes (services/financeOffice.js): nunca nombres ni montos.
+    const cuenta = { usuarios: 0, informes: 0, recordatorios: 0, avisos: 0, errores: 0 };
+    const today = todayInBogota();
     for (const u of users) {
         const jid = u.jid;
         if (!jid) continue;
@@ -2458,20 +2490,24 @@ async function runNightReportSweep(sock, ctx) {
             // usuario haya escrito recientemente.
             const fin = (session && session.finance) || financeStore.loadFinance(jid);
             if (!fin?.name) continue;
-            if ((fin.lastReportDate || '') === today) continue;
+            if (alreadyReportedTonight(fin, today)) continue;
             // Según los días sin registrar: informe, reenganche, aviso de pausa o nada (#123).
-            const bogotaToday = todayInBogota();
+            const bogotaToday = today;
             const action = financeNightPolicy.nightAction(fin, bogotaToday, { registeredOn: u.fecha_registro });
+            cuenta.usuarios += 1;
             if (action === financeNightPolicy.ACTION.REPORT) {
                 await generateNightReport(sock, jid, fin, ctx, { registeredOn: u.fecha_registro });
+                cuenta.informes += 1;
             } else if (action === financeNightPolicy.ACTION.NUDGE) {
                 // Las novedades son una buena excusa para volver (#129).
                 const news = financeNews.pendingNews(fin, { registeredOn: u.fecha_registro, withAi: financeAiProvider.isAvailable() });
                 const whileAway = financeNews.formatNewsWhileAway(news);
                 await say(sock, jid, financeNightPolicy.nightMessage(action) + (whileAway ? `\n\n${whileAway}` : ''), ctx);
                 if (news.length > 0) financeNews.markNewsSeen(fin);
+                cuenta.recordatorios += 1;
             } else if (financeNightPolicy.nightMessage(action)) {
                 await say(sock, jid, financeNightPolicy.nightMessage(action), ctx);
+                cuenta.avisos += 1;
             }
             financeNightPolicy.recordNightAction(fin, action, bogotaToday);
             // 15 días de IA (#143, parte C): aviso cuando quedan 3 días y mensaje al terminar, sin precios.
@@ -2482,8 +2518,10 @@ async function runNightReportSweep(sock, ctx) {
             financeStore.saveFinance(jid, fin);
         } catch (e) {
             logger.error(`[runNightReportSweep] Error generando informe para ${jid}: ${e.message}`);
+            cuenta.errores += 1;
         }
     }
+    return cuenta;
 }
 
 const SHARE_COMMAND = /^(compartir|mi tarjeta|compartir (mi )?tarjeta|compartir logros)$/;
@@ -2567,30 +2605,54 @@ async function importEmailInbox(jid) {
     }
 }
 
-function startNightReporter(sock, ctx) {
+/**
+ * ¿Esta vuelta del reloj se anota en la Oficina de agentes? Solo la primera de cada noche en Bogotá (la hora de las
+ * 9 tiene 4 vueltas de 15 min y las otras 3 normalmente no mandan nada). Memoria del proceso: un reinicio a las 9:30
+ * puede anotar una segunda corrida, y está bien (se ve que hubo un reinicio).
+ */
+function oficinaTurno(estado, clave, now = new Date()) {
+    const hoy = financeWeekly.bogotaParts(now).date;
+    if (estado[clave] === hoy) return false;
+    estado[clave] = hoy;
+    return true;
+}
+
+function startNightReporter(sock, ctx, { oficina = false } = {}) {
     // Cada 15 min revisa si son las 9 p. m. en Colombia (antes 7 p. m. con la hora del servidor).
     const CHECK_INTERVAL = 15 * 60 * 1000; // 15 min
+    // Oficina de agentes (20 dic 2026): solo el Leo de Telegram avisa (index-telegram.js pasa oficina: true), para que
+    // el de WhatsApp no anote corridas dobles. Sin LION_OFFICE_TOKEN no se avisa y todo funciona como antes.
+    const turnos = {};
     setInterval(async () => {
         const adminJids = getAdminJids().filter((j) => j.endsWith('@telegram'));
         // Primero las compras que llegaron al correo (data/correos_entrantes), para que salgan en el informe.
         await importEmailInbox(adminJids[0]);
-        if (financeWeekly.isNightReportTime(new Date())) {
-            runNightReportSweep(sock, ctx);
+        const now = new Date();
+        if (financeWeekly.isNightReportTime(now)) {
+            if (oficina && oficinaTurno(turnos, 'noche', now)) {
+                financeOffice.conRegistro(() => runNightReportSweep(sock, ctx), { resumen: financeOffice.resumenNoche })
+                    .catch((e) => logger.error(`[informe de la noche] ${e.message}`));
+            } else {
+                runNightReportSweep(sock, ctx);
+            }
         }
         // Informe semanal (sábados 9 p. m.), por ahora solo para el admin de Telegram.
-        financeWeekly.runWeeklySweep({
+        const semanal = () => financeWeekly.runWeeklySweep({
             adminJids,
             loadFinance: financeStore.loadFinance,
             saveFinance: financeStore.saveFinance,
             send: (jid, text) => sayFull(sock, jid, text, ctx),
             sendImage: (jid, render, caption) => sendChart(sock, jid, ctx, render, caption)
-        }).catch((e) => logger.error(`[informe semanal] ${e.message}`));
+        });
+        const anotarSemana = oficina && financeWeekly.isWeeklyTime(now, null) && oficinaTurno(turnos, 'semana', now);
+        (anotarSemana ? financeOffice.conRegistro(semanal, { resumen: financeOffice.resumenSemana }) : semanal())
+            .catch((e) => logger.error(`[informe semanal] ${e.message}`));
     }, CHECK_INTERVAL);
 }
 
 module.exports = {
-    // Solo para pruebas (test_finance_admin_con_ia.js).
-    _test: { canUseAi },
+    // Solo para pruebas (test_finance_admin_con_ia.js, test_finance_oficina.js).
+    _test: { canUseAi, oficinaTurno, alreadyReportedTonight },
     config: {
         business: {
             id: 'FINANCE_LEO',

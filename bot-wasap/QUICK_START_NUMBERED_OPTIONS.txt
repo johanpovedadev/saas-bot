@@ -65,7 +65,7 @@
     Usuario: "1"  ← SOLO UN NÚMERO!
     Bot: 🏠 Por favor escribe tu dirección...
 
-    Usuario: "Calle 37# 6-4, Luis, 3115974797, 1"  ← PAGO EXPRESS
+    Usuario: "Calle 37# 6-4, Luis, 3000001205, 1"  ← PAGO EXPRESS
     Bot: ✅ ¡Tu pedido ha sido confirmado! 🛵
 
 
@@ -107,7 +107,7 @@
     4. Cantidad: "4"
     5. Opción: "2" (Ver carrito)
     6. Confirmar: "1"
-    7. Dirección express: "Calle 37# 6-4, Luis, 3115974797, 1"
+    7. Dirección express: "Calle 37# 6-4, Luis, 3000001205, 1"
     
     ✅ Resultado: Pedido completado en ~7 mensajes
 
@@ -179,7 +179,7 @@
     - Cantidad: "4"
     - Opción: "2"
     - Confirmar: "1"
-    - Datos: "Calle 37# 6-4, Luis, 3115974797, 1"
+    - Datos: "Calle 37# 6-4, Luis, 3000001205, 1"
 
 
 ┌──────────────────────────────────────────────────────────────────────────────┐

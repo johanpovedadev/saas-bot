@@ -38,8 +38,8 @@ const MIN = 60 * 1000;
 const EXPIRE_MS = 30 * MIN; // igual que el reinicio de sesión por inactividad (sessionService)
 
 const TEXTS = {
-    nudgeWithQuestion: (q) => `👋 ¿Seguimos con tu pedido?\n\n${q}`,
-    nudge: '👋 ¿Seguimos con tu pedido? Escríbeme y continuamos 😊',
+    nudgeWithQuestion: (q) => `👋 ¿Qué pasó con tu pedido? Lo tengo guardado 😊\n\n${q}`,
+    nudge: '👋 ¿Qué pasó con tu pedido? Lo tengo guardado 😊 Escríbeme y seguimos.',
     loopHelp: '💡 Si se te hace más fácil, mándame un *audio* 🎤 o escribe *persona* y te atiende alguien del local.'
 };
 
@@ -67,15 +67,29 @@ function num(envName, fallback) {
     const n = Number(process.env[envName]);
     return Number.isFinite(n) && n > 0 ? n : fallback;
 }
-const nudgeMs = () => num('SAFETY_NUDGE_MS', 3 * MIN);
-const alertMs = () => num('SAFETY_ALERT_MS', 5 * MIN);
+// Johan (3 dic 2026, regla para TODOS los bots): seguimiento al cliente a los 5 min y aviso a la dueña a los 10 min.
+const nudgeMs = () => num('SAFETY_NUDGE_MS', 5 * MIN);
+const alertMs = () => num('SAFETY_ALERT_MS', 10 * MIN);
 const tickMs = () => num('SAFETY_TICK_MS', 30 * 1000);
 const noProgressTurns = () => num('SAFETY_NO_PROGRESS_TURNS', 4);
 const biz = () => process.env.BUSINESS_KEY;
 
-function isEnabled() {
-    return process.env.SAFETY_NET === '1' && !!biz();
+/**
+ * SEGUIMIENTO de pedidos sin terminar (parte 3): ENCENDIDO por defecto en todos los bots (Johan, 3 dic 2026: "eso va
+ * para todos los bots"; en Mundo Helados quedaron 4 o 5 pedidos sin terminar y se perdieron hasta la noche). Se apaga
+ * con SAFETY_FOLLOWUP=0 o SAFETY_NET=0. En las pruebas automáticas solo corre si la prueba lo pide (SAFETY_NET=1 o
+ * SAFETY_FOLLOWUP=1), para no cambiar lo que esperan las demás pruebas.
+ */
+function isTesting() {
+    return process.env.NODE_ENV === 'test' || process.env.LION_TEST === '1' || /test|tests_sim/i.test(String(process.argv[1] || ''));
 }
+function isEnabled() {
+    if (!biz() || process.env.SAFETY_NET === '0' || process.env.SAFETY_FOLLOWUP === '0') return false;
+    if (process.env.SAFETY_NET === '1' || process.env.SAFETY_FOLLOWUP === '1') return true;
+    return !isTesting();
+}
+/** Bucle y "no avanza" (partes 1 y 2): siguen siendo opt-in con SAFETY_NET=1. */
+const netExtrasEnabled = () => process.env.SAFETY_NET === '1';
 
 const digitsOf = (jid) => String(jid || '').split('@')[0].replace(/\D/g, '');
 
@@ -104,6 +118,8 @@ function hasCartItems(s) {
 function isOrderOpen(s) {
     if (!s || s.phase === PHASE.WAITING_HUMAN || s.waitingForHuman) return false;
     if (hasCartItems(s) || s.heladoFlow) return true;
+    // Agente de Bri Pilates: cita pedida esperando el nombre.
+    if (s.briAgent && s.briAgent.pending) return true;
     if (Array.isArray(s.pendingVoiceGuided) && s.pendingVoiceGuided.length) return true;
     return !!(s._agentPendingOffer && s._agentPendingOffer.producto);
 }
@@ -270,6 +286,7 @@ async function afterTurn(sock, jid, ctx, snapshot, sentTexts) {
         const advanced = !snapshot.open || sig !== snapshot.sig;
 
         // 1. Bucle: el cliente RESPONDIÓ (no preguntó), nada avanzó y el bot repite la pregunta del turno anterior.
+        if (!netExtrasEnabled()) { st.stuck = 0; } else
         if (qKey && !advanced && !snapshot.asked && qKey === st.qKey) st.stuck += 1;
         else if (!snapshot.asked || advanced) st.stuck = 0;
         if (qKey) st.qKey = qKey;
@@ -291,7 +308,7 @@ async function afterTurn(sock, jid, ctx, snapshot, sentTexts) {
         // 2. No avanza (aunque el bot conteste bien cada pregunta): se le avisa a la dueña, el bot sigue.
         if (advanced) st.noProgress = 0;
         else st.noProgress += 1;
-        if (st.noProgress >= noProgressTurns() && !st.noProgressAlerted && !isOnlyOffer(session)) {
+        if (netExtrasEnabled() && st.noProgress >= noProgressTurns() && !st.noProgressAlerted && !isOnlyOffer(session)) {
             st.noProgressAlerted = true;
             recordEvent('no_progress', jid, session.phase, `${st.noProgress} mensajes`);
             const ownerMessages = require('./ownerMessages');
@@ -346,11 +363,13 @@ async function tick(sock, ctx, now = Date.now()) {
                 if (!entry.alertedAt && age >= alertMs()) {
                     if (entry.alertOwner === false) { followUpStore.remove(biz(), jid); continue; }
                     const lost = !session; // reinicio del bot: la sesión en memoria ya no existe
-                    const open = require('../utils/businessHours').isWithinBusinessHours(new Date(now));
+                    // Johan (3 dic 2026): "esas cosas el bot las tiene que avisar. Todo." -> también fuera de horario
+                    // (SAFETY_ALERT_OFF_HOURS=0 vuelve a callarlas fuera de horario).
+                    const open = process.env.SAFETY_ALERT_OFF_HOURS === '0' ? require('../utils/businessHours').isWithinBusinessHours(new Date(now)) : true;
                     const minutes = Math.round(age / MIN);
                     const reason = lost
-                        ? `El bot se reinició mientras armaba su pedido (iba ${phaseLabel(entry.phase)}) y el pedido se borró. Escríbele para terminarlo.`
-                        : `Dejó de responder hace ${minutes} minutos (iba ${phaseLabel(entry.phase)}). Ya le escribí para seguir; si no contesta, escríbele tú.`;
+                        ? `El bot se reinició mientras armaba su pedido (iba ${phaseLabel(entry.phase)}). Escríbele para terminarlo.`
+                        : `Este número no terminó el pedido (iba ${phaseLabel(entry.phase)}). Le hice seguimiento hace ${Math.max(1, Math.round((now - (entry.nudgedAt || now)) / MIN))} min pero no responde: por favor valida y continúa 🙏`;
                     if (open) {
                         await notifyOwner(sock, ctx, { jid, kind: 'abandono', reason, botSaid: entry.question, cartText: entry.cart });
                     }

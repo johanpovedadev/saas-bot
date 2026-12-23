@@ -35,7 +35,13 @@ const TYPES = new Set([
     'offer_accepted',   // "¿Quieres pedir X?" -> sí
     'offer_declined',   // "¿Quieres pedir X?" -> no
     'order_confirmed',  // pedido enviado al negocio
-    'recovered'         // pedido confirmado DESPUÉS de un seguimiento (el seguimiento salvó la venta)
+    'recovered',        // pedido confirmado DESPUÉS de un seguimiento (el seguimiento salvó la venta)
+    // Detector de humo de las respuestas (services/replyAudit.js, fase 2):
+    'said_not_available',  // el bot dijo "no tenemos X" (detalle: X, lo que dijo el BOT)
+    'old_form',            // se coló el formulario viejo (detalle: cuál frase)
+    'ai_down',             // el turno lo atendió el menú viejo porque la IA no respondió
+    'customer_frustrated', // el cliente se mostró molesto o confundido (detalle: el tipo, nunca su texto)
+    'empty_reply'          // el turno terminó sin respuesta para el cliente
 ]);
 
 /** Fecha (YYYY-MM-DD) en hora de Bogotá. */

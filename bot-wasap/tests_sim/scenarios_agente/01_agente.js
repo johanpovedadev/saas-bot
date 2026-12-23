@@ -27,16 +27,17 @@ add('AG-01', 'Pedido completo', 'Todo en una frase: producto + sabores + topping
     t.ok(p && p.monto === 12000 && /Copa Osito/.test(p.producto) && /oreo/i.test(p.producto) && p.direccion === 'Cra 5 #3-2' && p.pago === 'efectivo', 'el pedido que llegó al backend no es el pedido pedido', JSON.stringify(p));
 });
 
-add('AG-02', 'Pedido completo', 'Conversación guiada en lenguaje natural, paso a paso, hasta el pedido enviado', async ({ c, t, w }) => {
+add('AG-02', 'Pedido completo', 'Conversación en lenguaje natural hasta el pedido enviado: los datos los pide el agente de una vez', async ({ c, t, w }) => {
     await t.say(c, 'hola');
     await t.say(c, 'quiero un cono sencillo', { has: ['Cono Sencillo'], phase: 'HELADO_SABORES' });
     await t.say(c, 'de fresa', { phase: 'HELADO_TOPPINGS' });
     await t.say(c, 'no gracias', { has: ['5.000'], phase: 'HELADO_POST_ADD' });
     await t.say(c, 'ya eso es todo', { has: ['Resumen'], phase: 'confirm_order' });
-    await t.say(c, 'sí', { has: [/direcci[oó]n/i] });
+    // Versión 2 (29 nov 2026): el agente pide de una vez lo que falta (sin formulario por pasos) y el teléfono es el
+    // del WhatsApp, así que no se pregunta.
+    await t.say(c, 'sí', { has: [/direcci[oó]n/i, /nombre/i, /transferencia|efectivo/i], hasNot: [/tel[eé]fono/i, /comas/i] });
     await t.say(c, 'Cra 23 #10-05 barrio centro', { has: [/nombre/i] });
-    await t.say(c, 'Ana Gómez', { has: [/tel[eé]fono/i] });
-    await t.say(c, '3001234567', { has: [/pago|pagar/i] });
+    await t.say(c, 'Ana Gómez', { has: [/transferencia|efectivo|pag/i], hasNot: [/tel[eé]fono/i] });
     await t.say(c, 'efectivo', { has: ['Resumen final'], phase: 'finalize_order' });
     await t.say(c, 'sí', { has: ['confirmado con éxito'] });
     t.ok(pedido(w, c) && pedido(w, c).monto === 5000, 'el monto del pedido no es 5.000', JSON.stringify(pedido(w, c)));
@@ -79,7 +80,7 @@ add('AG-11', 'Preguntas', 'Pregunta por el horario con el carrito lleno: respond
     await t.say(c, 'quiero un cono sencillo de fresa', {});
     await t.say(c, 'no', { phase: 'HELADO_POST_ADD' });
     await t.say(c, 'a qué hora abren?', { has: [/2:00|10:00|horario/i], hasNot: ['Deseas hacer un pedido', 'Escribe *menú*'], phase: 'HELADO_POST_ADD' });
-    await t.say(c, '2', { has: ['Resumen'], phase: 'confirm_order' });
+    await t.say(c, 'listo, quiero pagar', { has: ['Resumen'], phase: 'confirm_order' });
 });
 
 add('AG-12', 'Preguntas', '"¿Qué llevo?" muestra lo del carrito con el total', async ({ c, t }) => {
@@ -288,15 +289,14 @@ S.push({ id: 'AG-70', area: 'Numéricas', nombre: 'Pedido entero tecleando solo 
     await t.say(c, 'hola'); await t.say(c, '1');
     await t.say(c, '22', { has: ['Cono Sencillo'], hasNot: ['S1.', 'Escribe el código'], phase: 'HELADO_SABORES' });
     await t.say(c, 's5', { phase: 'HELADO_TOPPINGS', hasNot: ['T1.', 'T8.'] });
-    await t.say(c, 'no', { phase: 'HELADO_QUANTITY' });
-    await t.say(c, '1', { phase: 'HELADO_POST_ADD' });
-    await t.say(c, '2', { has: ['Resumen'], phase: 'confirm_order' });
+    // Sin pregunta de cantidad (29 nov 2026): "no" (sin toppings) deja el cono en el pedido con 1.
+    await t.say(c, 'no', { phase: 'HELADO_POST_ADD', hasNot: [/unidades deseas/i] });
+    await t.say(c, 'listo', { has: ['Resumen'], phase: 'confirm_order' });
 }});
 
-S.push({ id: 'AG-71', area: 'Numéricas', nombre: 'Varias unidades tecleando números: la pregunta "¿lo mismo o diferente?" dice qué eligió y no muestra códigos', now: TARDE, run: async ({ c, t }) => {
-    await t.say(c, 'hola'); await t.say(c, '1'); await t.say(c, '22'); await t.say(c, 's5'); await t.say(c, 'no');
-    await t.say(c, '2', { has: ['2 unidades', 'Fresa', /lo mismo/i], phase: 'HELADO_UNITS_MODE' });
-    await t.say(c, '2', { has: [/sabor/i], hasNot: ['S1.', 'S2.'], phase: 'HELADO_PER_UNIT_SABORES' });
+S.push({ id: 'AG-71', area: 'Numéricas', nombre: 'Varias unidades tecleando números: "2" justo después de agregar = "que sean 2" (no lo manda a pagar ni muestra códigos)', now: TARDE, run: async ({ c, t }) => {
+    await t.say(c, 'hola'); await t.say(c, '1'); await t.say(c, '22'); await t.say(c, 's5'); await t.say(c, 'no', { hasNot: [/unidades deseas/i] });
+    await t.say(c, '2', { has: [/\b2\s*x|\b2\b/, 'Cono Sencillo'], hasNot: ['Resumen', 'S1.', 'T1.'], phase: 'HELADO_POST_ADD' });
 }});
 
 // ───────────────────────── TOPPINGS: LISTA COMPLETA, OPCIONAL, CON COSTO ─────────────────────────

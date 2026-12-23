@@ -5,7 +5,7 @@
 > `AGENTS.md`) es más estricta, gana la del proyecto. Si se contradicen, se le pregunta a Johan.
 >
 > Este archivo es **el mismo en todos los repos**. Se cambia en todos a la vez; la copia de referencia vive en
-> `saas-bot/REGLAS_ECOSISTEMA.md`. Última actualización: 22 oct 2026.
+> `saas-bot/REGLAS_ECOSISTEMA.md`. Última actualización: 20 dic 2026 (regla 21).
 
 ## 0. Quién hace qué (regla del 22 oct 2026)
 
@@ -63,6 +63,11 @@ Para que los repos sirvan de portafolio: commits `feat:`/`fix:`/`test:`/`docs:`,
    logs y el 17 oct tumbó a PM2 con todos los bots.
 8. **Todo servidor atiende `EADDRINUSE`:** mensaje claro y `process.exit(78)` (o su equivalente en el lenguaje del
    proyecto). Nunca un bucle de caídas.
+21. **Dónde corre cada cosa vive en un solo mapa: `saas-bot/docs/DONDE_CORRE_CADA_COSA.md`** (regla del 20 dic 2026).
+    Antes de decir dónde corre un servicio, o de dar pasos para actualizarlo ("en tu PC", "en Oracle"), se mira ese
+    mapa. Cada vez que algo se mueve, se prende o se apaga, el mapa se actualiza en el mismo PR. Lo que no se pudo
+    comprobar queda como "por confirmar", con cómo comprobarlo. Origen: el 20 dic 2026 se dijo que Jarvis corría en el
+    PC y Johan dijo que ya está en Oracle.
 
 ## 3. Multitenant y licencias
 
@@ -78,11 +83,19 @@ Para que los repos sirvan de portafolio: commits `feat:`/`fix:`/`test:`/`docs:`,
 12. **El objetivo es cerrar el pedido.** El bot entiende la **intención** del cliente aunque escriba mal
     (personas mayores, poca lectura). Si el cliente lo pide explícito, el bot actúa. Si solo pregunta, responde y
     confirma ("¿Lo quieres? Sí / No"). Si duda, confirma. Nunca descarta en silencio lo que el cliente dijo.
-13. **Ningún chat se pierde.** Si el bot no entiende o se repite, pasa a una persona y avisa. Si el cliente deja de
+13. **Ningún chat se pierde.** Si el cliente se frustra o pide a la dueña, pasa a una persona y avisa (regla del 20 nov 2026). Si el cliente deja de
     responder, el bot le hace seguimiento y luego avisa al negocio. Ver `saas-bot/bot-wasap/docs/red_de_seguridad_y_revision_diaria.md`.
 14. **Mensajes cortos y fáciles.** Una sola pregunta por mensaje, con opciones concretas y en lenguaje del cliente.
 15. **Los avisos van a quien atiende el negocio**, en lenguaje de negocio y con el link al chat. Lo técnico va solo al
     admin de sistema. Ejemplo: en Mundo Helados los avisos van a Isa y no a Johan.
+16a. **No más parches: la IA entiende (regla del 20 nov 2026).** En todos los bots la IA entiende y conversa como
+    vendedor; el sistema solo garantiza lo que no puede fallar (precios del catálogo, armar y enviar el pedido). Cuando
+    algo sale mal, se corrige **por qué la IA no entendió** (contexto, herramienta o regla que le faltó), con la
+    conversación real como prueba; no se agrega un caso especial al formulario. Bot nuevo = núcleo del agente
+    (`bot-wasap/handlers/agent/cartAgent.core.js`) + redactor (`services/conversationWriter.js`) + tono y memoria
+    (`docs/MEMORIA_Y_TONO.md`).
+16b. **Vendedor, nunca regaño.** Si el cliente pregunta lo mismo otra vez, se le responde con gusto ("¡Claro que sí!"),
+    nunca "como te decía" o "ya te dije". Muchos clientes son mayores o niños: palabras sencillas.
 16. **No tocar un negocio que no se pidió** (ej. mascotas) sin que Johan lo diga explícitamente.
 
 ## 5. Datos y seguridad

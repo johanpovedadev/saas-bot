@@ -44,10 +44,10 @@ async function testRecommendedOrderStillWorks() {
     session.phase = PHASE.CONFIRM_ORDER;
     await send(ctx, jid, '1');
 
-    const reply = await send(ctx, jid, 'Cra 23 #10-05, Juan Pérez, 3139848800, efectivo');
+    const reply = await send(ctx, jid, 'Cra 23 #10-05, Juan Pérez, 3000001210, efectivo');
     assert.strictEqual(session.order.address, 'Cra 23 #10-05');
     assert.strictEqual(session.order.name, 'Juan Pérez');
-    assert.strictEqual(session.order.telefono, '3139848800');
+    assert.strictEqual(session.order.telefono, '3000001210');
     assert.strictEqual(session.order.paymentMethod, 'efectivo');
     assert.ok(/resumen final/i.test(reply), 'con los 4 datos completos debe mostrar el resumen final de una vez');
     console.log('OK: orden recomendado (Direccion, Nombre, Telefono, Pago) sigue funcionando igual');
@@ -62,10 +62,10 @@ async function testOutOfOrderDoesNotCorruptFields() {
     await send(ctx, jid, '1');
 
     // Nombre PRIMERO, direccion despues -> antes esto corrompia los campos
-    const reply = await send(ctx, jid, 'Juliana Gómez, Cra 23 #10-05, 3139848800, efectivo');
+    const reply = await send(ctx, jid, 'Juliana Gómez, Cra 23 #10-05, 3000001210, efectivo');
     assert.strictEqual(session.order.address, 'Cra 23 #10-05', 'la direccion debe quedar en address aunque no vaya primero');
     assert.strictEqual(session.order.name, 'Juliana Gómez', 'el nombre debe quedar en name aunque vaya primero');
-    assert.strictEqual(session.order.telefono, '3139848800');
+    assert.strictEqual(session.order.telefono, '3000001210');
     assert.strictEqual(session.order.paymentMethod, 'efectivo');
     assert.ok(/resumen final/i.test(reply), 'con los 4 datos completos (aunque desordenados) debe mostrar el resumen final');
     console.log('OK: datos fuera de orden se clasifican por contenido, no se corrompen');
@@ -80,10 +80,10 @@ async function testMissingAddressAsksExplicitlyInsteadOfGuessing() {
     await send(ctx, jid, '1');
 
     // Sin direccion: nombre, telefono, pago -- nada debe caer por defecto en "address"
-    const reply1 = await send(ctx, jid, 'Juliana, 3139848800, efectivo');
+    const reply1 = await send(ctx, jid, 'Juliana, 3000001210, efectivo');
     assert.strictEqual(session.order.address, undefined, 'no debe adivinar una direccion que no vino');
     assert.strictEqual(session.order.name, 'Juliana');
-    assert.strictEqual(session.order.telefono, '3139848800');
+    assert.strictEqual(session.order.telefono, '3000001210');
     assert.strictEqual(session.order.paymentMethod, 'efectivo');
     assert.ok(/direcci[oó]n/i.test(reply1), 'debe pedir explicitamente la direccion faltante');
     console.log('OK: si falta la direccion, la pide explicitamente en vez de adivinar mal');
