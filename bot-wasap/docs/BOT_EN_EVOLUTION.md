@@ -41,6 +41,7 @@ Cliente escribe ──> Evolution (instancia del negocio) ──aviso (webhook)�
 | `services/evolutionClient.js` | Cliente HTTP de Evolution (ahora también texto, fotos, audio, "escribiendo", descargas) |
 | `test_evolution_transport.js` | 46 pruebas sin WhatsApp, sin Evolution real y sin IA |
 | `test_evolution_say.js` | `say()` de siempre sobre Evolution (texto, "escribiendo…", botones numerados) |
+| `deploy/oracle/bot_evolution.sh` | Prende un bot de Evolution en su propio contenedor (ver abajo) |
 
 ## Qué funciona igual y qué no
 
@@ -54,46 +55,54 @@ Cliente escribe ──> Evolution (instancia del negocio) ──aviso (webhook)�
 - **Aún no probado con un número real:** todo lo anterior está probado con Evolution simulado; la prueba real es el
   paso 7 de abajo.
 
+## Cada bot en su propio contenedor (Johan, 22 dic 2026)
+
+"Cada uno va a ir en su docker": cada bot de Evolution corre en **su propio contenedor**, como proyecto de Docker
+aparte (`lion-evo-<clave>`). Así un bot que se cae o se reinicia no toca a los demás, ni a Mundo Helados, ni a Bri.
+Todos usan la misma imagen y el mismo código (`lion-stack-heladeria-bot`, `./saas-bot`), cada uno con su clave,
+su instancia de Evolution, su puerto y sus variables (`~/lion-stack/.env.evo.<clave>`).
+
+| Archivo | Qué hace |
+|---|---|
+| `deploy/oracle/stack/docker-compose.bot-evolution.yml` | Plantilla del contenedor de UN bot (256 MB, sin Chrome) |
+| `deploy/oracle/bot_evolution.sh` | Lo prende todo para un bot: revisa, crea claves, instancia, aviso y contenedor |
+
+Para recordarlo: "un bot, una caja". En técnico: un contenedor = un proceso aislado con su propia memoria y reinicio.
+
 ## Pasos para levantar un bot de PRUEBA en Evolution
 
 Esto lo hace Johan (vincular un número es suyo). Nada de esto toca a Bri ni a Mundo Helados.
 
 1. **Elige el negocio de prueba.** Un `BUSINESS_KEY` con su flujo (`handlers/flows/<clave>.flow.js`) que **no** esté
-   corriendo ya con Chrome. Nunca el de Bri ni `heladeria`: un mismo número en dos motores = dos bots contestando.
-2. **Crea la instancia en Evolution** (desde el panel de Evolution o con su API), con `groupsIgnore: true`,
-   `readMessages: false` y `alwaysOnline: false`, y vincula el número de prueba con el código que da Evolution.
-3. **Variables** en `.env.<clave>` (nunca en el repo):
+   corriendo ya con Chrome. Nunca el de Bri ni `heladeria`: un mismo número en dos motores = dos bots contestando
+   (el script se niega si ve otro contenedor con esa misma clave).
+2. **Registra su puerto** en `config/ports.json` (el de prueba ya está: 8104, `bot-prueba-evolution`). Para el
+   siguiente bot: `node scripts/check-ports.js --suggest 8105`.
+3. **Corre el script** en Oracle, con el número que vas a vincular al final:
    ```
-   WA_TRANSPORT=evolution
-   EVOLUTION_URL=http://127.0.0.1:8090
-   EVOLUTION_APIKEY=...                 # la misma de lion-evolution
-   EVOLUTION_INSTANCE=<instancia>
-   EVOLUTION_WEBHOOK_TOKEN=...          # clave larga al azar: openssl rand -hex 24
-   LION_STATUS_PORT=8104                # registrado en config/ports.json como bot-prueba-evolution
-   LION_STATUS_TOKEN=...
-   STATUS_ENABLED=0                     # 1 si quieres que este mismo proceso suba estados
+   bash ~/lion-stack/saas-bot/deploy/oracle/bot_evolution.sh <clave> <instancia> 8104 57XXXXXXXXXX
    ```
-4. **Revisa el puerto:** `npm run ports` (el 8104 tiene que estar libre).
-5. **Conecta el aviso de Evolution al bot** (una vez por instancia):
-   ```
-   POST http://127.0.0.1:8090/webhook/set/<instancia>     (header apikey)
-   { "webhook": { "enabled": true,
-       "url": "http://127.0.0.1:8104/evolution/<EVOLUTION_WEBHOOK_TOKEN>",
-       "byEvents": false, "base64": false,
-       "events": ["MESSAGES_UPSERT", "MESSAGES_UPDATE", "CONNECTION_UPDATE"] } }
-   ```
-   `base64: false` = el aviso llega liviano y el bot pide la foto o el audio solo cuando la necesita.
-6. **Arranca el bot** igual que siempre, con su clave: `BUSINESS_KEY=<clave> node index.js`. En Oracle, como la
-   escucha del 313: imagen `lion-stack-heladeria-bot`, `network_mode: host` (para llegar a `127.0.0.1:8090`).
-   En el log debe salir `🔌 ... motor Evolution (instancia ...), sin Chrome` y luego `✅ Conectado por Evolution`.
-7. **Prueba** escribiéndole al número de prueba desde otro celular. Las respuestas con IA real las paga esa prueba:
+   El script, en orden: revisa que el negocio no esté ya corriendo, que el puerto esté registrado y libre, crea las
+   claves del bot (no las muestra), crea la instancia en Evolution si no existe (sin marcar leído, sin quedar "en
+   línea", ignorando grupos), conecta el aviso de Evolution a ESTE bot (`/evolution/<clave>` en su puerto), prende su
+   contenedor `lion-evo-<clave>` y, si el número no está vinculado, muestra el código para el celular.
+4. **Vincula** el número en el celular: WhatsApp > Dispositivos vinculados > Vincular con número de teléfono.
+   En el log (`sudo docker logs -f lion-evo-<clave>-bot-1`) debe salir `🔌 ... motor Evolution (instancia ...), sin
+   Chrome` y luego `✅ Conectado por Evolution`.
+5. **Prueba** escribiéndole al número de prueba desde otro celular. Las respuestas con IA real las paga esa prueba:
    decide tú cuándo.
-8. **Mide la memoria** (`docker stats` o `pm2 monit`): sin Chrome el bot debería pesar mucho menos. Aún no está medido.
+6. **Mide la memoria** con `sudo docker stats lion-evo-<clave>-bot-1`: el límite es 256 MB y sin Chrome debería sobrar.
+   Aún no está medido.
+7. **Estados** del mismo número, por el mismo contenedor: corre el script otra vez con `estados=1` al final.
 
-Si faltan variables, el bot no arranca y dice cuáles faltan (salida 78: PM2 no lo reintenta en bucle). Si el puerto
-está ocupado, tampoco arranca (salida 78).
+Si faltan variables, el bot no arranca y dice cuáles faltan (salida 78: no se reintenta en bucle). Si el puerto está
+ocupado, tampoco arranca (salida 78).
+
+**Ojo con las actualizaciones:** `auto_actualizar.sh` hoy reinicia solo los contenedores que conoce (heladería, Bri,
+escuchas). Un contenedor `lion-evo-*` toma el código nuevo cuando se reinicia; mientras sea de prueba, se reinicia a
+mano (`sudo docker restart lion-evo-<clave>-bot-1`). Si el bot pasa a producción, hay que sumarlo al actualizador.
 
 ## Para después (cuando Johan diga)
 
-- Pasar un bot que ya corre (por ejemplo Bri) a Evolution: es cambiar su `.env`, conectar el webhook de su instancia
-  y apagar su Chrome. Como el mismo proceso sube los estados, la instancia aparte que hoy solo publica estados sobraría.
+- Pasar un bot que ya corre (por ejemplo Bri) a Evolution: apagar su contenedor de Chrome y prenderlo con
+  `bot_evolution.sh` en su propio contenedor de Evolution, con su instancia. Como el mismo proceso sube los estados, la instancia aparte que hoy solo publica estados sobraría.
