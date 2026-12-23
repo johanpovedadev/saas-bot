@@ -122,7 +122,7 @@ const ADMIN_JID = process.env.ADMIN_JID;
 
             // Mensaje real y no relacionado — antes se hubiera guardado como
             // "la respuesta" a la pregunta vieja de la pregunta sobre lactosa.
-            await send(sock, ctx, ADMIN_JID, 'Cra 23 #10-05, Juan Pérez, 3139848800, efectivo');
+            await send(sock, ctx, ADMIN_JID, 'Cra 23 #10-05, Juan Pérez, 3000001210, efectivo');
 
             check(!pendingAdminQuestion.getPending(process.env.BUSINESS_KEY), 'la pregunta vieja se limpió sola (expiró)');
             check(!/quedó guardado/i.test(sent.join('\n')), `el mensaje NO se guardó como respuesta a la pregunta vieja (${sent.join(' | ')})`);

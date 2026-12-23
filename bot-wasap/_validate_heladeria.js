@@ -145,7 +145,7 @@ async function send(text) {
     if (!/Escribe \*1\*/.test(payOut)) console.log('\n⚠️ El resumen CONFIRM_ORDER no muestra la opción numérica *1*');
 
     // Completar datos de entrega en un solo mensaje (el nombre se pide en el envío)
-    const datosOut = await send('Cra 23 #10-05, Juan Pérez, 3139848800, efectivo');
+    const datosOut = await send('Cra 23 #10-05, Juan Pérez, 3000001210, efectivo');
     const s7e = ctx.sessions[JID];
     if (s7e.phase !== 'finalize_order') console.log('\n⚠️ Tras datos de entrega se esperaba finalize_order, got:', s7e.phase);
     if (!/Escribe \*1\* para confirmar o \*2\* para editar/i.test(datosOut)) console.log('\n⚠️ El resumen final no usa confirmar/editar con números');

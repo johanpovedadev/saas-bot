@@ -29,7 +29,7 @@ SAFETY_NET_JIDS=573138777115     # canario: solo ese número (vacío = todos los
 # SAFETY_NO_PROGRESS_TURNS=4
 ```
 
-Quién recibe los avisos: `safety_net_admin_jids` en `config/businesses/<negocio>.json`. En heladería es **Isa** (573136939663). Si un negocio no lo configura, los avisos van a `business_admin_jids` (la dueña), nunca al admin de sistema.
+Quién recibe los avisos: `safety_net_admin_jids` en `config/businesses/<negocio>.json`. En heladería es **Isa** (573000001208). Si un negocio no lo configura, los avisos van a `business_admin_jids` (la dueña), nunca al admin de sistema.
 
 ## Revisión diaria (para Johan, apagada por ahora)
 

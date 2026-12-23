@@ -53,7 +53,7 @@ function setup(phase, extra) {
     const sent = [];
     const sock = { sendMessage: async (j, t) => sent.push(String(t)), getChatById: async () => null };
     const ctx = { sessions: {}, mutedChats: new Set(), carts: {}, productsCache, lastSent: {} };
-    const JID = '573170009998@c.us';
+    const JID = '573000001213@c.us';
     const s = Object.assign({ phase, errorCount: 0, carrito: cart(), order: {}, lastMentionedProducts: [], lastBotReply: '' }, extra || {});
     ctx.sessions[JID] = s;
     return { sock, ctx, JID, s, sent };

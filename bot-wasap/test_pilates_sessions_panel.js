@@ -40,7 +40,7 @@ const createdSessionIds = [];
         const session = pilatesStore.findOrCreateSession('lunes', tomorrowIso, '03:33', '04:33');
         createdSessionIds.push(session.id);
         pilatesStore.saveBooking({ id: `bk_${testId}_1`, jid: jid1, name: 'Ana Test', phone: '3001234567', day: 'lunes', timeLabel: '3:33 am', status: 'confirmada', sessionId: session.id });
-        pilatesStore.saveBooking({ id: `bk_${testId}_2`, jid: jid2, name: 'Luz Test', phone: '3007654321', day: 'lunes', timeLabel: '3:33 am', status: 'pendiente', sessionId: session.id });
+        pilatesStore.saveBooking({ id: `bk_${testId}_2`, jid: jid2, name: 'Luz Test', phone: '3000001321', day: 'lunes', timeLabel: '3:33 am', status: 'pendiente', sessionId: session.id });
         pilatesStore.incrementSessionCount(session.id);
         pilatesStore.incrementSessionCount(session.id);
 

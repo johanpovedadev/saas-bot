@@ -131,7 +131,7 @@ async function handleEnterAddress(sock, jid, address, userSession, ctx, isInitia
         userSession.phase = PHASE.CHECK_DIR;
         await say(sock, jid, '🏠 ¡Perfecto! Para continuar, por favor escribe tu *dirección de entrega*.' +
             '\n\nSi prefieres, puedes enviar todos los datos en UN SOLO MENSAJE, separados por comas en este orden: *Dirección, Nombre, Teléfono, Método de pago*.' +
-            '\n\nEjemplo: *Cra 23 #10-05, Juan Pérez, 3139848800, efectivo*', ctx);
+            '\n\nEjemplo: *Cra 23 #10-05, Juan Pérez, 3000001210, efectivo*', ctx);
         return;
     }
 
@@ -264,7 +264,7 @@ async function handleEnterPaymentMethod(sock, jid, input, userSession, ctx) {
             if (nequiNumber) {
                 await say(sock, jid, `Realiza el pago a Nequi *${nequiNumber}*${nequiOwner ? ` (${nequiOwner})` : ''}. Recuerda enviarnos el comprobante.`, ctx);
             } else {
-                await say(sock, jid, 'Realiza el pago a Nequi 313 6939663. Recuerda enviarnos el comprobante.', ctx);
+                await say(sock, jid, 'Realiza el pago a Nequi 300 0001208. Recuerda enviarnos el comprobante.', ctx);
             }
         }
     }

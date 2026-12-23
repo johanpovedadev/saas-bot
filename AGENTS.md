@@ -114,7 +114,7 @@ Si modificas `handlers/handler.js`, `config/env.loader.js`, `handlers/flowRegist
 
 ## 🔧 Checklist para agregar un negocio/bot nuevo
 
-1. Crea `config/businesses/<key>.json` o, si necesita lógica propia, `handlers/flows/<key>.flow.js` con `module.exports.config`.
+1. Crea `config/businesses/<key>.json` (**sin celulares reales**: los de la dueña, pedidos y avisos van en `config/businesses/<key>.private.json`, que está en `.gitignore` y se crea solo en el servidor; `test_datos_privados.js` falla si un celular real entra al repo) o, si necesita lógica propia, `handlers/flows/<key>.flow.js` con `module.exports.config`.
 2. Agrega el tenant a `ecosystem.config.js` con su propio `BUSINESS_KEY`. Si escucha en un puerto (`LION_STATUS_PORT`, `DJANGO_PORT`), regístralo primero en `config/ports.json` con `node scripts/check-ports.js --new <puerto>`.
 3. Si necesita variables propias, créale `.env.<BUSINESS_KEY>` en la raíz del proyecto (tiene prioridad sobre `.env` compartido).
 4. Corre el checklist de "Antes de tocar código compartido".
@@ -142,7 +142,16 @@ Johan está buscando trabajo de desarrollador y quiere que sus proyectos se vean
 - `finance.flow.js` no trae `businessKey` en `module.exports`. Usa `BUSINESS_KEY` / `envConfig.business.type`.
 - PM2 reutiliza el env con que fue creado. Si editas `ecosystem.config.js`: `pm2 delete <app>` → `pm2 start ecosystem.config.js --only <app>` → `pm2 save`.
 - `bot-pescaderia` (restaurante Ricuras del Pacífico) mostraba el saludo de mascotas (🐾) y apuntaba a la hoja de mascotas porque no existía `.env.pescaderia` y el backend Django lee el `.env` compartido. Fix: crear `.env.<BUSINESS_KEY>` por tenant (saludo 🐟, nomenclatura plato/complementos/bebidas) y que el backend del tenant cargue SU hoja.
-- **`config/businesses/<key>.json` — `business_admin_jids` / `system_admin_jids` / `orders_admin_jids` (incidente 24 sep 2026):** heladería y pescadería quedaron con los 3 roles colapsados en un solo número (todo le llegaba a Johan, Isa dejó de recibir su resumen diario) porque dos sesiones de Claude Code arreglaron el split EN RAMAS DE GIT DISTINTAS el mismo día — una puso los números reales en los JSON, la otra construyó el código que sabe leer `orders_admin_jids` — y ninguna rama se fusionó con la otra ni con `main`. `test_admin_roles_split.js` fija los 3 números reales de cada tenant; si cambias estos campos y el test falla, es porque rompiste el split, no porque el test esté desactualizado. **Antes de tocar estos 3 campos en cualquier `config/businesses/*.json`:** corré `node test_admin_roles_split.js`, y antes de dar por terminada una sesión que tocó estos archivos, corré `git log --all --oneline -- config/businesses/` para confirmar que no hay una rama hermana con el mismo cambio a medio camino sin fusionar.
+- **`config/businesses/<key>.json` — `business_admin_jids` / `system_admin_jids` / `orders_admin_jids` (incidente 24 sep 2026):** heladería y pescadería quedaron con los 3 roles colapsados en un solo número (todo le llegaba a Johan, Isa dejó de recibir su resumen diario) porque dos sesiones de Claude Code arreglaron el split EN RAMAS DE GIT DISTINTAS el mismo día — una puso los números reales en los JSON, la otra construyó el código que sabe leer `orders_admin_jids` — y ninguna rama se fusionó con la otra ni con `main`. `test_admin_roles_split.js` fija el split de los 3 roles con números inventados (`test_fixtures/datos_privados/`); si cambias estos campos y el test falla, es porque rompiste el split, no porque el test esté desactualizado. **Desde el 23 dic 2026 los números reales NO van en el JSON** (el repo es público): van en `config/businesses/<key>.private.json`, solo en el servidor (ver abajo). **Antes de tocar estos 3 campos en cualquier `config/businesses/*.json`:** corré `node test_admin_roles_split.js`, y antes de dar por terminada una sesión que tocó estos archivos, corré `git log --all --oneline -- config/businesses/` para confirmar que no hay una rama hermana con el mismo cambio a medio camino sin fusionar.
+
+## 🔒 Datos privados fuera del repo (Johan, 23 dic 2026)
+
+El repo es **público**. Ningún archivo rastreado por git lleva celulares, correos ni chats de clientes o dueñas.
+
+- **Números de cada negocio:** `config/businesses/<key>.private.json` (solo en el servidor, `chmod 600`). `config/datosPrivados.js` lo mezcla encima del `<key>.json` al arrancar; si está dañado, avisa y sigue con lo público.
+- **Pruebas:** usan números inventados `300 000 0…` y los `.private.json` de `test_fixtures/datos_privados/` (la suite fija `LION_DATOS_PRIVADOS_DIR`). Nunca leen ni escriben los reales.
+- **Servidor:** `deploy/oracle/datos_privados.sh` crea los `.private.json` a partir de la config que había antes; `auto_actualizar.sh` no los toca porque no vienen del repo.
+- `test_datos_privados.js` lo hace cumplir: falla si un celular con apariencia real entra al repo o si un `.private.json` queda en git.
 
 ## 📌 Recordatorio de aislamiento
 

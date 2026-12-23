@@ -42,7 +42,7 @@ async function send(sock, ctx, jid, text) {
 (async () => {
     const origInterpret = heladeriaAi.interpretOrderText;
     try {
-        const JID = '573003640099@c.us';
+        const JID = '573000001318@c.us';
         const ctx = makeCtx();
         const sent = [];
         const sock = makeSock(sent);

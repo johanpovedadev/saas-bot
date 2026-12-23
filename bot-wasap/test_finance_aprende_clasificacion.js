@@ -57,9 +57,9 @@ try {
     // --- 2. Leo aprende de la respuesta ---
     financeStore.saveFinance(JID, { name: 'Prueba', balance: 500000, todaySpending: 0, transactions: [], loans: [] });
     const primero = importEmails(JID, [
-        envio('e1', '3103441889', '$14.000,00', 'T1'),
-        envio('e2', '3103441889', '$9.000,00', 'T2'),
-        envio('e3', '@3028661655', '$8.800,00', 'T3'),
+        envio('e1', '3000001204', '$14.000,00', 'T1'),
+        envio('e2', '3000001204', '$9.000,00', 'T2'),
+        envio('e3', '@3000001203', '$8.800,00', 'T3'),
         purchase('p1', 'Bold Sa Gran Rod', '12.000', '900001'),
         purchase('p2', 'DOLLARCITY SAN CRISTOB', '23.000', '900002')
     ]);
@@ -72,23 +72,23 @@ try {
     assert.strictEqual(rd.tx.category, 'Comida', 'Johan, 26 oct: en Dollarcity fueron cocas para el almuerzo');
     pendientes = pendingReviewOf(fin.transactions);
 
-    const idx = pendientes.findIndex((t) => /3103441889/.test(t.description)) + 1;
+    const idx = pendientes.findIndex((t) => /3000001204/.test(t.description)) + 1;
     const r = review.applyReviewReply(fin, `${idx} arriendo necesario`);
     assert.strictEqual(r.tx.category, 'Vivienda');
     assert.strictEqual(r.autoApplied, 1, 'el otro envío al mismo número se clasificó solo');
     assert.strictEqual(r.remaining, 2, 'quedan el otro número y Bold');
     const otro = fin.transactions.find((t) => t.amount === 9000);
     assert.ok(otro.reviewed && otro.autoClassified && otro.description === 'Arriendo' && otro.necesidad === 'necesario');
-    assert.ok(pendingReviewOf(fin.transactions).some((t) => /3028661655/.test(t.description)), 'otro número sigue preguntándose');
+    assert.ok(pendingReviewOf(fin.transactions).some((t) => /3000001203/.test(t.description)), 'otro número sigue preguntándose');
     financeStore.saveFinance(JID, fin);
     const guardado = financeStore.loadFinance(JID);
-    assert.ok(guardado.learnedRules['envio:3103441889'], 'la regla se guarda en la base');
+    assert.ok(guardado.learnedRules['envio:3000001204'], 'la regla se guarda en la base');
     const crudo = require('better-sqlite3')(TMP_DB).prepare('SELECT extra FROM finance_users WHERE jid = ?').get(JID).extra;
-    assert.ok(!crudo.includes('3103441889') && !crudo.includes('Arriendo'), 'la regla queda cifrada: ni el número ni el gasto se leen en la base');
+    assert.ok(!crudo.includes('3000001204') && !crudo.includes('Arriendo'), 'la regla queda cifrada: ni el número ni el gasto se leen en la base');
     console.log('OK: al responder un envío, los demás al mismo número se clasifican solos y los demás siguen pendientes');
 
     // --- 3. Lo que llega después por correo ya viene clasificado ---
-    const resumen = importEmails(JID, [envio('e4', '3103441889', '$14.000,00', 'T4'), purchase('p3', 'Bold Sa Gran Rod', '5.000', '900003')]);
+    const resumen = importEmails(JID, [envio('e4', '3000001204', '$14.000,00', 'T4'), purchase('p3', 'Bold Sa Gran Rod', '5.000', '900003')]);
     assert.strictEqual(resumen.autoClassified, 1, 'el envío conocido entra clasificado');
     fin = financeStore.loadFinance(JID);
     const nuevo = fin.transactions.find((t) => t.sourceId === 'rappipay:T4');
@@ -104,7 +104,7 @@ try {
     console.log('OK: un comercio enseñado una vez clasifica sus otras compras');
 
     // --- 5. Las reglas son de cada usuario y tienen tope ---
-    const otroUsuario = { transactions: [{ type: 'expense', description: 'Envío a 3103441889 (Nequi)', needsReview: true, amount: 1 }] };
+    const otroUsuario = { transactions: [{ type: 'expense', description: 'Envío a 3000001204 (Nequi)', needsReview: true, amount: 1 }] };
     assert.strictEqual(learning.applyLearnedToPending(otroUsuario), 0, 'lo que aprendió con Johan no se usa en otra cuenta');
     const muchas = { learnedRules: {} };
     for (let i = 0; i < 310; i++) learning.learn(muchas, { description: `Comercio ${i}`, category: 'Otros' });

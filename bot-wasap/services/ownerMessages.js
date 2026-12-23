@@ -23,7 +23,7 @@ const lastSent = new Map(); // `${tipo}|${jid}` -> { at, skipped }
 const onlyDigits = (jid) => String(jid || '').split('@')[0].replace(/\D/g, '');
 const isPhoneJid = (jid) => /@c\.us$/.test(String(jid || '')) && /^\d{10,15}$/.test(onlyDigits(jid));
 
-/** "573163001122@c.us" -> "+57 316 300 1122"; un @lid (privacidad activada) no tiene número visible. */
+/** "573000001212@c.us" -> "+57 300 000 1212"; un @lid (privacidad activada) no tiene número visible. */
 function phoneLabel(jid) {
     if (!isPhoneJid(jid)) return null;
     const d = onlyDigits(jid);

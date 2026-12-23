@@ -59,7 +59,7 @@ const model = async (system, content) => {
     if (!step) throw new Error('la IA simulada no tenía respuesta preparada');
     return JSON.stringify(typeof step === 'function' ? step(content) : step);
 };
-const BRI = '573125674344@c.us';
+const BRI = '573000001207@c.us';
 agent._setDeps({
     say: async (sock, jid, text) => { (chats[jid] = chats[jid] || []).push({ fromMe: true, text }); },
     history: (jid) => (chats[jid] || []).slice(0, -1),

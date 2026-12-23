@@ -32,7 +32,7 @@ if (!out) { console.error('Uso: node extract-corpus.js <salida.json> [maxTurnos]
 const SYNTHETIC = /^(5730000|5739|573170000)/;
 // Fixtures de tests con número de apariencia real, y dos números cuyo tráfico
 // en este log es de otro bot (recordatorios de pilates), no de heladería.
-const EXCLUDED = new Set(['573003640099@c.us', '573003640058@c.us', '573028465015@c.us', '573142597781@c.us']);
+const EXCLUDED = new Set(['573000001318@c.us', '573000001319@c.us', '573000001202@c.us', '573000001211@c.us']);
 const SYSTEM_BOT_TEXT = /STARTUP TIMEOUT|BOT RECONECTADO|BOT DESCONECTADO|Resumen de hoy en|CLIENTE PIDE ATENCI|CONSULTA VALOR DE DOMICILIO|NUEVO PEDIDO CONFIRMADO|Cliente con dificultades|MENSAJE DE CLIENTE EN ESPERA|DATOS SENSIBLES/;
 
 function isRealJid(j) {
