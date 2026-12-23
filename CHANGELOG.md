@@ -5,6 +5,14 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ## [Sin publicar]
 
+### Agregado
+
+- **Cada bot de Evolution en su propio contenedor** (Johan, 22 dic 2026: "cada uno va a ir en su docker"). Plantilla
+  `deploy/oracle/stack/docker-compose.bot-evolution.yml` (256 MB, sin Chrome) y `deploy/oracle/bot_evolution.sh
+  <clave> <instancia> <puerto> [número]`, que revisa que el negocio no esté ya corriendo y que el puerto esté
+  registrado y libre, crea las claves sin mostrarlas, crea la instancia y su aviso, y prende el contenedor
+  `lion-evo-<clave>`. No toca a Mundo Helados ni a Bri. Pasos en `bot-wasap/docs/BOT_EN_EVOLUTION.md`.
+
 ### Cambiado
 
 - **Tono cordial y en positivo en el bot de Bri** (Johan, 22 dic 2026: "que ya las cosas no sean negativas"). Ya no dice
