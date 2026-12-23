@@ -94,6 +94,24 @@ frase que dice qué se va a hacer. La regla también está en el prompt de la IA
 - **Dónde:** `holidayReply` en `pilates.agent.js`, `services/pilatesFestivos.js` (`aforo`, `requesterChats`),
   `accionFestivo` en `pilates.owner.agent.js`.
 
+## 7d. Días que la dueña cierra del todo (fiestas, vacaciones)
+
+- **Qué pasó (23 dic 2026):** se acercaban el 24, 25, 31 y 1. El bot ya sabía de festivos (25 y 1), pero los abría por
+  aforo, y del 24 y el 31 no sabía nada: los iba a ofrecer como días normales, y la noche anterior iba a pedir confirmación
+  de clases que no iban a pasar.
+- **Reglas:**
+  - Un día cerrado no es un festivo: no hay nada, ni por aforo. No se ofrece, no se anota a nadie y se ofrece el cupo más
+    cercano (en positivo, como en 7b).
+  - La dueña lo dice desde su chat ("el 24 y el 31 no abro" / "al final el 31 sí abro") y eso gana sobre la ficha. En la
+    ficha, el bloque `cierres` sirve para dejar listas las fechas de temporada; llega **apagado** hasta que la dueña
+    confirme.
+  - Lo que ya estaba agendado esos días no se borra solo: se le dice a la dueña quiénes son para que decida. No se pide
+    confirmación de la noche de un día cerrado, y la propuesta de la semana siguiente no lo incluye.
+  - Antes de cada temporada (Semana Santa, diciembre), preguntarle a la dueña qué días cierra.
+- **Dónde:** `services/diasCerrados.js` (genérico: `create({ store, card })`), conectado en `services/pilatesFestivos.js`;
+  `closedDayText` en `pilates.agent.js`; `accionCerrarDia` / `accionAbrirDia` en `pilates.owner.agent.js`. Ficha de
+  ejemplo: `config/fichas/pilates_clientas.json` (`cierres`).
+
 ## 8. Fechas que la persona dice mal, festivos y horarios
 
 - Una fecha pasada casi siempre es un error: se le ofrece el próximo día con ese nombre. Solo si insiste, a la dueña.

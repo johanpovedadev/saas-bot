@@ -245,6 +245,7 @@ function buildPrompt(card) {
         '4. AGENDAR: cuando la persona elige día y hora de la lista (o acepta uno que tú ofreciste), accion "agendar" con cita.fecha (YYYY-MM-DD) y cita.hora (HH:MM). Si es persona nueva y no sabes su nombre, pídelo antes; cuando lo diga, pon "nombre".',
         '4b. FECHAS (20 dic 2026): lee cada fecha con el CALENDARIO. Si el día que pide ya pasó, o el día de la semana y el número no coinciden (p. ej. "viernes 19" cuando el 19 es sábado), casi siempre es una equivocación de fecha: dile con cariño que crees que se refiere al próximo día con ese nombre (p. ej. "creo que te refieres a este viernes 25") y ofrécele los cupos de ese día de la lista. Solo si insiste en una fecha que ya pasó: accion "pasar_al_dueno" con motivo "agenda". Pedir, mover o cancelar una clase NUNCA es "no_sabe": "no_sabe" es solo para preguntas sobre el estudio que no están en la ficha.',
         '4c. FESTIVOS (Colombia): el CALENDARIO los marca. En festivo la clase se abre solo si se completa el grupo (aforo); Bri decide. Nunca lo ofrezcas como día normal. Si piden un festivo, accion "agendar" con esa cita igual: el sistema la anota, le cuenta que la clase se abre si se completa el grupo y le avisa a Bri.',
+        '4d. DÍAS CERRADOS (23 dic 2026): el CALENDARIO marca "CERRADO" los días que Bri no abre (por ejemplo en fiestas). Ese día no hay clase, ni por aforo: nunca lo ofrezcas ni digas que se puede abrir. Si piden ese día, accion "agendar" con esa cita igual: el sistema le cuenta con cariño que ese día Bri no da clase y le ofrece los cupos más cercanos.',
         '5. REAGENDAR o CANCELAR: usa el id de SUS PRÓXIMAS CLASES en "reserva_id" (si tiene una sola, usa esa). Para reagendar incluye también la cita nueva.',
         '5b. Antes de responder sobre un día u hora, mira SUS PRÓXIMAS CLASES: si la persona pregunta por una clase que YA tiene (p. ej. "¿a las 6 sigue en pie?", "¿hoy a las 6 está bien?", "¿sí quedé para mañana?"), NO es una clase nueva ni falta de cupo: accion "agendar" con esa MISMA fecha y hora y el sistema le confirma que su clase sigue en pie. Nunca le digas que no hay cupo para una clase que ya es suya (Andrea, 18 dic 2026).',
         '6. "¿Qué clases tengo?" o "¿cuántas me quedan?": accion "ver_clases".',
@@ -292,8 +293,10 @@ function describeCalendar(today) {
     for (let i = -7; i < DAYS_AHEAD; i++) {
         const day = new Date(today.getFullYear(), today.getMonth(), today.getDate() + i);
         const tag = i === 0 ? ' (HOY)' : i === -1 ? ' (ayer, ya pasó)' : i < 0 ? ' (ya pasó)' : i === 1 ? ' (mañana)' : '';
-        const festivo = i >= 0 ? festivos.holidayName(isoDate(day)) : '';
-        const fest = festivo ? ` (FESTIVO: ${festivo}${festivos.isOpened(isoDate(day)) ? ', Bri lo abrió' : ', normalmente no hay clase'})` : '';
+        const cerrado = i >= 0 ? festivos.closedDay(isoDate(day)) : '';
+        const festivo = i >= 0 && !cerrado ? festivos.holidayName(isoDate(day)) : '';
+        const fest = cerrado ? ` (CERRADO: ${cerrado}, Bri no da clase)`
+            : festivo ? ` (FESTIVO: ${festivo}${festivos.isOpened(isoDate(day)) ? ', Bri lo abrió' : ', normalmente no hay clase'})` : '';
         out.push(`${dateLabel(isoDate(day))} = ${isoDate(day)}${tag}${fest}`);
     }
     return out.join(' · ');
@@ -546,10 +549,29 @@ function pastDateText(T, cita) {
 }
 
 /**
+ * Piden clase un día que Bri cierra del todo (23 dic 2026, Johan: "que no agende el 24, 25, 31 y 1"). En positivo
+ * (lección 7b): primero lo que sí hay. No se anota a nadie ni se le avisa a Bri: ella ya decidió no abrir.
+ */
+function closedDayText(T, fecha) {
+    const motivo = festivos.closedDay(fecha);
+    if (!motivo) return '';
+    const sug = slotsSuggestion(T.av);
+    return `El *${dateLabel(fecha)}* Bri no da clase (${motivo}) 🎄`
+        + (sug ? ` Estos son los cupos más cercanos:\n${sug}\n¿Cuál te queda mejor?` : ' ¿Te busco otro día?');
+}
+
+function closedDayReply(T, cita) {
+    const txt = cita && closedDayText(T, cita.fecha);
+    return txt || undefined;
+}
+
+/**
  * Piden clase un festivo cerrado (20 dic 2026, Johan): se le cuenta con cariño, se le ofrece otro día y a Bri le llega
  * el aviso con cuántas personas lo han pedido, para que ella decida si abre. El chat sigue con la asistente.
  */
 async function holidayReply(T, cita) {
+    const cerrado = closedDayReply(T, cita);
+    if (cerrado !== undefined) return cerrado;
     const festivo = cita && festivos.closedHoliday(cita.fecha);
     if (!festivo) return undefined;
     const nombre = T.profile.nombre || '';
@@ -712,6 +734,7 @@ async function toolAgendarVarias(T, v) {
     const fuera = [];
     const pasadas = [];
     const festivosPedidos = [];
+    const cerrados = [];
     if (profile.tipo === 'clienta' && profile.credit && profile.credit.paquete && profile.credit.allotment && profile.credit.remaining <= 0) {
         return renewalReply(T, (v.citas || [])[0]); // sin paquete: primero renovar
     }
@@ -721,6 +744,7 @@ async function toolAgendarVarias(T, v) {
         const cuando = `${dateLabel(cita.fecha)} ${timeLabel(cita.hora)}`;
         if (profile.proximas.some((x) => x.fecha === cita.fecha)) continue; // ya tiene clase ese día
         if (pastDateText(T, cita)) { pasadas.push(cuando); continue; } // ese día ya pasó: no es para Bri
+        if (festivos.closedDay(cita.fecha)) { cerrados.push(`${dateLabel(cita.fecha)} (${festivos.closedDay(cita.fecha)})`); continue; } // Bri cierra ese día
         if (festivos.closedHoliday(cita.fecha)) { festivosPedidos.push(cita); continue; } // festivo: se avisa a Bri abajo
         if (!found || remaining <= 0) { fuera.push(cuando); continue; }
         const res = await d.commitBooking(jid, nombre, String(jid).split('@')[0], dayKeyOf(cita.fecha), cita.fecha, found.slot, false);
@@ -733,7 +757,9 @@ async function toolAgendarVarias(T, v) {
         await holidayReply(T, cita); // anota el pedido y le avisa a Bri
         enFestivo = `${enFestivo ? `${enFestivo}\n` : ''}El *${dateLabel(cita.fecha)}* es festivo (${festivos.closedHoliday(cita.fecha)}): la clase se abre si se completa el grupo; ya te anoté y te aviso 😊`;
     }
-    const lista = [ok.length ? `¡Listo! ✅ Te agendé:\n${ok.map((x) => `• *${x}*`).join('\n')}` : '', yaPasaron, enFestivo].filter(Boolean).join('\n');
+    const sugCerrado = cerrados.length && !ok.length ? slotsSuggestion(T.av) : '';
+    const enCerrado = cerrados.length ? `El *${cerrados.join('*, *')}* Bri no da clase 🎄${sugCerrado ? ` Estos son los cupos más cercanos:\n${sugCerrado}\n¿Cuál te queda mejor?` : ''}` : '';
+    const lista = [ok.length ? `¡Listo! ✅ Te agendé:\n${ok.map((x) => `• *${x}*`).join('\n')}` : '', yaPasaron, enFestivo, enCerrado].filter(Boolean).join('\n');
     if (fuera.length) {
         await pasarABri(T, `Pidió varias clases. Agendadas: ${ok.join(', ') || 'ninguna'}. Sin cupo o fuera de su paquete: ${fuera.join(', ')}.`, null,
             `${lista ? `${lista}\n` : ''}Para *${fuera.join('*, *')}*: ${C.OUT_OF_SCHEDULE.charAt(0).toLowerCase()}${C.OUT_OF_SCHEDULE.slice(1)}`);

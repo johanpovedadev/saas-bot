@@ -3,6 +3,28 @@
   "negocio": "Bri Pilates – Movimiento Consciente",
   "tipo": "Estudio de pilates: clases grupales semipersonalizadas virtuales (máximo 6 personas por clase)",
   "horario": "De lunes a viernes: 5:00, 6:00, 7:00, 8:00 y 9:00 a. m., y 5:00 y 6:00 p. m. Sábados: 7:00, 8:00 y 9:00 a. m., y 5:00 y 6:00 p. m. Cada clase dura 1 hora y es de máximo 6 personas. Los domingos no hay clase. En festivos y fechas especiales la clase se abre si se completa el grupo (aforo).",
+  "cierres": {
+    "_nota": "Días que Bri NO abre, ni por aforo (services/diasCerrados.js). APAGADO hasta que Bri confirme qué días cierra en fiestas (Johan, 23 dic 2026). Para prenderlo: \"activo\": true. Bri también puede cerrar o reabrir un día desde su chat (\"el 24 y el 31 no abro\"), y eso gana sobre esta lista.",
+    "activo": false,
+    "fechas": [
+      {
+        "fecha": "2026-12-24",
+        "motivo": "Nochebuena"
+      },
+      {
+        "fecha": "2026-12-25",
+        "motivo": "Navidad"
+      },
+      {
+        "fecha": "2026-12-31",
+        "motivo": "Fin de año"
+      },
+      {
+        "fecha": "2027-01-01",
+        "motivo": "Año Nuevo"
+      }
+    ]
+  },
   "tono": "cálido, cercano, de tú, motivador sin presionar",
   "domicilios": {
     "aplica": false

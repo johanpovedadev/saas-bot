@@ -12,6 +12,16 @@
 const festivos = require('./festivosColombia');
 const store = require('./pilatesStore');
 
+/**
+ * Días que Bri cierra del todo (23 dic 2026, Johan: que el bot no agende el 24, 25, 31 y 1): ni por aforo. Módulo
+ * genérico de agentes de citas (services/diasCerrados.js); aquí se conecta con la base y la ficha de Bri. Un día
+ * cerrado gana sobre el festivo: no se ofrece, no se anota a nadie y se ofrece otro día.
+ */
+const cierres = require('./diasCerrados').create({
+    store,
+    card: () => require('../v2/businessCard').load()
+});
+
 const enabled = () => process.env.PILATES_FESTIVOS !== '0';
 const REQ_WINDOW_MS = 60 * 86400000; // los pedidos de un festivo se cuentan en los últimos 60 días
 
@@ -32,6 +42,12 @@ function closedHoliday(dateIso) {
     const n = holidayName(dateIso);
     return n && !isOpened(dateIso) ? n : '';
 }
+
+/** Motivo si Bri cierra del todo ese día ("Nochebuena"); '' si no. */
+function closedDay(dateIso) { return cierres.closedDay(dateIso); }
+
+/** ¿Ese día no hay cupos? Por día cerrado o por festivo que Bri no abrió. */
+function noClass(dateIso) { return !!(closedDay(dateIso) || closedHoliday(dateIso)); }
 
 function openHoliday(dateIso, by = null) { return store.recordEvent('festivo_abierto', { jid: by, detail: dateIso }); }
 function closeHoliday(dateIso, by = null) { return store.recordEvent('festivo_cerrado', { jid: by, detail: dateIso }); }
@@ -76,4 +92,7 @@ function aforo() {
     } catch (_) { return 6; }
 }
 
-module.exports = { holidayName, closedHoliday, isOpened, openHoliday, closeHoliday, recordRequest, requesters, requesterChats, aforo, enabled };
+module.exports = {
+    holidayName, closedHoliday, isOpened, openHoliday, closeHoliday, recordRequest, requesters, requesterChats, aforo, enabled,
+    closedDay, noClass, closeDay: cierres.close, reopenDay: cierres.reopen, upcomingClosedDays: cierres.upcoming
+};

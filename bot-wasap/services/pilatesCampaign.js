@@ -76,13 +76,33 @@ function nextWeekPlan(jid, now = new Date()) {
     return out;
 }
 
+/**
+ * Separa del plan las clases que caen en un día que Bri cierra (23 dic 2026: fiestas). Esas no se proponen; se le
+ * cuenta a la clienta en una línea. Devuelve { plan, cerradas: [{ fecha, motivo }] }.
+ */
+function splitClosedDays(plan) {
+    const F = require('./pilatesFestivos');
+    const cerradas = [];
+    const abiertas = [];
+    const vistas = new Set();
+    for (const c of plan || []) {
+        const motivo = F.closedDay(c.fecha);
+        if (!motivo) { abiertas.push(c); continue; }
+        if (!vistas.has(c.fecha)) { vistas.add(c.fecha); cerradas.push({ fecha: c.fecha, motivo }); }
+    }
+    return { plan: abiertas, cerradas };
+}
+
 /** Bri, 3 dic 2026: "¿las mismas clases y horarios de esta semana? sí/no". */
-function buildWeekMessage(nombre, plan) {
+function buildWeekMessage(nombre, plan, cerradas = []) {
     const agent = require('../handlers/flows/pilates.agent');
     const first = String(nombre || '').trim().split(/\s+/)[0];
     const hola = `¡Hola${first ? ` ${first}` : ''}! 🧘‍♀️`;
-    if (!plan.length) return `${hola} ¿Qué días y a qué hora quieres tus clases la próxima semana? (lunes, miércoles o viernes)`;
-    return `${hola} ¿Te dejo las mismas clases y horarios de esta semana?\n${plan.map((c) => `• *${agent.dateLabel(c.fecha)} ${agent.timeLabel(c.start)}*`).join('\n')}\nResponde *sí* o *no*.`;
+    const aviso = cerradas.length
+        ? `\nEl *${cerradas.map((c) => `${agent.dateLabel(c.fecha)}* (${c.motivo})`).join(', *')} Bri no da clase 🎄`
+        : '';
+    if (!plan.length) return `${hola} ¿Qué días y a qué hora quieres tus clases la próxima semana? (lunes, miércoles o viernes)${aviso}`;
+    return `${hola} ¿Te dejo las mismas clases y horarios de esta semana?\n${plan.map((c) => `• *${agent.dateLabel(c.fecha)} ${agent.timeLabel(c.start)}*`).join('\n')}${aviso}\nResponde *sí* o *no*.`;
 }
 
 function pilatesAgentOn() {
@@ -122,14 +142,14 @@ async function runWeekConfirmation(sock, ctx, opts = {}) {
     const now = opts.now ? opts.now() : new Date();
     const regulars = await pilatesRoster.getActiveRegulars();
     const result = await sendStaggered(regulars, async (client) => {
-        const plan = nextWeekPlan(client.jid, now);
+        const { plan, cerradas } = splitClosedDays(nextWeekPlan(client.jid, now));
         if (ctx.sessions && !ctx.sessions[client.jid]) sessionService.resetChat(client.jid, ctx);
         const us = ctx.sessions && ctx.sessions[client.jid];
         if (us) {
             us.briAgent = us.briAgent || {};
             us.briAgent.semana = plan.length ? { step: 'si_no', clases: plan, at: now.getTime() } : null;
         }
-        await send(sock, client.jid, buildWeekMessage(client.nombre, plan), ctx);
+        await send(sock, client.jid, buildWeekMessage(client.nombre, plan, cerradas), ctx);
         // 20 dic 2026: queda anotado a quién se le preguntó, para que el informe del sábado diga quién falta por contestar.
         try { pilatesStore.recordEvent('semana_pregunta', { jid: client.jid, name: client.nombre || '' }, now.getTime()); } catch (_) { /* solo registro */ }
     }, opts);
@@ -154,4 +174,4 @@ function startSaturdayCampaign(sock, ctx) {
     logger.info('pilatesCampaign: sábados a una hora al azar entre 8:00 y 10:00 a. m.');
 }
 
-module.exports = { runSaturdayCampaign, startSaturdayCampaign, buildCampaignMessage, buildWeekMessage, nextWeekPlan, runWeekConfirmation };
+module.exports = { runSaturdayCampaign, startSaturdayCampaign, buildCampaignMessage, buildWeekMessage, nextWeekPlan, splitClosedDays, runWeekConfirmation };

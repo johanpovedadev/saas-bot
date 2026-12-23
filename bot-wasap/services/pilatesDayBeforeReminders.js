@@ -82,6 +82,13 @@ async function checkAndSendDayBeforeReminders(sock, ctx, opts = {}) {
     const tomorrowIso = localIso(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 12));
     const sessions = pilatesStore.getSessionsForDate(tomorrowIso);
     if (sessions.length === 0) return { sessions: 0, sent: 0 };
+    // 23 dic 2026: si Bri cierra mañana (fiestas), no se pide confirmación de una clase que no va a haber. Quien tenía
+    // clase ese día se lo dijo el asistente a Bri cuando lo cerró (pilates.owner.agent.js#accionCerrarDia).
+    const cerrado = require('./pilatesFestivos').closedDay(tomorrowIso);
+    if (cerrado) {
+        logger.info(`pilatesDayBeforeReminders: mañana (${tomorrowIso}) Bri cierra (${cerrado}); no se piden confirmaciones`);
+        return { sessions: sessions.length, sent: 0, cerrado };
+    }
 
     let totalSent = 0;
     for (const session of sessions) {
