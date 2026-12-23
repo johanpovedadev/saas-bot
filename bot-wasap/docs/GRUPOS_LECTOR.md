@@ -9,11 +9,18 @@ El 313 está en grupos de tecnología que mandan cientos de mensajes al día. An
 puede leer **solo los grupos que tú elijas**, guardarlos en una caja cerrada con llave por 7 días y, una vez al día, pedirle
 a la IA que saque lo que te sirve:
 
-- 💼 **Posibles clientes**: alguien que busca un bot, un agente o automatizar su negocio.
-- 🧑‍💻 **Empleo**: ofertas de desarrollador Python, IA, datos o automatización.
+- 🧑‍💻 **Ofertas de trabajo** (lo más importante, van primero): desarrollador Python, IA, datos, automatización o
+  soporte de sistemas, en Colombia o remoto.
+- 🏆 **Oportunidades**: convocatorias, becas, concursos, hackatones con premio y licitaciones.
+- 💼 **Posibles clientes para todos tus negocios**: bots y agentes de WhatsApp, Lion Platform, LionCore, venta y
+  reparación de equipos (Service Store VIP), tours a Islas del Rosario, el blog Ruta de Viaje Lion, Leo Financiero y
+  capacitaciones.
 - 🛠️ **Herramientas**: APIs, novedades de WhatsApp, Evolution, MCP, agentes.
 - 📅 **Eventos**: hackatones y convocatorias.
 - 💡 **Ideas** para tus videos.
+
+**Va aprendiendo:** guarda lo que ya te contó (30 días, sin teléfonos) y cuántas ofertas, clientes, etc. salen en cada
+grupo. Al otro día se lo pasa a la IA para que no te repita lo mismo y busque con más cuidado donde más sale.
 
 Ese resumen **no abre otro canal**: se lo entrega al cartero de avisos y sale en el resumen de las 6:30 p. m. de Jarvis,
 en su sección "Grupos de tecnología del 313". Nunca escribe en los grupos.
@@ -29,6 +36,7 @@ en su sección "Grupos de tecnología del 313". Nunca escribe en los grupos.
 | Caja cifrada | SQLite aparte (`GRUPOS_DB_PATH`), texto con AES-256-GCM (la llave del historial), **sin teléfono ni autor** | `openGruposStore` |
 | Retención | Se borra lo de más de `GRUPOS_RETENCION_DIAS` (7) | `tick` → `purge` |
 | Resumen | Una sola pasada a Gemini con lo de las últimas 24 h, respuesta JSON; se quitan teléfonos antes y después | `promptResumen`, `armarTexto`, `sinTelefonos` |
+| Aprendizaje | Lo ya contado (máx. 40 puntos, 30 días) y el patrón por grupo van en el prompt del día siguiente | `leerRecuerdos`, `patronPorGrupo` |
 | Entrega | `avisar({ agente: 'grupos-313', prioridad: 'resumen' })` al cartero; si el cartero no está, a Telegram directo | `services/carteroCliente.js` |
 
 Los chats de personas siguen igual: el CRM nunca recibe mensajes de grupo (`lion-readonly-evolution-map.js` los bota).
@@ -64,4 +72,4 @@ El lector no depende del 313: cualquier escucha por Evolution (`lion-escucha-evo
 
 ## Pruebas
 
-`node test_grupos_lector.js` (33 comprobaciones, IA simulada, nunca la real).
+`node test_grupos_lector.js` (40 comprobaciones, IA simulada, nunca la real).

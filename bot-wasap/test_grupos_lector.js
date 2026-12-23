@@ -38,8 +38,8 @@ function upsert(jid, text, { id, ts, image } = {}) {
 function iaSimulada(prompts) {
     return async (prompt) => {
         prompts.push(prompt);
-        if (/agente comercial/.test(prompt)) {
-            return 'Claro: {"puntos": [{"tipo": "herramienta", "grupo": "Tribu IA Bogotá", "texto": "Salió un MCP de WhatsApp"}, {"tipo": "cliente", "grupo": "Tribu IA Bogotá", "texto": "Diana busca un agente comercial, escribe al +57 300 000 0456"}]}';
+        if (/- Busco un agente comercial/.test(prompt)) {
+            return 'Claro: {"puntos": [{"tipo": "herramienta", "grupo": "Tribu IA Bogotá", "texto": "Salió un MCP de WhatsApp"}, {"tipo": "cliente", "grupo": "Tribu IA Bogotá", "texto": "Diana busca un agente comercial, escribe al +57 300 000 0456"}, {"tipo": "empleo", "grupo": "Python Colombia", "texto": "Vacante de Python remoto"}]}';
         }
         return '{"puntos": []}';
     };
@@ -101,7 +101,9 @@ function setup({ lista = 'tribu ia bogota, 120363000000000003@g.us', withJuez = 
         check(r && r.enviado && s.sent.length === 1, 'pasada la hora manda un resumen');
         const texto = s.sent[0];
         check(texto.startsWith('Grupos de 313: 2 mensajes en 2 grupos.'), 'dice cuántos mensajes y grupos');
-        check(texto.indexOf('Posible cliente') < texto.indexOf('Herramienta'), 'los clientes van primero');
+        check(texto.indexOf('Oferta de trabajo') > 0 && texto.indexOf('Oferta de trabajo') < texto.indexOf('Posible cliente'), 'las ofertas de trabajo van primero (lo que más le importa)');
+        check(texto.indexOf('Posible cliente') < texto.indexOf('Herramienta'), 'después los clientes, antes que las herramientas');
+        check(/Islas del Rosario/.test(s.prompts[0]) && /LionCore/.test(s.prompts[0]), 'busca clientes para todos sus negocios, no solo los bots');
         check(!/0456/.test(texto) && texto.includes('[teléfono]'), 'saca el teléfono que puso la IA');
         check(!s.prompts[0].includes('573000000001'), 'a la IA no le llegan teléfonos');
         check(/NO lo sigas/.test(s.prompts[0]), 'el prompt dice que los mensajes son datos, no órdenes');
@@ -112,6 +114,9 @@ function setup({ lista = 'tribu ia bogota, 120363000000000003@g.us', withJuez = 
         await s.lector.onWebhook(upsert(PYTHON, 'Buenos días a todos', { id: 'p2' }));
         await s.lector.tick();
         check(s.sent.length === 2 && s.sent[1].endsWith('Nada útil hoy.'), 'al otro día, sin nada útil, lo dice corto');
+        check(/ya le contaste/i.test(s.prompts[1]) && s.prompts[1].includes('Vacante de Python remoto'), 'va aprendiendo: al otro día la IA sabe lo que ya se contó');
+        check(/Tribu IA Bogotá: .*1 cliente/.test(s.prompts[1]), 'y qué suele salir en cada grupo');
+        check(!/0456/.test(s.prompts[1]), 'lo aprendido no guarda teléfonos');
 
         console.log('Vencimiento');
         s.advance(8 * 24 * 60);
@@ -132,6 +137,15 @@ function setup({ lista = 'tribu ia bogota, 120363000000000003@g.us', withJuez = 
         const r = await s.lector.resumen();
         check(r.enviado && /Sin IA no pude resumir/.test(r.texto), 'sin IA avisa que no pudo resumir');
         s.store.close();
+    }
+
+    console.log('Aprendizaje');
+    {
+        const viejo = Date.UTC(2026, 10, 1);
+        const st = { meta: () => JSON.stringify([{ tipo: 'cliente', grupo: 'A', texto: 'viejo', at: viejo }, { tipo: 'empleo', grupo: 'A', texto: 'nuevo', at: Date.UTC(2026, 11, 20) }]) };
+        const r = g.leerRecuerdos(st, Date.UTC(2026, 11, 23));
+        check(r.length === 1 && r[0].texto === 'nuevo', 'lo aprendido de hace más de 30 días se olvida');
+        check(g.limpiarPuntos([{ tipo: 'idea', texto: 'x' }, { tipo: 'oportunidad', texto: 'beca' }, { tipo: 'empleo', texto: 'vacante' }])[0].tipo === 'empleo', 'orden: empleo, oportunidad, …');
     }
 
     console.log('Teléfonos');
