@@ -115,6 +115,12 @@ function createEvolutionClient(cfg = evolutionConfig(), { fetchImpl = globalThis
         async sendPresence(number, presence = 'composing', delayMs = 1200) {
             return call('POST', `/chat/sendPresence/${inst}`, { number, presence, delay: delayMs });
         },
+        /** Grupos del número: [{ id: "…@g.us", subject: "Nombre" }]. Sin participantes (no hacen falta ni se guardan). */
+        async fetchGroups() {
+            const d = await call('GET', `/group/fetchAllGroups/${inst}?getParticipants=false`, null, 60000);
+            const list = Array.isArray(d) ? d : (d && Array.isArray(d.groups) ? d.groups : []);
+            return list.filter((g) => g && g.id).map((g) => ({ id: String(g.id), subject: String(g.subject || '') }));
+        },
         /** Descarga la foto/audio de un mensaje recibido: { base64, mimetype }. */
         async mediaBase64(messageId) {
             const d = await call('POST', `/chat/getBase64FromMediaMessage/${inst}`, { message: { key: { id: messageId } }, convertToMp4: false }, 120000);

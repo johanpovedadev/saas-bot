@@ -48,6 +48,13 @@ services:
       # por el cartero (un solo canal, sin repetidos). Vacío = salen directo como antes.
       CARTERO_URL: ${CARTERO_URL_313:-}
       CARTERO_TOKEN: ${CARTERO_TOKEN:-}
+      # Lector de grupos (23 dic 2026, services/gruposLector.js): guarda SOLO los grupos de GRUPOS_313 (nombres o JIDs,
+      # separados por coma), sin teléfonos, 7 días, y manda un resumen diario por el cartero. Vacío = apagado.
+      # Además hay que prender los grupos en Evolution: deploy/oracle/grupos_escucha.sh johan313 prender.
+      GRUPOS_LEER: ${GRUPOS_313:-}
+      GRUPOS_HORA: ${GRUPOS_HORA_313:-17:45}
+      GRUPOS_DB_PATH: data/grupos_313.db
+      GRUPOS_AGENTE: grupos-313
       TZ: America/Bogota
     mem_limit: 256m
     logging:

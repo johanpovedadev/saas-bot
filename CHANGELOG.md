@@ -7,6 +7,13 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ### Agregado
 
+- **Lector de grupos de la escucha** (Johan, 23 dic 2026: "que me saquen esos datos importantes"). La escucha por
+  Evolution puede guardar **solo los grupos elegidos** (`GRUPOS_LEER`, por nombre o JID), cifrados, sin teléfonos ni
+  autor, por 7 días, y una vez al día (17:45) la IA saca posibles clientes, empleo, herramientas, eventos e ideas. Va al
+  cartero como resumen (sección "Grupos de tecnología del 313"), sin canal nuevo. **Apagado por defecto**: hace falta
+  `GRUPOS_313` en `~/lion-stack/.env` y `deploy/oracle/grupos_escucha.sh johan313 prender`. Sirve para otro número en
+  su propio contenedor. Pasos en `bot-wasap/docs/GRUPOS_LECTOR.md`. Prueba: `test_grupos_lector.js` (33, IA simulada).
+
 - **Cada bot de Evolution en su propio contenedor** (Johan, 22 dic 2026: "cada uno va a ir en su docker"). Plantilla
   `deploy/oracle/stack/docker-compose.bot-evolution.yml` (256 MB, sin Chrome) y `deploy/oracle/bot_evolution.sh
   <clave> <instancia> <puerto> [número]`, que revisa que el negocio no esté ya corriendo y que el puerto esté
