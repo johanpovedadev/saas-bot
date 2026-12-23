@@ -5,6 +5,14 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ## [Sin publicar]
 
+## [1.13.0] - 2026-12-23
+
+### Seguridad
+
+- **Los celulares de dueñas y clientes salen del repo** (PR 314). Van en `config/businesses/<negocio>.private.json`, solo en
+  el servidor, y `config/datosPrivados.js` los mezcla al arrancar. Las pruebas usan números inventados y
+  `test_datos_privados.js` falla si vuelve a entrar un celular con apariencia real.
+
 ### Agregado
 
 - **Cada bot de Evolution en su propio contenedor** (Johan, 22 dic 2026: "cada uno va a ir en su docker"). Plantilla
