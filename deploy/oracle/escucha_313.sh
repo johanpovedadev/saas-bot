@@ -2,7 +2,9 @@
 # Prende la ESCUCHA del 313 de Johan (Service Store VIP) por Evolution API en Oracle y la conecta a Lion Platform (dic 2026).
 #   bash ~/lion-stack/saas-bot/deploy/oracle/escucha_313.sh            -> prende / muestra estado / código de vinculación
 #   bash ~/lion-stack/saas-bot/deploy/oracle/escucha_313.sh estados=1  -> además prende los 3 estados diarios (0 = apaga)
-# Idempotente. Nunca imprime tokens ni claves. La escucha NUNCA contesta chats (ver bot-wasap/lion-escucha-evolution.js).
+#   bash ~/lion-stack/saas-bot/deploy/oracle/escucha_313.sh prospectos=1 -> prende el AGENTE DE PROSPECTOS (0 = apaga)
+# Idempotente. Nunca imprime tokens ni claves. La escucha no contesta chats; la única excepción es el agente de
+# prospectos, apagado salvo prospectos=1 (ver bot-wasap/services/agenteProspectos.js y docs/AGENTE_PROSPECTOS.md).
 set -euo pipefail
 STACK="$HOME/lion-stack"
 ENV="$STACK/.env"
@@ -23,6 +25,13 @@ if grep -q '^EVOLUTION_APIKEY=' "$ENV"; then sed -i "s|^EVOLUTION_APIKEY=.*|EVOL
 case "${1:-}" in
   estados=1) V=1 ;; estados=0) V=0 ;; *) V="" ;;
 esac
+case "${1:-}" in
+  prospectos=1) P=1 ;; prospectos=0) P=0 ;; *) P="" ;;
+esac
+if [ -n "$P" ]; then
+  if grep -q '^PROSPECTOS_AGENTE_313=' "$ENV"; then sed -i "s/^PROSPECTOS_AGENTE_313=.*/PROSPECTOS_AGENTE_313=$P/" "$ENV"; else echo "PROSPECTOS_AGENTE_313=$P" >> "$ENV"; fi
+fi
+echo "   agente de prospectos: $(grep -h '^PROSPECTOS_AGENTE_313=' "$ENV" | cut -d= -f2 || echo 0) (1 = contesta a prospectos nuevos)"
 if [ -n "$V" ]; then
   if grep -q '^ESTADOS_313=' "$ENV"; then sed -i "s/^ESTADOS_313=.*/ESTADOS_313=$V/" "$ENV"; else echo "ESTADOS_313=$V" >> "$ENV"; fi
 fi
