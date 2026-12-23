@@ -72,7 +72,9 @@ try {
     if (!archivos) {
         console.log('⏭️ sin git: no reviso los archivos del repo');
     } else {
-        check(!archivos.some((f) => f.endsWith('.private.json')), 'ningún .private.json está en git');
+        const FIXTURES = 'bot-wasap/test_fixtures/datos_privados/'; // números inventados: el escaneo de abajo también los revisa
+        check(!archivos.some((f) => f.endsWith('.private.json') && !f.startsWith(FIXTURES)), 'ningún .private.json real está en git');
+        check(archivos.some((f) => f.startsWith(FIXTURES)), 'los .private.json de prueba sí están en git (sin ellos falla la CI)');
         const hallados = [];
         for (const f of archivos) {
             const ruta = path.join(RAIZ, f);

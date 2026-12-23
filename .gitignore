@@ -119,3 +119,5 @@ WhatsApp Chat - *.txt
 
 # Números reales de dueñas, pedidos y avisos de cada negocio: solo en el servidor (23 dic 2026, ver bot-wasap/config/datosPrivados.js)
 **/*.private.json
+# Los de prueba sí van en git: solo llevan números inventados
+!bot-wasap/test_fixtures/datos_privados/*.private.json
