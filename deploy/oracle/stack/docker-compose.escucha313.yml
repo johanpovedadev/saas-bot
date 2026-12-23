@@ -55,6 +55,19 @@ services:
       GRUPOS_HORA: ${GRUPOS_HORA_313:-17:45}
       GRUPOS_DB_PATH: data/grupos_313.db
       GRUPOS_AGENTE: grupos-313
+      # AGENTE DE PROSPECTOS (20 dic 2026, bot-wasap/services/agenteProspectos.js): APAGADO por defecto. Con
+      # PROSPECTOS_AGENTE_313=1 contesta SOLO conversaciones nuevas de gente que viene por el agente de WhatsApp (videos
+      # de Lion), ofrece la demo con Johan y hace UN seguimiento a las 48 h. Avisa por el mismo Telegram de arriba.
+      # Lo prende o apaga: bash deploy/oracle/escucha_313.sh prospectos=1 (o prospectos=0). La llave de IA la toma de
+      # bot-wasap/.env (solo GEMINI_API_KEY), la misma de la heladería.
+      PROSPECTOS_AGENTE: ${PROSPECTOS_AGENTE_313:-0}
+      PROSPECTOS_HORARIOS_DEMO: ${PROSPECTOS_HORARIOS_DEMO_313:-}
+      PROSPECTOS_IGNORAR: ${PROSPECTOS_IGNORAR_313:-573138777115}
+      # Hasta el pago: la oferta del piloto y los datos de pago, escritos por Johan (\n = salto de línea). Se mandan TAL
+      # CUAL. Vacíos = cuando la persona quiere arrancar, el chat pasa a Johan. El agente nunca confirma un pago.
+      PROSPECTOS_PILOTO: ${PROSPECTOS_PILOTO_313:-}
+      PROSPECTOS_PAGO: ${PROSPECTOS_PAGO_313:-}
+      PROSPECTOS_STORE_PATH: data/prospectos_agente_313.json
       TZ: America/Bogota
     mem_limit: 256m
     logging:
