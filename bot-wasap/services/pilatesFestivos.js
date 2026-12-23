@@ -40,11 +40,20 @@ function isOpened(dateIso) {
 /** Nombre del festivo si ese día NO hay clase por festivo (no lo abrió Bri); '' si es día de clase normal. */
 function closedHoliday(dateIso) {
     const n = holidayName(dateIso);
+    // 23 dic 2026 (Bri: "el 25 no dicto en la mañana, solo en la noche"): si Bri cerró solo una parte de un festivo, ya
+    // decidió ese día; la parte que abre va con el horario normal, no por aforo.
+    if (n && cierres.partial(dateIso)) return '';
     return n && !isOpened(dateIso) ? n : '';
 }
 
 /** Motivo si Bri cierra del todo ese día ("Nochebuena"); '' si no. */
 function closedDay(dateIso) { return cierres.closedDay(dateIso); }
+
+/** Motivo si a esa hora ("HH:MM") Bri no da clase: el día entero cerrado o esa jornada cerrada; '' si sí hay. */
+function closedAt(dateIso, hhmm) { return cierres.closedAt(dateIso, hhmm); }
+
+/** { motivo, jornada } si ese día Bri cierra solo la mañana o la tarde; null si no. */
+function partialClosure(dateIso) { return cierres.partial(dateIso); }
 
 /** ¿Ese día no hay cupos? Por día cerrado o por festivo que Bri no abrió. */
 function noClass(dateIso) { return !!(closedDay(dateIso) || closedHoliday(dateIso)); }
@@ -94,5 +103,5 @@ function aforo() {
 
 module.exports = {
     holidayName, closedHoliday, isOpened, openHoliday, closeHoliday, recordRequest, requesters, requesterChats, aforo, enabled,
-    closedDay, noClass, closeDay: cierres.close, reopenDay: cierres.reopen, upcomingClosedDays: cierres.upcoming
+    closedDay, closedAt, partialClosure, noClass, closeDay: cierres.close, reopenDay: cierres.reopen, upcomingClosedDays: cierres.upcoming
 };

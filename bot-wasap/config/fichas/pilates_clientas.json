@@ -4,24 +4,28 @@
   "tipo": "Estudio de pilates: clases grupales semipersonalizadas virtuales (máximo 6 personas por clase)",
   "horario": "De lunes a viernes: 5:00, 6:00, 7:00, 8:00 y 9:00 a. m., y 5:00 y 6:00 p. m. Sábados: 7:00, 8:00 y 9:00 a. m., y 5:00 y 6:00 p. m. Cada clase dura 1 hora y es de máximo 6 personas. Los domingos no hay clase. En festivos y fechas especiales la clase se abre si se completa el grupo (aforo).",
   "cierres": {
-    "_nota": "Días que Bri NO abre, ni por aforo (services/diasCerrados.js). APAGADO hasta que Bri confirme qué días cierra en fiestas (Johan, 23 dic 2026). Para prenderlo: \"activo\": true. Bri también puede cerrar o reabrir un día desde su chat (\"el 24 y el 31 no abro\"), y eso gana sobre esta lista.",
-    "activo": false,
+    "_nota": "Partes del día que Bri NO abre, ni por aforo (services/diasCerrados.js). Días de Bri, que pasó Johan el 23 dic 2026: el 24 y el 31 solo hay clase en la mañana; el 25 y el 1 solo en la tarde (esa parte con el horario normal, aunque sea festivo). \"jornada_cerrada\": la parte que no abre (\"manana\" = antes de las 12:00, \"tarde\" = de las 12:00 en adelante); sin ese campo cierra todo el día. Para apagarlo: \"activo\": false. Bri también puede cerrar o reabrir desde su chat (\"el 24 solo en la mañana\", \"al final el 31 sí abro\"), y eso gana sobre esta lista.",
+    "activo": true,
     "fechas": [
       {
         "fecha": "2026-12-24",
-        "motivo": "Nochebuena"
+        "motivo": "Nochebuena",
+        "jornada_cerrada": "tarde"
       },
       {
         "fecha": "2026-12-25",
-        "motivo": "Navidad"
+        "motivo": "Navidad",
+        "jornada_cerrada": "manana"
       },
       {
         "fecha": "2026-12-31",
-        "motivo": "Fin de año"
+        "motivo": "Fin de año",
+        "jornada_cerrada": "tarde"
       },
       {
         "fecha": "2027-01-01",
-        "motivo": "Año Nuevo"
+        "motivo": "Año Nuevo",
+        "jornada_cerrada": "manana"
       }
     ]
   },

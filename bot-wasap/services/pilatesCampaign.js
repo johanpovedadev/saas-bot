@@ -86,9 +86,12 @@ function splitClosedDays(plan) {
     const abiertas = [];
     const vistas = new Set();
     for (const c of plan || []) {
-        const motivo = F.closedDay(c.fecha);
+        const motivo = F.closedAt(c.fecha, c.start); // el día entero o esa jornada (23 dic 2026: medias jornadas)
         if (!motivo) { abiertas.push(c); continue; }
-        if (!vistas.has(c.fecha)) { vistas.add(c.fecha); cerradas.push({ fecha: c.fecha, motivo }); }
+        const media = F.partialClosure(c.fecha);
+        const jornada = media ? media.jornada : null;
+        const key = `${c.fecha}|${jornada || ''}`;
+        if (!vistas.has(key)) { vistas.add(key); cerradas.push({ fecha: c.fecha, motivo, jornada }); }
     }
     return { plan: abiertas, cerradas };
 }
@@ -99,7 +102,7 @@ function buildWeekMessage(nombre, plan, cerradas = []) {
     const first = String(nombre || '').trim().split(/\s+/)[0];
     const hola = `¡Hola${first ? ` ${first}` : ''}! 🧘‍♀️`;
     const aviso = cerradas.length
-        ? `\nEl *${cerradas.map((c) => `${agent.dateLabel(c.fecha)}* (${c.motivo})`).join(', *')} Bri no da clase 🎄`
+        ? `\nEl *${cerradas.map((c) => `${agent.dateLabel(c.fecha)}*${c.jornada ? ` ${c.jornada === 'manana' ? 'en la mañana' : 'en la tarde'}` : ''} (${c.motivo})`).join(', *')} Bri no da clase 🎄`
         : '';
     if (!plan.length) return `${hola} ¿Qué días y a qué hora quieres tus clases la próxima semana? (lunes, miércoles o viernes)${aviso}`;
     return `${hola} ¿Te dejo las mismas clases y horarios de esta semana?\n${plan.map((c) => `• *${agent.dateLabel(c.fecha)} ${agent.timeLabel(c.start)}*`).join('\n')}${aviso}\nResponde *sí* o *no*.`;

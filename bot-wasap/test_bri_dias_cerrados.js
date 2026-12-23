@@ -74,11 +74,12 @@ function writeFicha(cierres) {
     fs.utimesSync(FICHA, t, t);
 }
 
-const [D, N, D2, N2] = normalDays(4);
+const [D, N, D2, P, N2, P3] = normalDays(6);
 // Así escribe las fechas la asistente de Bri ("mié 30 dic").
 const briLabel = (f) => { const d = new Date(`${f}T12:00:00`); return `${['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'][d.getDay()]} ${d.getDate()} ${['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'][d.getMonth()]}`; };
 const DAY_KEYS = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'];
 const F = nextWeekdayHoliday();
+const F2 = (() => { let f = addDays(F, 1); for (let i = 0; i < 800; i++, f = addDays(f, 1)) if (festivosCo.isHoliday(f) && dow(f) >= 1 && dow(f) <= 5) return f; return null; })();
 
 const sent = [];
 const ownerNotices = [];
@@ -127,15 +128,24 @@ async function bri(text) {
     console.log('1) Módulo genérico (para cualquier agente de citas)');
     check(diasCerrados.cardClosures({ cierres: { activo: false, fechas: [D] } }).size === 0, 'con "activo": false no cierra nada');
     check(diasCerrados.cardClosures({}).size === 0, 'sin bloque "cierres" tampoco');
-    const m = diasCerrados.cardClosures({ cierres: { activo: true, fechas: [{ fecha: D, motivo: 'Viaje' }, '2026-12-24', 'mal'] } });
-    check(m.get(D) === 'Viaje' && m.get('2026-12-24') === 'Nochebuena' && m.size === 2, 'prendida: toma el motivo, pone uno amable si falta y salta fechas mal escritas');
+    const m = diasCerrados.cardClosures({ cierres: { activo: true, fechas: [{ fecha: D, motivo: 'Viaje' }, '2026-12-24', 'mal', { fecha: N, jornada_cerrada: 'noche' }] } });
+    check(m.get(D).motivo === 'Viaje' && m.get('2026-12-24').motivo === 'Nochebuena' && m.size === 3, 'prendida: toma el motivo, pone uno amable si falta y salta fechas mal escritas');
+    check(m.get(D).jornada === null && m.get(N).jornada === 'tarde', 'sin "jornada_cerrada" cierra todo el día; "noche" cuenta como tarde');
+    check(diasCerrados.jornadaOf('09:00') === 'manana' && diasCerrados.jornadaOf('17:00') === 'tarde' && diasCerrados.jornadaOf('12:00') === 'tarde', 'antes de las 12 es mañana; de las 12 en adelante, tarde');
     check(diasCerrados.defaultReason('2026-12-31') === 'Fin de año' && diasCerrados.defaultReason('2027-01-01') === 'Año Nuevo', 'nombres: 31 dic = Fin de año, 1 ene = Año Nuevo');
 
-    console.log('\n2) La ficha de Bri llega apagada');
+    console.log('\n2) La ficha de Bri trae sus días; apagada no cierra nada');
     flow.refreshScheduleFromStore();
-    check(fichaOriginal.cierres && fichaOriginal.cierres.activo === false, 'la ficha del repo trae "cierres" con "activo": false');
-    check(['2026-12-24', '2026-12-25', '2026-12-31', '2027-01-01'].every((f) => (fichaOriginal.cierres.fechas || []).some((x) => x.fecha === f)), 'y deja listos el 24, 25 y 31 dic y el 1 ene');
-    check(festivos.closedDay('2026-12-24') === '' && festivos.closedDay(D) === '', 'apagada: ningún día queda cerrado');
+    const fechasBri = Object.fromEntries((fichaOriginal.cierres.fechas || []).map((x) => [x.fecha, x.jornada_cerrada]));
+    check(fichaOriginal.cierres.activo === true && fechasBri['2026-12-24'] === 'tarde' && fechasBri['2026-12-31'] === 'tarde'
+        && fechasBri['2026-12-25'] === 'manana' && fechasBri['2027-01-01'] === 'manana',
+    'la ficha trae lo que dijo Bri: 24 y 31 solo mañana; 25 y 1 solo tarde');
+    check(festivos.closedAt('2026-12-24', '18:00') === 'Nochebuena' && festivos.closedAt('2026-12-24', '06:00') === ''
+        && festivos.closedAt('2026-12-25', '06:00') === 'Navidad' && festivos.closedAt('2026-12-25', '18:00') === ''
+        && festivos.closedAt('2026-12-31', '17:00') === 'Fin de año' && festivos.closedAt('2027-01-01', '07:00') === 'Año Nuevo'
+        && festivos.closedAt('2027-01-01', '17:00') === '', 'prendida, cada día cierra la parte que dijo Bri');
+    writeFicha({ ...fichaOriginal.cierres, activo: false });
+    check(festivos.closedAt('2026-12-24', '17:00') === '' && festivos.closedDay(D) === '', 'apagada: ningún día queda cerrado');
     check(flow.getOfferedSlots(D).length > 0, `apagada: el ${agent.dateLabel(D)} se ofrece normal`);
 
     console.log('\n3) Prendida: el día cerrado no se ofrece');
@@ -184,7 +194,7 @@ async function bri(text) {
         return { accion: 'cerrar_dia', fechas: [D2], motivo: 'Fin de año' };
     }];
     let t = await bri(`el ${Number(D2.slice(8))} no abro`);
-    check(/Listo ✅ Esos días no ofrezco clase ni anoto a nadie/.test(t) && t.includes(`*${briLabel(D2)}* (Fin de año)`), 'le confirma qué días quedaron cerrados');
+    check(/Listo ✅ Así quedan esos días/.test(t) && t.includes(`*${briLabel(D2)}* (Fin de año): sin clase todo el día`), 'le confirma qué días quedaron cerrados');
     check(/Ojo: ya tenían clase esos días/.test(t) && t.includes('Clienta Uno'), `le dice quién ya tenía clase: "${(t.split('\n').find((l) => /Clienta Uno/.test(l)) || '').trim()}"`);
     check(festivos.closedDay(D2) === 'Fin de año' && flow.getOfferedSlots(D2).length === 0, 'el día queda cerrado');
     check(store.getActiveBookingByJid('573001110301@c.us').length === 1, 'la clase que ya tenía no se borra sola (Bri decide)');
@@ -215,7 +225,7 @@ async function bri(text) {
     check(festivos.closedDay(F) === '' && flow.getOfferedSlots(F).length > 0, '"el X sí abro" en un festivo cerrado del todo lo abre de verdad');
     script = [{ accion: 'cerrar_festivo', fecha: N }];
     t = await bri(`el ${Number(N.slice(8))} no abro`);
-    check(festivos.closedDay(N) !== '' && /no ofrezco clase/.test(t), 'si la IA lo manda como festivo pero el día es normal, igual lo cierra');
+    check(festivos.closedDay(N) !== '' && /Así quedan esos días/.test(t), 'si la IA lo manda como festivo pero el día es normal, igual lo cierra');
 
     console.log('\n10) La propuesta del sábado deja por fuera el día cerrado');
     const split = campaign.splitClosedDays([{ fecha: N2, start: '06:00' }, { fecha: D, start: '06:00' }, { fecha: D, start: '17:00' }]);
@@ -223,6 +233,46 @@ async function bri(text) {
     check(split.cerradas.length === 1 && split.cerradas[0].fecha === D, 'y anota el día cerrado una sola vez');
     const msg = campaign.buildWeekMessage('Clienta Uno', [{ fecha: addDays(N, 7), start: '06:00' }], [{ fecha: D, motivo: 'Nochebuena' }]);
     check(msg.includes(`El *${agent.dateLabel(D)}* (Nochebuena) Bri no da clase 🎄`) && /Responde \*sí\* o \*no\*/.test(msg), `y se lo cuenta en una línea: "${msg.split('\n').slice(-2, -1)[0]}"`);
+
+    console.log('\n11) Media jornada: Bri abre solo la mañana o solo la tarde');
+    writeFicha({ activo: true, fechas: [{ fecha: P, motivo: 'Nochebuena', jornada_cerrada: 'tarde' }, { fecha: F2, motivo: 'Año Nuevo', jornada_cerrada: 'manana' }] });
+    const horasP = flow.getOfferedSlots(P).map((x) => x.start);
+    check(horasP.length > 0 && horasP.every((h) => h < '12:00'), `el ${agent.dateLabel(P)} solo ofrece la mañana (${horasP.join(', ')})`);
+    check(festivos.closedDay(P) === '' && festivos.closedAt(P, '17:00') === 'Nochebuena' && festivos.closedAt(P, '06:00') === '', 'la tarde queda cerrada y la mañana abierta');
+    const horasF2 = flow.getOfferedSlots(F2).map((x) => x.start);
+    check(festivos.closedHoliday(F2) === '' && horasF2.length > 0 && horasF2.every((h) => h >= '12:00'),
+        `el festivo ${agent.dateLabel(F2)} abre la tarde con horario normal, sin aforo (${horasF2.join(', ')})`);
+    const cal2 = agent.describeCalendar(new Date(`${addDays(P, -3)}T09:00:00`));
+    check(cal2.includes(`${P} (CERRADO EN LA TARDE: Nochebuena; en la mañana sí hay clase normal)`), 'la IA lo ve en el calendario');
+    store.upsertLocalClient('573001110303@c.us', 'Clienta Tres', '573001110303', 8);
+    script = [{ accion: 'agendar', respuesta: '', cita: { fecha: P, hora: '17:00' } }];
+    r = await turn('573001110303@c.us', 'esa noche a las 5');
+    check(r.startsWith(`El *${agent.dateLabel(P)}* en la tarde Bri no da clase (Nochebuena)`) && /Ese día hay clase en la mañana: \*/.test(r),
+        `en la tarde le ofrece la mañana de ese mismo día: "${r}"`);
+    check(store.getActiveBookingByJid('573001110303@c.us').length === 0, 'no la agenda en la tarde');
+    script = [{ accion: 'agendar', respuesta: '', nombre: 'Clienta Tres', cita: { fecha: P, hora: horasP[0] } }];
+    r = await turn('573001110303@c.us', 'entonces en la mañana');
+    check(store.getActiveBookingByJid('573001110303@c.us').length === 1, `en la mañana sí la agenda: "${r.split('\n')[0]}"`);
+
+    console.log('\n12) Bri cierra media jornada y solo le cuenta las clases de esa parte');
+    const manana = flow.getOfferedSlots(P3).find((x) => x.start < '12:00');
+    const tarde = flow.getOfferedSlots(P3).find((x) => x.start >= '12:00');
+    await flow.commitBooking('573001110301@c.us', 'Clienta Uno', '573001110301', DAY_KEYS[dow(P3)], P3, manana, false);
+    await flow.commitBooking('573001110302@c.us', 'Clienta Dos', '573001110302', DAY_KEYS[dow(P3)], P3, tarde, false);
+    script = [{ accion: 'cerrar_dia', cierres: [{ fecha: P3, jornada: 'tarde' }] }];
+    t = await bri(`el ${Number(P3.slice(8))} solo doy clase en la mañana`);
+    check(t.includes(`*${briLabel(P3)}*`) && /sin clase en la tarde; en la mañana sí, con el horario normal/.test(t), 'le confirma qué parte queda cerrada');
+    check(/Clienta Dos/.test(t) && !/Clienta Uno/.test(t), 'le cuenta solo quién tenía clase en la tarde');
+    const avisos2 = [];
+    await reminders.checkAndSendDayBeforeReminders(null, { sessions: {} }, {
+        now: () => new Date(`${addDays(P3, -1)}T19:10:00`), minDelayMs: 0, maxDelayMs: 1,
+        say: async (s, jid, text) => { avisos2.push({ jid, text }); }
+    });
+    check(avisos2.length === 1 && avisos2[0].jid === '573001110301@c.us', 'la noche anterior pide confirmación solo de la clase de la mañana');
+    const split2 = campaign.splitClosedDays([{ fecha: P, start: '06:00' }, { fecha: P, start: '17:00' }]);
+    check(split2.plan.length === 1 && split2.cerradas.length === 1 && split2.cerradas[0].jornada === 'tarde', 'la propuesta del sábado deja la mañana y saca la tarde');
+    const msg2 = campaign.buildWeekMessage('Clienta Uno', split2.plan, split2.cerradas);
+    check(msg2.includes(`El *${agent.dateLabel(P)}* en la tarde (Nochebuena) Bri no da clase`), 'y le cuenta que esa tarde no hay clase');
 
     agent._setDeps(null);
     owner._setDeps(null);

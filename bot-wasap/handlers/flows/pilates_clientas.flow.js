@@ -183,7 +183,9 @@ function getOfferedSlots(dateISO) {
         const bookedCount = session ? session.booked_count : 0;
         const capacity = session ? session.capacity : slot.capacity;
         return { ...slot, free: Math.max(0, capacity - bookedCount), bookedCount };
-    }).filter(s => s.free > 0 && !isWithinCutoff(slotDateTime(dateISO, s.start)));
+    }).filter(s => s.free > 0 && !isWithinCutoff(slotDateTime(dateISO, s.start))
+        // 23 dic 2026 (Bri: "el 24 solo en la mañana"): sin las horas de la jornada que Bri cierra ese día.
+        && !require('../../services/pilatesFestivos').closedAt(dateISO, s.start));
 }
 
 /** true si una reserva ya activa esta a menos de 2h de su horario (o ya paso). */

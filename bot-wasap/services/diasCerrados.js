@@ -14,7 +14,11 @@
  *     eventos del negocio (tipos dia_cerrado / dia_reabierto), sin tabla nueva.
  *  2. La ficha del negocio (config/fichas/<negocio>.json), bloque "cierres". Llega APAGADO ("activo": false) hasta que
  *     la dueña confirme los días (regla 11 del ecosistema: lo nuevo llega apagado):
- *       "cierres": { "activo": false, "fechas": [ { "fecha": "2026-12-24", "motivo": "Nochebuena" }, "2026-12-31" ] }
+ *       "cierres": { "activo": false, "fechas": [ { "fecha": "2026-12-24", "motivo": "Nochebuena", "jornada_cerrada": "tarde" }, "2026-12-31" ] }
+ *
+ * Cierre de media jornada (23 dic 2026, Bri: "el 24 solo en la mañana, el 25 solo en la noche"): "jornada_cerrada" dice
+ * qué parte del día no abre: "manana" (horas antes de las 12:00) o "tarde" (de las 12:00 en adelante). Sin ese campo,
+ * cierra todo el día. La parte que sí abre funciona normal, aunque el día sea festivo: la dueña ya decidió ese día.
  *
  * Sin red ni dependencias nuevas.
  */
@@ -24,8 +28,24 @@ const festivosCo = require('./festivosColombia');
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 const TYPES = ['dia_cerrado', 'dia_reabierto'];
 const FECHAS_CONOCIDAS = { '12-24': 'Nochebuena', '12-31': 'Fin de año' };
+const JORNADAS = ['manana', 'tarde'];
 
 const isIso = (f) => ISO.test(String(f || ''));
+
+/** "manana" o "tarde"; null si no es una jornada conocida (= todo el día). Acepta "mañana" y "noche". */
+function normJornada(j) {
+    const t = String(j || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+    if (t === 'manana') return 'manana';
+    if (t === 'tarde' || t === 'noche') return 'tarde';
+    return null;
+}
+
+/** A qué jornada pertenece una hora "HH:MM": antes de las 12:00 es mañana; de ahí en adelante, tarde. */
+function jornadaOf(hhmm) {
+    const h = Number(String(hhmm || '').split(':')[0]);
+    if (!Number.isFinite(h)) return null;
+    return h < 12 ? 'manana' : 'tarde';
+}
 
 /** Un nombre amable para el día: el del festivo, Nochebuena / Fin de año, o "cierre". */
 function defaultReason(dateIso) {
@@ -33,7 +53,7 @@ function defaultReason(dateIso) {
     return festivosCo.holidayName(dateIso) || FECHAS_CONOCIDAS[dateIso.slice(5)] || 'cierre';
 }
 
-/** Map 'YYYY-MM-DD' -> motivo, de la ficha. Vacío si el bloque "cierres" no está o está apagado. */
+/** Map 'YYYY-MM-DD' -> { motivo, jornada } de la ficha (jornada null = todo el día). Vacío si está apagado. */
 function cardClosures(card) {
     const c = card && card.cierres;
     const out = new Map();
@@ -41,7 +61,8 @@ function cardClosures(card) {
     for (const x of c.fechas) {
         const f = typeof x === 'string' ? x : x && x.fecha;
         if (!isIso(f)) continue;
-        out.set(f, (x && typeof x === 'object' && String(x.motivo || '').trim()) || defaultReason(f));
+        const obj = x && typeof x === 'object' ? x : {};
+        out.set(f, { motivo: String(obj.motivo || '').trim() || defaultReason(f), jornada: normJornada(obj.jornada_cerrada) });
     }
     return out;
 }
@@ -61,31 +82,54 @@ function addDays(dateIso, n) {
 function create({ store, card }) {
     const safeCard = () => { try { return card ? card() : null; } catch (_) { return null; } };
 
-    /** La última decisión de la dueña por fecha: Map 'YYYY-MM-DD' -> evento (una sola lectura del registro). */
+    /** La última decisión de la dueña por fecha (detail = "YYYY-MM-DD" o "YYYY-MM-DD|tarde"). */
     function ownerDecisions() {
         const out = new Map();
         for (const e of store.getEventsSince(Date.now() - 400 * 86400000) || []) {
-            if (TYPES.includes(e.type) && isIso(e.detail)) out.set(e.detail, e); // vienen en orden: gana la última
+            if (!TYPES.includes(e.type)) continue;
+            const [fecha, jornada] = String(e.detail || '').split('|');
+            if (isIso(fecha)) out.set(fecha, { type: e.type, motivo: e.name, jornada: normJornada(jornada) }); // gana la última
         }
         return out;
     }
 
     function resolve(dateIso, decisions, fromCard) {
         const dec = decisions.get(dateIso);
-        if (dec) return dec.type === 'dia_cerrado' ? (dec.name || defaultReason(dateIso)) : '';
-        return fromCard.get(dateIso) || '';
+        if (dec) return dec.type === 'dia_cerrado' ? { motivo: dec.motivo || defaultReason(dateIso), jornada: dec.jornada } : null;
+        return fromCard.get(dateIso) || null;
     }
 
-    /** Motivo si ese día el negocio cierra del todo ("Nochebuena"); '' si abre (o puede abrir por aforo). */
-    function closedDay(dateIso) {
-        if (!isIso(dateIso)) return '';
+    /** { motivo, jornada } si ese día cierra (jornada null = todo el día; "manana"/"tarde" = solo esa parte), o null. */
+    function closure(dateIso) {
+        if (!isIso(dateIso)) return null;
         return resolve(dateIso, ownerDecisions(), cardClosures(safeCard()));
     }
 
-    /** La dueña cierra ese día. Devuelve el motivo con que quedó. */
-    function close(dateIso, { by = null, motivo = '' } = {}) {
+    /** Motivo si ese día el negocio cierra TODO el día ("Nochebuena"); '' si abre, aunque sea media jornada. */
+    function closedDay(dateIso) {
+        const c = closure(dateIso);
+        return c && !c.jornada ? c.motivo : '';
+    }
+
+    /** Motivo si a esa hora ("HH:MM") no hay atención: todo el día cerrado o esa jornada cerrada; '' si sí hay. */
+    function closedAt(dateIso, hhmm) {
+        const c = closure(dateIso);
+        if (!c) return '';
+        if (!c.jornada) return c.motivo;
+        return jornadaOf(hhmm) === c.jornada ? c.motivo : '';
+    }
+
+    /** { motivo, jornada } si ese día cierra solo una parte; null si no. */
+    function partial(dateIso) {
+        const c = closure(dateIso);
+        return c && c.jornada ? c : null;
+    }
+
+    /** La dueña cierra ese día (todo, o solo la "manana" / "tarde"). Devuelve el motivo con que quedó. */
+    function close(dateIso, { by = null, motivo = '', jornada = null } = {}) {
         const m = String(motivo || '').trim() || defaultReason(dateIso);
-        store.recordEvent('dia_cerrado', { jid: by, name: m, detail: dateIso });
+        const j = normJornada(jornada);
+        store.recordEvent('dia_cerrado', { jid: by, name: m, detail: j ? `${dateIso}|${j}` : dateIso });
         return m;
     }
 
@@ -94,20 +138,23 @@ function create({ store, card }) {
         store.recordEvent('dia_reabierto', { jid: by, detail: dateIso });
     }
 
-    /** Días cerrados desde `fromIso` y los `days` siguientes: [{ fecha, motivo }]. */
+    /** Días con cierre desde `fromIso` y los `days` siguientes: [{ fecha, motivo, jornada }]. */
     function upcoming(fromIso, days = 60) {
         const decisions = ownerDecisions();
         const fromCard = cardClosures(safeCard());
         const out = [];
         for (let i = 0; i <= days; i++) {
             const f = addDays(fromIso, i);
-            const m = resolve(f, decisions, fromCard);
-            if (m) out.push({ fecha: f, motivo: m });
+            const c = resolve(f, decisions, fromCard);
+            if (c) out.push({ fecha: f, motivo: c.motivo, jornada: c.jornada });
         }
         return out;
     }
 
-    return { closedDay, close, reopen, upcoming };
+    return { closure, closedDay, closedAt, partial, close, reopen, upcoming };
 }
 
-module.exports = { create, cardClosures, defaultReason };
+/** "en la mañana" / "en la tarde" para los mensajes. */
+const jornadaLabel = (j) => (j === 'manana' ? 'en la mañana' : j === 'tarde' ? 'en la tarde' : '');
+
+module.exports = { create, cardClosures, defaultReason, jornadaOf, normJornada, jornadaLabel, JORNADAS };

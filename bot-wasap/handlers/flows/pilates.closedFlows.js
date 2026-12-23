@@ -357,7 +357,7 @@ async function advanceSemana(T, w, p) {
     for (const c of w.clases) {
         const slot = (d.offeredSlots(c.fecha) || []).find((s) => s.start === c.start);
         const F = require('../../services/pilatesFestivos');
-        const cerrado = F.closedDay(c.fecha);
+        const cerrado = F.closedAt(c.fecha, c.start);
         const festivo = cerrado ? '' : F.closedHoliday(c.fecha);
         const cuando = `${T.h.dateLabel(c.fecha)} ${T.h.timeLabel(c.start)}${cerrado ? ` (Bri cierra: ${cerrado})` : festivo ? ` (festivo: ${festivo})` : ''}`;
         if (!slot) { fail.push(cuando); continue; }

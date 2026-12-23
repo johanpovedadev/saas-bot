@@ -11,8 +11,10 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
   agende el 24, 25, 31 y 1"). `services/diasCerrados.js`: un día cerrado no se ofrece ni por aforo, no anota a nadie y
   ofrece el cupo más cercano ("El *jueves 24 dic* Bri no da clase (Nochebuena) 🎄 Estos son los cupos más cercanos…").
   La dueña cierra o reabre desde su chat ("el 24 y el 31 no abro", "al final el 31 sí abro"); al cerrar, le dice quiénes
-  ya tenían clase. Sin confirmación de la noche en un día cerrado y fuera de la propuesta del sábado. En Bri, la ficha trae
-  el 24, 25 y 31 dic y el 1 ene **apagados** (`cierres.activo: false`) hasta que ella confirme. Lección 7d en
+  ya tenían clase. Sin confirmación de la noche en un día cerrado y fuera de la propuesta del sábado. También media jornada
+  (`jornada_cerrada`: "manana" o "tarde"): la parte que abre va con horario normal, aunque sea festivo, y a quien pide la
+  parte cerrada se le ofrecen las horas de ese día. Días de Bri (confirmados el 23 dic): el 24 y el 31 solo mañana; el 25
+  y el 1 solo tarde. Lección 7d en
   `docs/AGENTES_DE_CITAS_LECCIONES.md`. Prueba (IA simulada): `test_bri_dias_cerrados.js`.
 
 - **Cada bot de Evolution en su propio contenedor** (Johan, 22 dic 2026: "cada uno va a ir en su docker"). Plantilla

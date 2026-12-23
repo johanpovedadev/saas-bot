@@ -108,6 +108,10 @@ frase que dice qué se va a hacer. La regla también está en el prompt de la IA
   - Lo que ya estaba agendado esos días no se borra solo: se le dice a la dueña quiénes son para que decida. No se pide
     confirmación de la noche de un día cerrado, y la propuesta de la semana siguiente no lo incluye.
   - Antes de cada temporada (Semana Santa, diciembre), preguntarle a la dueña qué días cierra.
+  - **Media jornada** (Bri, 23 dic: "el 24 solo en la mañana, el 25 solo en la noche"): la dueña no siempre cierra el día
+    entero. Se cierra por jornada (`jornada_cerrada`: "manana" antes de las 12:00, "tarde" de las 12:00 en adelante) y la
+    parte que abre funciona normal, aunque sea festivo. A quien pide la parte cerrada se le ofrecen primero las horas de
+    ese mismo día. La confirmación de la noche y la propuesta del sábado se miran clase por clase, no día por día.
 - **Dónde:** `services/diasCerrados.js` (genérico: `create({ store, card })`), conectado en `services/pilatesFestivos.js`;
   `closedDayText` en `pilates.agent.js`; `accionCerrarDia` / `accionAbrirDia` en `pilates.owner.agent.js`. Ficha de
   ejemplo: `config/fichas/pilates_clientas.json` (`cierres`).

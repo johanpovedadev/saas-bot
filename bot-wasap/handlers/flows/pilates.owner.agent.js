@@ -32,6 +32,7 @@
 
 const { logger } = require('../../utils/logger');
 const festivos = require('../../services/pilatesFestivos');
+const diasCerrados = require('../../services/diasCerrados');
 const renewal = require('../../services/renewalPolicy');
 
 const ACCIONES = new Set(['agendar_fijas', 'mover_clase', 'cancelar_clases', 'cambiar_horario', 'ver_horario', 'apagar_bot_chat', 'prender_bot_chat', 'abrir_festivo', 'cerrar_festivo', 'cerrar_dia', 'abrir_dia', 'ensenar_renovacion', 'renovar_paquete', 'preguntar', 'no_es_un_cambio']);
@@ -187,7 +188,8 @@ function buildPrompt() {
         ' "desde": "YYYY-MM-DD", "hasta": "YYYY-MM-DD", "origen": {"fecha": "YYYY-MM-DD", "hora": "HH:MM"},',
         ' "horario": {"dias": [...], "horas": [{"inicio": "HH:MM", "fin": "HH:MM", "cupo": 6, "dias": [...]}]},',
         ' "numero": "teléfono si Bri lo da", "minutos": 30, "fecha": "YYYY-MM-DD", "clases": 12, "texto": "lo que Bri dijo",',
-        ' "fechas": ["YYYY-MM-DD", ...], "motivo": "por qué cierra, si Bri lo dice", "pregunta": "pregunta corta para Bri"}',
+        ' "fechas": ["YYYY-MM-DD", ...], "motivo": "por qué cierra, si Bri lo dice", "jornada": "manana|tarde (solo con cerrar_dia, la parte del día que NO abre)",',
+        ' "cierres": [{"fecha": "YYYY-MM-DD", "jornada": "manana|tarde"}], "pregunta": "pregunta corta para Bri"}',
         '',
         'Acciones:',
         '- agendar_fijas: agendarle a UNA clienta la misma clase cada semana (días + hora) entre dos fechas. "Todo este',
@@ -213,6 +215,10 @@ function buildPrompt() {
         '  "cierro del 24 al 1", "el 25 no doy clase ni aunque se llene". "fechas" = TODOS esos días (un rango va día por día).',
         '  "motivo" solo si Bri lo dice. Vale para festivos y días normales. Si Bri solo dice que un festivo que había abierto',
         '  ya no lo abre (vuelve al aforo), es cerrar_festivo.',
+        '  MEDIA JORNADA: si Bri da clase solo una parte del día ("el 24 solo en la mañana", "el 25 solo en la noche"), es',
+        '  cerrar_dia con la parte que NO abre: "jornada" = "tarde" (de las 12 en adelante; "noche" también es tarde) o',
+        '  "manana". Si cada día cierra una parte distinta, usa "cierres": [{"fecha", "jornada"}, ...] con todos.',
+        '  La parte que abre queda con el horario normal, aunque sea festivo.',
         '- abrir_dia: Bri vuelve a abrir un día que había cerrado (mira DÍAS CERRADOS): "al final el 31 sí abro". "fechas" = esos días.',
         '- ensenar_renovacion: Bri te cuenta cómo renueva un paquete (valor, cómo pagan, si pagan antes, qué decirle a la',
         '  clienta), por ejemplo respondiendo a lo que le preguntaste (mira CÓMO RENUEVAS). En "texto" pon lo que hay que decirle',
@@ -266,7 +272,7 @@ function describeHolidays(today) {
 /** Días que Bri cierra del todo en los próximos 60 días (23 dic 2026). */
 function describeClosedDays(today) {
     const dias = festivos.upcomingClosedDays(today, 60);
-    return dias.length ? dias.map((x) => `${dateLabel(x.fecha)} = ${x.fecha} (${x.motivo})`).join(' · ') : '(ninguno)';
+    return dias.length ? dias.map((x) => `${dateLabel(x.fecha)} = ${x.fecha} (${x.motivo}${x.jornada ? `; solo cierra ${x.jornada === 'manana' ? 'la mañana' : 'la tarde'}` : ''})`).join(' · ') : '(ninguno)';
 }
 
 function parse(raw) {
@@ -632,12 +638,12 @@ async function accionFestivo(T, v, abrir) {
     const n = festivos.holidayName(f);
     // 23 dic 2026: si el día no es festivo pero Bri lo cierra o lo reabre, es un día cerrado (cerrar_dia / abrir_dia).
     if (!n && !abrir) return accionCerrarDia(T, { fechas: [f] });
-    if (!n && festivos.closedDay(f)) return accionAbrirDia(T, { fechas: [f] });
+    if (!n && tieneCierre(f)) return accionAbrirDia(T, { fechas: [f] });
     if (!n) {
         await T.d.say(T.sock, T.jid, `El *${dateLabel(f)}* no es festivo 😊 Si quieres cambiar las clases de ese día, dime cómo y ajusto el horario.`, T.ctx);
         return true;
     }
-    if (abrir && festivos.closedDay(f)) festivos.reopenDay(f, { by: T.jid }); // lo había cerrado del todo: ahora abre
+    if (abrir && tieneCierre(f)) festivos.reopenDay(f, { by: T.jid }); // lo había cerrado (todo o una parte): ahora abre
     if (abrir) festivos.openHoliday(f, T.jid); else festivos.closeHoliday(f, T.jid);
     // 22 dic 2026 (Johan): al abrir un festivo por aforo, el bot les avisa a las que se anotaron para que agenden.
     let avisadas = [];
@@ -658,17 +664,29 @@ async function accionFestivo(T, v, abrir) {
     return true;
 }
 
-/** Fechas válidas que dijo Bri ("fechas", o "fecha" si la IA mandó una sola), sin repetir, en orden, desde hoy. */
+/** Fechas válidas que dijo Bri ("fechas", "cierres" o "fecha" si la IA mandó una sola), sin repetir, en orden, desde hoy. */
 function fechasDe(T, v) {
-    const lista = [].concat(Array.isArray(v.fechas) ? v.fechas : [], v.fecha ? [v.fecha] : []);
+    const lista = [].concat(Array.isArray(v.fechas) ? v.fechas : [], v.fecha ? [v.fecha] : [],
+        Array.isArray(v.cierres) ? v.cierres.map((c) => c && c.fecha) : []);
     return [...new Set(lista.filter(validIso))].filter((f) => f >= T.today).sort();
 }
 
-/** Clases ya agendadas en esas fechas: [{ fecha, hora, nombre }] (para que Bri decida qué hacer con ellas). */
-function clasesEn(T, fechas) {
+/** Qué parte cierra cada fecha: { fecha, jornada } (jornada null = todo el día). "cierres" gana sobre "jornada". */
+function cierresDe(T, v) {
+    const porFecha = new Map();
+    for (const c of Array.isArray(v.cierres) ? v.cierres : []) if (c && validIso(c.fecha)) porFecha.set(c.fecha, diasCerrados.normJornada(c.jornada));
+    return fechasDe(T, v).map((f) => ({ fecha: f, jornada: porFecha.has(f) ? porFecha.get(f) : diasCerrados.normJornada(v.jornada) }));
+}
+
+/** ¿Bri cerró ese día, todo o una parte? */
+const tieneCierre = (f) => !!(festivos.closedDay(f) || festivos.partialClosure(f));
+
+/** Clases ya agendadas en lo que se cierra: [{ fecha, hora, nombre }] (para que Bri decida qué hacer con ellas). */
+function clasesEn(T, cierres) {
     const out = [];
-    for (const f of fechas) {
+    for (const { fecha: f, jornada } of cierres) {
         for (const s of T.d.store.getSessionsWithBookings(f, f) || []) {
+            if (jornada && diasCerrados.jornadaOf(s.start_time) !== jornada) continue; // esa jornada sí abre
             for (const b of s.bookings || []) { // solo las activas (pendiente / confirmada)
                 out.push({ fecha: f, hora: s.start_time, nombre: b.name || String(b.jid || '').split('@')[0] });
             }
@@ -683,11 +701,15 @@ function clasesEn(T, fechas) {
  * días no se borran solas: se le dice a Bri quiénes son para que las mueva o las cancele (ella decide).
  */
 async function accionCerrarDia(T, v) {
-    const fechas = fechasDe(T, v);
+    const cierres = cierresDe(T, v);
+    const fechas = cierres.map((c) => c.fecha);
     if (!fechas.length) return preguntar(T, '¿Qué días no abres? Dímelos así: "el 24 y el 31".');
-    const cerradas = fechas.map((f) => ({ fecha: f, motivo: festivos.closeDay(f, { by: T.jid, motivo: v.motivo }) }));
-    const lines = [`Listo ✅ Esos días no ofrezco clase ni anoto a nadie:\n${cerradas.map((c) => `• *${dateLabel(c.fecha)}* (${c.motivo})`).join('\n')}`];
-    const ya = clasesEn(T, fechas);
+    const cerradas = cierres.map((c) => ({ ...c, motivo: festivos.closeDay(c.fecha, { by: T.jid, motivo: v.motivo, jornada: c.jornada }) }));
+    const linea = (c) => c.jornada
+        ? `• *${dateLabel(c.fecha)}* (${c.motivo}): sin clase ${c.jornada === 'manana' ? 'en la mañana' : 'en la tarde'}; ${c.jornada === 'manana' ? 'en la tarde' : 'en la mañana'} sí, con el horario normal`
+        : `• *${dateLabel(c.fecha)}* (${c.motivo}): sin clase todo el día`;
+    const lines = [`Listo ✅ Así quedan esos días (lo cerrado no lo ofrezco ni anoto a nadie):\n${cerradas.map(linea).join('\n')}`];
+    const ya = clasesEn(T, cierres);
     if (ya.length) {
         lines.push(`Ojo: ya tenían clase esos días:\n${ya.map((c) => `• ${c.nombre}: ${dateLabel(c.fecha)} ${timeLabel(c.hora)}`).join('\n')}`,
             'Esas siguen agendadas y no les pido confirmación. Si quieres, dime "muévele a [nombre] la clase del [día] para el [día] a las [hora]" o "cancélale a [nombre] la del [día]".');
@@ -704,7 +726,7 @@ async function accionAbrirDia(T, v) {
     if (!fechas.length) return preguntar(T, '¿Qué día vuelves a abrir? Por ejemplo: "el 31".');
     const lines = [];
     for (const f of fechas) {
-        if (!festivos.closedDay(f)) { lines.push(`• *${dateLabel(f)}*: no estaba cerrado.`); continue; }
+        if (!tieneCierre(f)) { lines.push(`• *${dateLabel(f)}*: no estaba cerrado.`); continue; }
         festivos.reopenDay(f, { by: T.jid });
         const fest = festivos.holidayName(f);
         lines.push(fest && !festivos.isOpened(f)
