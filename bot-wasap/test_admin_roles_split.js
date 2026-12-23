@@ -41,6 +41,7 @@
  * Uso: node test_admin_roles_split.js
  */
 const path = require('path');
+process.env.LION_DATOS_PRIVADOS_DIR = process.env.LION_DATOS_PRIVADOS_DIR || path.join(__dirname, 'test_fixtures', 'datos_privados'); // números inventados de dueñas y pedidos
 
 let failures = 0;
 function check(cond, msg) {
@@ -70,9 +71,9 @@ function freshEnvConfig(overrides) {
     return { envConfig, notificationService };
 }
 
-const ISA = '573136939663@c.us';
+const ISA = '573000001208@c.us';
 const JOHAN = '573138777115@c.us';
-const PEDIDOS = '573228246114@c.us';
+const PEDIDOS = '573000001216@c.us';
 
 (async () => {
     try {

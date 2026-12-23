@@ -2,7 +2,7 @@
 
 /**
  * Confirmación de la NOCHE ANTERIOR a la clase de Bri Pilates: entre 7:00 y 7:30 p. m. (hora al azar cada día) cada clienta agendada para mañana recibe
- * "Paso para confirmar tu asistencia de mañana a las 6:00 a. m.", y responde sí o no. Lo que responda lo atiende el
+ * "Mañana te espero en Bri Pilates a las 6:00 a. m. ¿Me confirmas? Escríbeme un sí o un 👍 y listo" (desde el 21 dic 2026), y responde. Lo que responda lo atiende el
  * agente (handlers/flows/pilates.closedFlows.js): "sí" confirma; "no" pregunta el motivo y reprograma o pasa a Bri.
  * Separado del recordatorio de 30-45 min antes (pilatesReminders.js, apagado por defecto).
  */
@@ -37,10 +37,37 @@ function localIso(d) {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-function buildDayBeforeMessage(nombre, timeLabel) {
+// Clases redondas que se celebran (21 dic 2026, Johan: "felicitarlos porque llevan tantas clases"). Solo en estas, para
+// que no se vuelva repetitivo.
+const MILESTONES = new Set([5, 10, 15, 20, 25, 30, 40, 50, 60, 75, 100, 150, 200]);
+
+/**
+ * 21 dic 2026 (Johan: "¿será que está muy robótico, estresante?"): antes decía "Paso para confirmar tu asistencia…
+ * Envíame un sí para confirmar o un no para reprogramar la clase". Ahora es corto y cálido, confirmar cuesta una palabra
+ * o un 👍 escrito (una reacción al mensaje no le llega al bot), y en las clases redondas la felicita. `numero` = qué clase es para ella (la de mañana incluida).
+ */
+function buildDayBeforeMessage(nombre, timeLabel, numero = 0) {
     const first = String(nombre || '').trim().split(/\s+/)[0] || '';
-    return `${pickRandom(GREETINGS)(first)}\n*${BUSINESS_NAME}*. Paso para confirmar tu asistencia de mañana a las *${timeLabel}*.\n` +
-        'Envíame un *sí* para confirmar o un *no* para reprogramar la clase.';
+    const hito = MILESTONES.has(numero) ? `\n🎉 Mañana es tu clase número ${numero}, ¡qué constancia!` : '';
+    return `${pickRandom(GREETINGS)(first)}\nMañana te espero en *${BUSINESS_NAME}* a las *${timeLabel}* 🧘‍♀️${hito}\n` +
+        '¿Me confirmas? Escríbeme un *sí* o un 👍 y listo. Si no puedes, dime y la movemos 😊';
+}
+
+/** Qué clase es la de mañana para ella: sus reservas activas hasta mañana (con todos sus identificadores). */
+async function classNumber(booking, tomorrowIso) {
+    let jids = [booking.jid];
+    try { jids = (await require('./pilatesRoster').clientJids(booking.jid)) || jids; } catch (_) { /* con su jid */ }
+    const seen = new Set();
+    let n = 0;
+    for (const j of jids) {
+        for (const b of pilatesStore.getBookingsByJid(j) || []) {
+            if (seen.has(b.id) || !['pendiente', 'confirmada'].includes(b.status)) continue;
+            seen.add(b.id);
+            const s = b.session_id ? pilatesStore.getSessionById(b.session_id) : null;
+            if (s && s.date_iso <= tomorrowIso) n++;
+        }
+    }
+    return n;
 }
 
 /**
@@ -72,7 +99,9 @@ async function checkAndSendDayBeforeReminders(sock, ctx, opts = {}) {
                 us.briAgent = us.briAgent || {};
                 us.briAgent.confirmar = { step: 'si_no', bookingId: booking.id, fecha: tomorrowIso, hora: session.start_time, nombre: booking.name || '' };
             }
-            await send(sock, jid, buildDayBeforeMessage(booking.name, timeLabel), ctx);
+            let numero = 0;
+            try { numero = await classNumber(booking, tomorrowIso); } catch (_) { numero = 0; }
+            await send(sock, jid, buildDayBeforeMessage(booking.name, timeLabel, numero), ctx);
         }, opts);
         totalSent += result.sent;
         logger.info(`pilatesDayBeforeReminders: confirmación pedida a ${result.sent}/${bookings.length} clientas de la sesion ${session.id} (${session.day} ${timeLabel})`);
@@ -93,4 +122,4 @@ function startDayBeforeReminders(sock, ctx) {
     logger.info(`pilatesDayBeforeReminders: confirmación cada día a una hora al azar entre ${CONFIRM_FROM} y ${CONFIRM_TO}`);
 }
 
-module.exports = { checkAndSendDayBeforeReminders, startDayBeforeReminders, buildDayBeforeMessage, timeLabelOf };
+module.exports = { checkAndSendDayBeforeReminders, startDayBeforeReminders, buildDayBeforeMessage, timeLabelOf, classNumber };

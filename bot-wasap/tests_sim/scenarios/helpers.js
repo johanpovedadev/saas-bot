@@ -2,8 +2,8 @@
 
 /** Pasos comunes de una conversación, para que cada escenario cuente su historia sin repetir mecánica. */
 
-const ADMIN_PEDIDOS = '573228246114@c.us';
-const ADMIN_DUENA = '573136939663@c.us';
+const ADMIN_PEDIDOS = '573000001216@c.us';
+const ADMIN_DUENA = '573000001208@c.us';
 const ADMIN_JOHAN = '573138777115@c.us';
 
 /** Saluda y pide el menú numérico (opción 1). */

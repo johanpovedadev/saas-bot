@@ -25,7 +25,9 @@ const WEEK_QUESTION_TTL_MS = 3 * 24 * 60 * 60 * 1000;
 // Neutro: todavía no sabemos si escribe un hombre o una mujer (Johan, 5 dic 2026).
 const HELLO = '¡Hola! 😊 Te saluda *Bri Pilates – Movimiento Consciente*.';
 const NO_INFO = 'Te agendo la cortesía y en la cortesía te cuento todo 😊';
-const OUT_OF_SCHEDULE = 'En este momento no tenemos disponibilidad en ese horario. Sin embargo, deseamos brindarte el mejor servicio, te conecto con la persona encargada 🙏';
+// 22 dic 2026 (Johan): nada de "no tenemos disponibilidad". Antes de esta frase la clienta ya vio los horarios que hay
+// (lenguaje positivo: primero lo que sí se puede); esta es para cuando insiste en esa hora y Bri decide si la abre.
+const OUT_OF_SCHEDULE = 'Le pregunto a *Bri* si te puede abrir ese horario y te cuento 🙏';
 const EMPATHY = ['Deseo que puedas resolverlo pronto 💛', 'Deseo que te sientas mejor 💛', 'Ánimo, todo va a salir bien 💛', 'Gracias por avisarme, que todo se resuelva pronto 💛'];
 const HEALTH_RE = /\b(dolor|duele|lesi[oó]n|lesionad|enferm[ao]\b|me siento mal|gripa|fiebre|cirug|embaraz|molestia|mareo|migra[ñn]|espalda|rodilla|cuello|tobillo|m[eé]dic)/i;
 const OTHER_PERSON_RE = /\b(hij[oa]|mam[aá]|pap[aá]|esposo|esposa|novio|novia|herman[oa]|beb[eé]|abuel[oa]|familiar|perro|gato)\b/i;
@@ -114,7 +116,8 @@ function nextClassDays(fromIso, n = 2) {
     const out = [];
     for (let i = 1; i <= 14 && out.length < n; i++) {
         const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() + i, 12);
-        if (CLASS_DOWS.includes(d.getDay())) out.push(isoOf(d));
+        // Festivo (20 dic 2026): no se ofrece como día de cortesía, salvo que Bri lo haya abierto.
+        if (CLASS_DOWS.includes(d.getDay()) && !require('../../services/pilatesFestivos').closedHoliday(isoOf(d))) out.push(isoOf(d));
     }
     return out;
 }
@@ -342,6 +345,8 @@ async function advanceSemana(T, w, p) {
     const { d, jid } = T;
     if (p.si_no === 'no') {
         T.state.semana = null;
+        // 20 dic 2026: contestó (que no); el informe del sábado ya no la cuenta como pendiente.
+        try { d.store.recordEvent('semana_no', { jid, name: T.profile.nombre || '' }); } catch (_) { /* solo registro */ }
         return 'Con gusto 😊 ¿Qué días y a qué hora quieres tus clases la próxima semana? (lunes, miércoles o viernes)';
     }
     if (p.si_no !== 'si') return '';
@@ -351,7 +356,8 @@ async function advanceSemana(T, w, p) {
     const fail = [];
     for (const c of w.clases) {
         const slot = (d.offeredSlots(c.fecha) || []).find((s) => s.start === c.start);
-        const cuando = `${T.h.dateLabel(c.fecha)} ${T.h.timeLabel(c.start)}`;
+        const festivo = require('../../services/pilatesFestivos').closedHoliday(c.fecha);
+        const cuando = `${T.h.dateLabel(c.fecha)} ${T.h.timeLabel(c.start)}${festivo ? ` (festivo: ${festivo})` : ''}`;
         if (!slot) { fail.push(cuando); continue; }
         const res = await d.commitBooking(jid, nombre, String(jid).split('@')[0], T.h.dayKeyOf(c.fecha), c.fecha, slot, false);
         (res && res.ok ? ok : fail).push(cuando);
@@ -376,6 +382,15 @@ function active(T) {
     // y la del sábado a los 3 días; después la conversación vuelve a ser libre.
     if (s.confirmar && now >= new Date(`${s.confirmar.fecha}T${s.confirmar.hora}:00`)) s.confirmar = null;
     if (s.semana && s.semana.at && now - s.semana.at > WEEK_QUESTION_TTL_MS) s.semana = null;
+    // 21 dic 2026 (Johan: "no están confirmando"): la pregunta de la noche vivía solo en la memoria del chat al que se
+    // mandó. Si contestaba desde su otro identificador de WhatsApp (@lid en vez de su número) o el bot se había
+    // reiniciado, su "sí" llegaba sin contexto y no quedaba confirmada. Ahora se reconstruye desde la base: su clase de
+    // las próximas 30 horas que ya recibió el aviso de la noche y que aún no confirmó. Técnico: el estado sale de la
+    // fuente de verdad (la base), no de la memoria del proceso.
+    if (!s.confirmar) {
+        const pend = (T.profile.proximas || []).find((b) => b.avisada && !b.confirmada && b.when - now < 30 * 3600e3);
+        if (pend) s.confirmar = { step: 'si_no', bookingId: pend.id, fecha: pend.fecha, hora: pend.start, nombre: T.profile.nombre || '' };
+    }
     if (s.confirmar) return { kind: 'confirmar', st: s.confirmar };
     if (s.semana) return { kind: 'semana', st: s.semana };
     if (T.profile.tipo === 'nueva' && !T.profile.proximas.length) {
@@ -485,7 +500,13 @@ async function afterAi(T, v, text) {
             await T.h.send(`${T.firstTurn && !(charla && ia) ? `${HELLO}\n` : ''}${body}`, charla && ia ? 'cortesia_charla' : 'cortesia_sin_info');
             return true;
         }
-        if (a.kind === 'confirmar' && a.st.step === 'si_no') { await T.h.send('¿Me confirmas con un *sí* si vienes mañana, o con un *no* para reprogramar? 🙏', 'confirmar'); return true; }
+        // 21 dic 2026: si dijo otra cosa (una pregunta, un comentario), se le contesta como siempre y la confirmación
+        // sigue abierta; antes se le repetía "¿Me confirmas con un sí…?" y eso se sentía robótico. Solo si no se le
+        // entendió nada, se le pregunta de nuevo, con calidez.
+        if (a.kind === 'confirmar' && a.st.step === 'si_no' && v.accion === 'no_entendi') {
+            await T.h.send('¿Vienes mañana? Escríbeme un *sí* o un 👍 y listo 😊 Si no puedes, dime y la movemos.', 'confirmar');
+            return true;
+        }
         return false;
     }
     if (msg) await T.h.send(a.kind === 'cortesia' && T.firstTurn ? `${HELLO}\n${msg.replace(/^¡Qué bien! 🙌 /, '')}` : msg, a.kind);

@@ -19,6 +19,7 @@
  */
 const os = require('os');
 const path = require('path');
+process.env.LION_DATOS_PRIVADOS_DIR = process.env.LION_DATOS_PRIVADOS_DIR || path.join(__dirname, 'test_fixtures', 'datos_privados'); // números inventados de dueñas y pedidos
 const fs = require('fs');
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'red-seguridad-'));
@@ -492,8 +493,8 @@ function enable(extra = {}) { process.env.SAFETY_NET = '1'; process.env.SAFETY_N
         // ======================= J. A quién le llegan los avisos (pedido de Johan, 17 oct) =======================
         {
             const JOHAN = '573138777115';
-            const ISA = '573136939663@c.us';
-            const ORDERS = '573228246114@c.us';
+            const ISA = '573000001208@c.us';
+            const ORDERS = '573000001216@c.us';
             const all = [...(HELADERIA_JSON_ADMIN.business_admin_jids || []), ...(HELADERIA_JSON_ADMIN.system_admin_jids || []),
                 ...(HELADERIA_JSON_ADMIN.orders_admin_jids || []), ...(HELADERIA_JSON_ADMIN.safety_net_admin_jids || [])];
             check(JSON.stringify(HELADERIA_JSON_ADMIN.safety_net_admin_jids) === JSON.stringify([ISA]), 'J1 heladeria.json: los avisos de la red van a Isa');

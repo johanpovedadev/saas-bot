@@ -9,7 +9,7 @@ const PHASE = require('./utils/phases');
 const sent = [];
 const sock = { sendMessage: async (jid, text) => { sent.push(String(text)); }, getChatById: async () => null };
 const ctx = { sessions: {}, mutedChats: new Set(), carts: {}, lastSent: {}, botEnabled: true, geminiKey: 'mocked', geminiAvailable: true, productsCache: [] };
-const JID = '573000000099@c.us';
+const JID = '573000001317@c.us';
 let failures = 0;
 function check(cond, msg) {
     if (cond) console.log('✅', msg);

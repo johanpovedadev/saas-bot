@@ -2,10 +2,15 @@
 
 LEADS: una línea por bot de Lion Platform: "<nombre>\t<respuesta de /leads>".
 LOGS:  una línea por contenedor: "<nombre>\t<frenos bot contra bot en 24 h>\t<estados publicados en 24 h>".
+
+Bots apagados a propósito (20 dic 2026): los nombres de bots_apagados.txt (junto a este archivo, o BOTS_APAGADOS) que no
+responden salen como "apagado" y no como alarma. En fácil: si el local está cerrado por vacaciones, el vigilante no
+avisa que "no abre la puerta". Si un bot de esa lista sí responde, se cuenta normal.
 """
 import datetime
 import json
 import os
+import unicodedata
 
 ahora = datetime.datetime.now(datetime.timezone.utc)
 
@@ -18,6 +23,28 @@ def reciente(lead):
         return False
 
 
+def _llano(texto):
+    """Minúsculas y sin tildes: "Pescadería Bot" -> "pescaderia bot"."""
+    return "".join(c for c in unicodedata.normalize("NFD", str(texto).lower()) if unicodedata.category(c) != "Mn")
+
+
+def bots_apagados(ruta=None):
+    ruta = ruta or os.environ.get("BOTS_APAGADOS") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "bots_apagados.txt")
+    try:
+        with open(ruta, encoding="utf-8") as f:
+            return [_llano(l.strip()) for l in f if l.strip() and not l.strip().startswith("#")]
+    except OSError:
+        return []
+
+
+APAGADOS = bots_apagados()
+
+
+def apagado(nombre):
+    n = _llano(nombre)
+    return any(a in n for a in APAGADOS)
+
+
 bots = []
 for linea in os.environ.get("LEADS", "").splitlines():
     if "\t" not in linea:
@@ -26,7 +53,7 @@ for linea in os.environ.get("LEADS", "").splitlines():
     try:
         leads = json.loads(body).get("leads", [])
     except ValueError:
-        bots.append({"bot": nombre, "error": "no respondió"})
+        bots.append({"bot": nombre, "apagado": True} if apagado(nombre) else {"bot": nombre, "error": "no respondió"})
         continue
     hoy = [lead for lead in leads if reciente(lead)]
     bots.append({"bot": nombre, "chats_24h": len(hoy), "interes_alto": sum(1 for lead in hoy if lead.get("intentionLevel") == "HIGH"),

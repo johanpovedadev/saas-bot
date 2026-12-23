@@ -8,9 +8,10 @@ let passed = 0, failed = 0;
 const check = (ok, name) => { if (ok) { passed++; console.log(`  ✅ ${name}`); } else { failed++; console.log(`  ❌ ${name}`); } };
 
 console.log('Config de Bri');
-const cfg = JSON.parse(fs.readFileSync(path.join(__dirname, 'config/businesses/pilates_clientas.json'), 'utf8'));
+process.env.LION_DATOS_PRIVADOS_DIR = process.env.LION_DATOS_PRIVADOS_DIR || path.join(__dirname, 'test_fixtures', 'datos_privados'); // números inventados de dueñas y pedidos
+const cfg = require('./config/datosPrivados').leerConfigNegocio(path.join(__dirname, 'config/businesses/pilates_clientas.json'));
 check(Array.isArray(cfg.system_admin_jids) && cfg.system_admin_jids.length === 0, 'lo técnico (STARTUP TIMEOUT, RESUMEN DEL DIA) ya no va al WhatsApp de Bri');
-check(cfg.business_admin_jids.includes('573028465015@c.us'), 'los avisos de clientas sí siguen llegándole a Bri');
+check(cfg.business_admin_jids.includes('573000001202@c.us'), 'los avisos de clientas sí siguen llegándole a Bri');
 
 console.log('Preguntas según el tipo de negocio');
 const { getFieldsForTenant } = require('./config/onboardingQuestions');

@@ -72,8 +72,8 @@ async function send(jid, text, ctx) {
         console.log('OK: dueño dinamico pasa la autorizacion (rechazo es por "negocio desconocido", no por permiso)');
 
         // 5b. Mismo dueño dinamico controlando un negocio SI valido (heladeria) -> debe permitirse aunque no sea admin
-        botRegistry.registerOwner('heladeria', '573028465015@c.us');
-        const r4 = await send('573028465015@c.us', '/apagar heladeria', ctxHeladeria);
+        botRegistry.registerOwner('heladeria', '573000001202@c.us');
+        const r4 = await send('573000001202@c.us', '/apagar heladeria', ctxHeladeria);
         assert.strictEqual(r4, true);
         assert.ok(sent.some(s => /apagado/i.test(s)), 'el dueño dinamico de heladeria debe poder apagar heladeria sin ser admin global');
         assert.deepStrictEqual(lastCall, { action: 'stop', businessKey: 'heladeria' });

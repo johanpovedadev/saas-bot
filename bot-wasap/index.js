@@ -28,6 +28,18 @@ process.env.BUSINESS_KEY = RAW_BUSINESS_KEY;
     }
 }
 
+// Motor de WhatsApp por negocio (20 dic 2026, utils/waTransport.js): con WA_TRANSPORT=evolution en .env.<negocio> el
+// bot corre sobre Evolution API, sin Chrome (index-evolution.js). Sin esa variable, todo sigue aquí igual que siempre.
+// Se decide ANTES de cargar whatsapp-web.js para no abrir Chrome ni cargar puppeteer en un bot de Evolution.
+require('./config/env.loader');
+if (require('./utils/waTransport').chooseTransport() === 'evolution') {
+    require('./index-evolution').startEvolutionBot().catch((err) => {
+        console.error('Fallo al iniciar el bot (Evolution):', err && err.stack ? err.stack : err);
+        process.exit(1);
+    });
+    return; // eslint-disable-line no-unreachable -- CommonJS: el resto de este archivo es el motor whatsapp-web.js
+}
+
 const { Client, LocalAuth, Message } = require('whatsapp-web.js');
 
 // PATCH: WhatsApp Web renombró el getter id._serialized → id.$1 (2026).
@@ -69,6 +81,11 @@ const QR_PATH = path.join(__dirname, 'assets', BUSINESS_KEY, 'qr_code.png');
 // botName/businessSlug reales del negocio (antes hardcodeados a "Empanadas
 // Bot (dev)" para TODOS los negocios — hacía imposible distinguirlos desde
 // Lion Platform, que los identifica por este nombre).
+// Parte del día de Jarvis (20 dic 2026): la lista de chats (/leads) se guarda en disco para no perderla en cada
+// reinicio de auto_actualizar.sh. LION_LEADS_PERSIST=0 lo apaga. Solo fechas y nivel de interés, nunca el texto.
+if (process.env.LION_LEADS_PERSIST !== '0') {
+    try { require('./lion-leads-readonly').enablePersistence(); } catch (e) { console.error('[leads] no se pudo abrir el guardado:', e.message); }
+}
 const lionEnvConfig = require('./config/env.loader');
 require('./lion-status-server').startStatusServer({
     botName: lionEnvConfig.business.name,
@@ -586,8 +603,9 @@ const startBot = async () => {
                     if (sentByBot) return;
                     if (humanOwned && require('./services/customerMemory').recordOwnerReply(BUSINESS_KEY, body)) logger.info('Memoria: guardé una respuesta de la dueña como ejemplo de tono');
                     // Aprender de la dueña (3 dic 2026): si este chat se le pasó por una pregunta que el bot no supo, su
-                    // respuesta queda como la respuesta de esa pregunta (unansweredQuestionsStore#answerFromOwnerChat).
-                    require('./services/unansweredQuestionsStore').answerFromOwnerChat(BUSINESS_KEY, jid, body);
+                    // respuesta queda como la respuesta de esa pregunta (services/ownerReplyLearning.js).
+                    // 22 dic 2026: solo se aprende si la IA dice que la respuesta sirve para todos (no la cita de una persona).
+                    require('./services/ownerReplyLearning').learnFromOwnerReply(BUSINESS_KEY, jid, body).catch(() => {});
                 } catch (e) { logger.debug(`Memoria: no se pudo guardar la respuesta de la dueña: ${e.message}`); }
             }, 4000);
         } catch (e) {

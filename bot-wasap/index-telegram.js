@@ -147,16 +147,21 @@ async function startBot() {
 
     setupSocketHandlers(adapter, ctx);
 
-    // Night reporter (informe 7-8 PM) para el flow de finanzas.
+    // Night reporter (informe de la noche, 9 p. m. Bogotá, y el de los sábados) para el flow de finanzas.
+    // oficina: true -> avisa a la Oficina de agentes de Lion Platform (services/financeOffice.js).
     try {
         const flowMod = flowRegistry.getFlow(envConfig.business?.type) || flowRegistry.getFlow(BUSINESS_KEY);
         if (flowMod && typeof flowMod.startNightReporter === 'function') {
-            flowMod.startNightReporter(adapter, ctx);
+            flowMod.startNightReporter(adapter, ctx, { oficina: true });
             console.log('✅ Night reporter iniciado');
         }
     } catch (e) {
         console.warn('Night reporter no disponible:', e.message);
     }
+    // Leo se presenta en la Oficina (nombre, qué hace y su horario). Sin llave o sin respuesta, sigue igual.
+    require('./services/financeOffice').registrar()
+        .then((ok) => { if (ok) console.log('✅ Leo avisa a la Oficina de agentes de Lion Platform'); })
+        .catch(() => {});
 
     console.log('');
     console.log('='.repeat(60));

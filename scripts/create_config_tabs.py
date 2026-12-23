@@ -40,7 +40,7 @@ CONFIG_ROWS = [
     )],
     ['Mensaje de cierre de pedido', '✅ ¡Tu pedido ha sido confirmado con éxito! Pronto estará en camino. 🛵'],
     ['Regla — no fiamos', 'Sí, aplicar siempre'],
-    ['Cuenta Nequi/Daviplata', '3228246114'],
+    ['Cuenta Nequi/Daviplata', '3000001216'],
     ['Titular Nequi', 'María Eugenia Valencia'],
     ['Cuenta Bancolombia', '35134032403'],
     ['Titular Bancolombia', 'Isabel Cristina Montoya'],

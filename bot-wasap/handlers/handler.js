@@ -316,7 +316,7 @@ const KNOWN_ADMIN_COMMAND_PREFIXES = [
 ];
 
 // Bug real (2026-09-03): el dueño probando su propio pedido como cliente
-// ("Cra 23 #10-05, Juan Pérez, 3139848800, efectivo") quedó atrapado por el
+// ("Cra 23 #10-05, Juan Pérez, 3000001210, efectivo") quedó atrapado por el
 // clasificador de IA de Caso B, que lo interpretó como "actualizar un campo
 // del Sheet" y guardó basura en vez de dejarlo seguir el checkout normal.
 // Mismo filtro determinístico que KNOWN_ADMIN_COMMAND_PREFIXES, para este
@@ -1182,6 +1182,12 @@ async function delegateToPhaseHandler(sock, jid, text, userSession, ctx) {
         // ===================================
         case PHASE.WAITING_HUMAN:
             logger.info(`[${jid}] Usuario esperando atención humana. Mensaje: "${text.substring(0, 50)}..."`);
+            // 22 dic 2026 (Bri Pilates): un "Gracias" / "ok listo" / "👍" solo cierra la conversación: no se le avisa a la
+            // dueña ("sigue esperando a que lo atiendan") ni se le contesta. Tampoco alarga la espera (services/closingMessage.js).
+            if (require('../services/closingMessage').isClosingMessage(text)) {
+                logger.info(`[${jid}] Mensaje de cierre mientras espera a una persona: sin aviso ni respuesta`);
+                break;
+            }
             // Reenviar mensaje del cliente a los admins. Si el flow tiene su propio
             // notificador (ej. finance/Telegram vía Jarvis - notificationService.js
             // asume JIDs de WhatsApp y falla en silencio para transportes distintos),

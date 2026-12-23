@@ -648,7 +648,12 @@ function startAgenteProspectos(env = process.env, { evo, chatHistory, sendTelegr
         ai: ai || createGeminiAi({ apiKey: key, model: env.PROSPECTOS_MODELO || 'models/gemini-3.1-flash-lite' }),
         send: (phone, text) => evo.sendText(soloDigitos(phone), text),
         history: (phone) => chatHistory.getRecentMessages(phone),
-        alert: (text) => tg(text, { token, chatId }),
+        // Cartero de avisos (21 dic 2026): con CARTERO_URL el aviso pasa por el cartero (un solo canal, sin repetidos);
+        // si el cartero no está, sale directo a Telegram como siempre. Nunca se pierde un aviso.
+        alert: async (text) => (await require('./carteroCliente').avisar(
+            { agente: env.CARTERO_AGENTE_PROSPECTOS || 'agente-prospectos-313', prioridad: 'urgente', texto: text },
+            { fallback: (t) => tg(t, { token, chatId }), env }
+        )).ok,
         store: fileStore(cfg.storePath)
     });
     setInterval(() => { agente.tick().catch((e) => console.error('[agente-prospectos] tick:', e.message)); }, 15 * 1000).unref();

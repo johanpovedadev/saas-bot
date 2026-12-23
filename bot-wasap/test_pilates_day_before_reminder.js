@@ -84,7 +84,7 @@ function makeSock(sent) {
         // Asserts sobre MIS jids especificamente (robusto a que ademas haya
         // sesiones reales de mañana, que no controlo ni debo contar).
         check(sent.some(m => m.jid === jid1 && /mañana/i.test(m.text) && /3:33/.test(m.text)), 'jid1 recibe su aviso con "mañana" y la hora correcta');
-        check(sent.some(m => m.jid === jid1 && /Bri Pilates – Movimiento Consciente/.test(m.text) && /\*sí\*/.test(m.text) && /\*no\*/.test(m.text)), 'el aviso pide confirmar con sí o no, con el nombre del estudio');
+        check(sent.some(m => m.jid === jid1 && /Bri Pilates – Movimiento Consciente/.test(m.text) && /\*sí\*/.test(m.text) && /la movemos/.test(m.text)), 'el aviso pide confirmar con un sí (o moverla), con el nombre del estudio');
         check(ctx.sessions[jid1] && ctx.sessions[jid1].briAgent && ctx.sessions[jid1].briAgent.confirmar && ctx.sessions[jid1].briAgent.confirmar.bookingId === `bk_${testId}_1`, 'deja la pregunta abierta en el chat para que el agente entienda el sí/no');
         check(sent.some(m => m.jid === jid2 && /mañana/i.test(m.text)), 'jid2 también recibió su aviso');
         check(sent.filter(m => m.jid === jid1).length === 1, 'jid1 solo recibió UN mensaje (la sesión de HOY no generó un aviso extra)');

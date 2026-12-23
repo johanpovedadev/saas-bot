@@ -1,0 +1,41 @@
+# UN bot que contesta por Evolution API, sin Chrome, en SU PROPIO contenedor (Johan, 22 dic 2026: "cada uno va a ir en
+# su docker"). Plantilla: sirve para cualquier negocio. Cada bot es un proyecto de Docker aparte (-p lion-evo-<clave>),
+# así un bot que se cae o se reinicia no toca a los demás, ni a Mundo Helados, ni a Bri.
+#
+# Lo arranca deploy/oracle/bot_evolution.sh <clave> <instancia> <puerto> (no lo arranques a mano: el script valida el
+# puerto, crea las claves y conecta el aviso de Evolution). Variables del bot en ~/lion-stack/.env.evo.<clave> (se crean
+# solas, nunca en el repo): EVO_BOT_KEY, EVO_BOT_INSTANCE, EVO_BOT_PORT, EVO_BOT_TOKEN, EVO_BOT_WEBHOOK, EVOLUTION_APIKEY.
+# La clave de la IA es la misma de saas-bot/.env, como el bot de Bri.
+#
+# Misma imagen y mismo código (./saas-bot) que los demás bots: lion-stack-heladeria-bot.
+# network_mode: host para llegar a Evolution (127.0.0.1:8090) y para que Evolution le toque la puerta en 127.0.0.1.
+
+services:
+  bot:
+    image: lion-stack-heladeria-bot
+    network_mode: host
+    restart: unless-stopped
+    working_dir: /app/bot-wasap
+    volumes: [./saas-bot:/app]
+    command: ["node", "index.js"]
+    environment:
+      NODE_ENV: production
+      BUSINESS_KEY: ${EVO_BOT_KEY:?falta EVO_BOT_KEY}
+      WA_TRANSPORT: evolution
+      EVOLUTION_URL: http://127.0.0.1:8090
+      EVOLUTION_APIKEY: ${EVOLUTION_APIKEY:?falta EVOLUTION_APIKEY}
+      EVOLUTION_INSTANCE: ${EVO_BOT_INSTANCE:?falta EVO_BOT_INSTANCE}
+      EVOLUTION_WEBHOOK_TOKEN: ${EVO_BOT_WEBHOOK:?falta EVO_BOT_WEBHOOK}
+      LION_STATUS_PORT: ${EVO_BOT_PORT:?falta EVO_BOT_PORT}
+      LION_STATUS_TOKEN: ${EVO_BOT_TOKEN:?falta EVO_BOT_TOKEN}
+      LION_STATUS_HOST: 127.0.0.1
+      # Estados del mismo número, por este mismo proceso (0 = apagados).
+      STATUS_ENABLED: ${EVO_BOT_ESTADOS:-0}
+      # Sin catálogo de productos salvo que el negocio lo use (como el bot de Bri).
+      PRODUCTS_CACHE: ${EVO_BOT_PRODUCTOS:-0}
+      TZ: America/Bogota
+    # Sin Chrome no hace falta shm_size ni 1 GB: con 256 MB debería sobrar (medir con docker stats en la prueba).
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }

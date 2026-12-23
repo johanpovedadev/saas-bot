@@ -58,7 +58,7 @@ add('CHK-07', 'Checkout', 'Pago por transferencia entrega los datos de pago REAL
     const r = await t.say(c, 'transferencia', {});
     const txt = r.join(' ');
     t.ok(/3001112222/.test(txt.replace(/\s/g, '')) && /12345678901/.test(txt.replace(/\s/g, '')), 'no dio las cuentas configuradas del negocio (Nequi y Bancolombia)', txt.slice(0, 300));
-    t.ok(!/6939663/.test(txt.replace(/\s/g, '')), 'dio un número de pago genérico fijo en el código (313 6939663)', txt.slice(0, 300));
+    t.ok(!/6939663/.test(txt.replace(/\s/g, '')), 'dio un número de pago genérico fijo en el código (300 0001208)', txt.slice(0, 300));
 });
 
 // ───────────────────────── HUMANO Y ERRORES ─────────────────────────

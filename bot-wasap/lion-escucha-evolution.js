@@ -87,6 +87,7 @@ function main(env = process.env) {
     }
     const evo = createEvolutionClient(evolutionConfig(env));
 
+    if (env.LION_LEADS_PERSIST !== '0') leadsTracker.enablePersistence(leadsTracker.defaultStorePath(env));
     let store = null;
     try { store = openStore(); } catch (err) { console.error('[escucha-evolution] no se pudo abrir el historial guardado:', err.message); }
     if (store) {
@@ -119,7 +120,7 @@ function main(env = process.env) {
         messages: (phone) => chatHistory.getRecentMessages(phone),
         extra: webhookRoute(webhookToken, (actions) => {
             const n = applyActions(actions);
-            // Avisos a Telegram (MAC, GUÍA, conversación nueva, sin respuesta). Solo avisan: nunca escriben en WhatsApp.
+            // Avisos a Telegram (MAC y GUÍA al instante; sin respuesta a los 15 min si escribió una persona). Solo avisan.
             if (alerts) for (const a of actions) alerts.onMessage(a).catch(() => {});
             if (agente) for (const a of actions) agente.onMessage(a).catch((e) => console.error('[agente-prospectos]', e.message));
             return n;

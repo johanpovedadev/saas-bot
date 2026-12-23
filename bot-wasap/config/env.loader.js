@@ -23,6 +23,7 @@
 
 const path = require('path');
 const fs = require('fs');
+const { leerConfigNegocio } = require('./datosPrivados');
 
 // ============================================================================
 // CARGAR .ENV: PRIMERO EL ESPECÍFICO DEL TENANT, LUEGO EL COMPARTIDO COMO BASE
@@ -52,7 +53,8 @@ try {
     const businessKey = (process.env.BUSINESS_KEY || 'mascotas').replace(/\.json$/, '');
     const jsonPath = path.join(__dirname, 'businesses', `${businessKey}.json`);
     if (fs.existsSync(jsonPath)) {
-        const raw = JSON.parse(fs.readFileSync(jsonPath, 'utf-8'));
+        // Los números de la dueña, pedidos y avisos vienen de <negocio>.private.json (fuera de git): ver config/datosPrivados.js
+        const raw = leerConfigNegocio(jsonPath);
         businessConfig = {
             business: {
                 name: raw.business_name || 'Mi Negocio',

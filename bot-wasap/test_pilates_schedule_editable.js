@@ -72,6 +72,8 @@ const TEST_SLOT_START = '23:33'; // hora imposible, no choca con horarios reales
             // secas, la prueba fallaba los días en que esa fecha caía sábado o domingo (CI, 6 dic 2026).
             const far = new Date(Date.now() + 300 * 86400000);
             far.setUTCDate(far.getUTCDate() + ((8 - far.getUTCDay()) % 7));
+            // Y que no sea festivo (20 dic 2026: en festivo no hay cupos; hoy + 300 días cayó en el lunes festivo 18 oct 2027).
+            while (require('./services/festivosColombia').isHoliday(far.toISOString().slice(0, 10))) far.setUTCDate(far.getUTCDate() + 7);
             const farDateISO = far.toISOString().slice(0, 10);
             const offered = getOfferedSlots(farDateISO);
             const slot0500 = offered.find(s => s.start === '06:00');

@@ -68,11 +68,11 @@ async function send(text) {
         {
             const s = makeCheckoutSession(PHASE.CHECK_TELEFONO, { address: 'Cra 1 #1-1', name: 'Johan' });
             ctx.sessions[JID] = s;
-            await send('mi teléfono es 3139848800');
-            check(s.order.telefono === '3139848800', `CHECK_TELEFONO: extrae solo el valor de "mi teléfono es..." (quedó: "${s.order.telefono}")`);
+            await send('mi teléfono es 3000001210');
+            check(s.order.telefono === '3000001210', `CHECK_TELEFONO: extrae solo el valor de "mi teléfono es..." (quedó: "${s.order.telefono}")`);
         }
         {
-            const s = makeCheckoutSession(PHASE.CHECK_PAGO, { address: 'Cra 1 #1-1', name: 'Johan', telefono: '3139848800' });
+            const s = makeCheckoutSession(PHASE.CHECK_PAGO, { address: 'Cra 1 #1-1', name: 'Johan', telefono: '3000001210' });
             ctx.sessions[JID] = s;
             const out = await send('voy a pagar en efectivo');
             check(s.order.paymentMethod === 'efectivo', `CHECK_PAGO: extrae "efectivo" de una frase natural (quedó: "${s.order.paymentMethod}")`);
@@ -102,7 +102,7 @@ async function send(text) {
         }
         {
             const s = makeCheckoutSession(PHASE.FINALIZE_ORDER, {
-                address: 'Cra 1 #1-1', name: 'Johan', telefono: '3139848800', paymentMethod: 'efectivo'
+                address: 'Cra 1 #1-1', name: 'Johan', telefono: '3000001210', paymentMethod: 'efectivo'
             });
             ctx.sessions[JID] = s;
             await send('1');

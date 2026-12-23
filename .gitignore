@@ -107,3 +107,17 @@ bot-wasap/config/fichas/*.privado.json
 # Permiso OAuth de Google de cada negocio y cliente OAuth (16 dic 2026): secretos, nunca al repo
 google_oauth_client.json
 **/data/google_oauth_*.json
+
+# Chats exportados de WhatsApp (20 dic 2026): traen nombres, direcciones y teléfonos de clientes reales.
+# El repo es público: un chat de prueba se anonimiza a mano y se guarda como fixture en tests_sim/fixtures/.
+Chat de WhatsApp con *.txt
+Chat de WhatsApp con */
+WhatsApp Chat with *.txt
+WhatsApp Chat - *.txt
+*_chat.txt
+*.vcf
+
+# Números reales de dueñas, pedidos y avisos de cada negocio: solo en el servidor (23 dic 2026, ver bot-wasap/config/datosPrivados.js)
+**/*.private.json
+# Los de prueba sí van en git: solo llevan números inventados
+!bot-wasap/test_fixtures/datos_privados/*.private.json

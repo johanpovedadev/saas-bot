@@ -28,6 +28,12 @@ function buildLinkMessage(name, hora, link, pick = Math.random) {
     return VARIANTS[Math.floor(pick() * VARIANTS.length) % VARIANTS.length](firstName(name), hora, link);
 }
 
+/** Sin enlace en el calendario: que la clienta sepa que Bri se lo manda (no se queda esperando sin saber). */
+function buildNoLinkMessage(name, hora) {
+    const n = firstName(name);
+    return `¡Hola${n ? ` ${n}` : ''}! 🧘‍♀️ Tu clase de las *${hora}* empieza en unos minutos. En un momento *Bri* te manda el enlace para entrar 🙏`;
+}
+
 function realDeps() {
     return {
         store: require('./pilatesStore'),
@@ -59,7 +65,12 @@ async function checkAndSendLinks(sock, ctx, { notifyOwner = async () => {}, min 
         const classLink = session.calendar_event_id ? await d.calendar.ensureMeet(session.calendar_event_id) : '';
         const links = [];
         for (const b of bookings) {
-            links.push(classLink
+            // 22 dic 2026: una clase que Bri puso a mano (copiada de su calendario) va con el Meet de SU evento.
+            let propio = '';
+            if (String(b.id).startsWith('cal_') && b.calendar_event_id && d.calendar.getEvent) {
+                try { propio = d.calendar.meetLinkOf(await d.calendar.getEvent(b.calendar_event_id)) || ''; } catch (_) { propio = ''; }
+            }
+            links.push(propio || classLink
                 || (await d.calendar.findMeetLink(session.date_iso, session.start_time, b.name, bookings.map((x) => x.name)))
                 || process.env.PILATES_MEET_LINK || '');
         }
@@ -67,16 +78,17 @@ async function checkAndSendLinks(sock, ctx, { notifyOwner = async () => {}, min 
         if (sinEnlace.length) {
             const quien = sinEnlace.map((b) => `• ${b.name || 'Sin nombre'}`).join('\n');
             try {
-                await notifyOwner(`⚠️ La clase de hoy a las *${hora}* no tiene enlace de Meet en tu calendario para:\n${quien}\nEnvíaselo tú, por favor 🙏`);
+                await notifyOwner(`⚠️ La clase de hoy a las *${hora}* no tiene enlace de Meet en tu calendario para:\n${quien}\nYa le dije que se lo mandas en un momento; envíaselo tú, por favor 🙏`);
             } catch (e) { logger.error(`pilatesClassLinks: no pude avisar a Bri: ${e.message}`); }
             logger.warn(`pilatesClassLinks: ${sinEnlace.length} clienta(s) de la sesion ${session.id} sin enlace de Meet; se le avisó a Bri`);
         }
         for (const [i, b] of bookings.entries()) {
             const link = links[i];
-            if (!link) continue;
             try {
                 if (sent > 0) await d.wait(2000 + Math.floor(Math.random() * 4000)); // espaciado corto: no se ve como ráfaga
-                await d.say(sock, b.jid, buildLinkMessage(b.name, hora, link), ctx);
+                // 22 dic 2026 (Martha): sin enlace, la clienta no recibía nada y se quedaba esperando sin saber. Ahora se
+                // le dice que Bri se lo manda (a Bri ya se le avisó arriba).
+                await d.say(sock, b.jid, link ? buildLinkMessage(b.name, hora, link) : buildNoLinkMessage(b.name, hora), ctx);
                 sent++;
             } catch (e) {
                 logger.error(`pilatesClassLinks: error mandando el enlace a ${b.jid}: ${e.message}`);
@@ -93,4 +105,4 @@ function startClassLinks(sock, ctx, notifyOwner) {
     logger.info('pilatesClassLinks: envío del enlace de Meet activo (revisa cada minuto, ~10 min antes de cada clase)');
 }
 
-module.exports = { checkAndSendLinks, startClassLinks, buildLinkMessage };
+module.exports = { checkAndSendLinks, startClassLinks, buildLinkMessage, buildNoLinkMessage };

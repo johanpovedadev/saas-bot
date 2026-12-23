@@ -1,0 +1,4 @@
+# Bots de Lion Platform apagados A PROPÓSITO (uno por línea, sin importar tildes ni mayúsculas; basta una parte del
+# nombre). Si no responden, el parte del día de Jarvis dice "apagado" en vez de "⚠️ no respondió".
+# Cuando se vuelva a prender uno, se borra su línea en el mismo PR (y se corrige docs/DONDE_CORRE_CADA_COSA.md).
+pescaderia

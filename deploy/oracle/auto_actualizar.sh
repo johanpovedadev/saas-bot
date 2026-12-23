@@ -42,18 +42,32 @@ SUDO=${AUTO_SUDO-sudo}  # vacío en las pruebas (sin sudo)
 mkdir -p "$STATE" "$WORK"
 log() { echo "[$(date '+%F %T')] $*"; }
 
-# --- Aviso a Johan por Telegram (Jarvis), con las llaves que ya tiene AGentVents ------------------------------------
+# --- Aviso a Johan: por el cartero si está prendido, si no directo a Telegram (Jarvis) ---------------------------
+# Cartero de avisos (21 dic 2026, bot-wasap/cartero.js): si ~/agentvents/.env tiene CARTERO_URL, el aviso se le entrega
+# al cartero (los ✅ van al resumen de la tarde o la mañana; los ⚠️ y ❌ salen ya). Si el cartero no lo recibe, sale
+# directo como antes. Uso: avisar "texto" [urgente|resumen|critico] (por defecto urgente).
+TELEGRAM_API=${AUTO_TELEGRAM_API:-https://api.telegram.org}
+leer_env() { grep -E "^$1=" "$2" 2>/dev/null | tail -n1 | cut -d= -f2- | tr -d '\r"'"'"' '; }
 avisar() {
-  local env="$AGENTVENTS/.env" token chat
+  local texto=$1 prioridad=${2:-urgente} env="$AGENTVENTS/.env" token chat cartero llave cuerpo resp
   # El último aviso queda también en un archivo: si Telegram falla, el diagnóstico igual lo muestra.
-  echo "[$(date '+%F %T')] $1" > "$STATE/ultimo_aviso.txt"
+  echo "[$(date '+%F %T')] $texto" > "$STATE/ultimo_aviso.txt"
   [ -f "$env" ] || { log "sin $env: no aviso por Telegram"; return 0; }
-  token=$(grep -E '^HERMES_BOT_TOKEN=' "$env" | cut -d= -f2- | tr -d '\r"'"'"' ')
-  chat=$(grep -E '^HERMES_CHAT_ID=' "$env" | cut -d= -f2- | tr -d '\r"'"'"' ')
+  cartero=$(leer_env CARTERO_URL "$env")
+  if [ -n "$cartero" ]; then
+    llave=$(leer_env CARTERO_TOKEN "$env")
+    cuerpo=$(node -e 'process.stdout.write(JSON.stringify({agente:"auto-actualizar",prioridad:process.argv[1],texto:process.argv[2]}))' "$prioridad" "$texto" 2>/dev/null)
+    if [ -n "$cuerpo" ]; then
+      resp=$(curl -sS -m 10 -H 'Content-Type: application/json' ${llave:+-H "X-Cartero: $llave"} --data-binary "$cuerpo" "${cartero%/}/aviso" 2>&1)
+      case "$resp" in *'"ok":true'*) return 0;; esac
+    fi
+    log "el cartero no recibió el aviso: lo mando directo"
+  fi
+  token=$(leer_env HERMES_BOT_TOKEN "$env")
+  chat=$(leer_env HERMES_CHAT_ID "$env")
   [ -n "$token" ] && [ -n "$chat" ] || { log "sin HERMES_BOT_TOKEN/HERMES_CHAT_ID en $env: no aviso por Telegram"; return 0; }
-  local resp
-  resp=$(curl -sS -m 15 -w ' HTTP:%{http_code}' "https://api.telegram.org/bot${token}/sendMessage" \
-    --data-urlencode "chat_id=${chat}" --data-urlencode "text=$1" 2>&1)
+  resp=$(curl -sS -m 15 -w ' HTTP:%{http_code}' "${TELEGRAM_API}/bot${token}/sendMessage" \
+    --data-urlencode "chat_id=${chat}" --data-urlencode "text=$texto" 2>&1)
   case "$resp" in *'"ok":true'*) ;; *) log "no se pudo avisar por Telegram: $(echo "$resp" | tail -c 200)";; esac
 }
 
@@ -204,6 +218,8 @@ actualizar_saas_bot() {
   if [ -d "$LEO_TREE" ]; then
     aplicar "$src" "$LEO_TREE" "$STATE/respaldo_leo.tgz"
     pm2 restart bot-finance-telegram >/dev/null 2>&1 || true
+    # El cartero de avisos (21 dic 2026) vive en el mismo árbol: si está prendido, toma el código nuevo.
+    [ -n "$(pm2_estado cartero)" ] && { pm2 restart cartero >/dev/null 2>&1 || true; }
   fi
   sleep "$WAIT_HEALTH"
 
@@ -230,7 +246,7 @@ actualizar_saas_bot() {
   echo "$sha" > "$STATE/saas-bot"
   msg=$(curl -fsS -m 20 "$GITHUB_API/repos/$OWNER/saas-bot/commits/$sha" 2>/dev/null | grep -m1 '"message"' | sed -E 's/.*"message": "([^"\\]*).*/\1/' | cut -c1-140)
   if [ "$ok" = 1 ]; then
-    avisar "✅ Bots actualizados solos (${sha:0:7}): ${msg:-sin descripción}. Heladería, Leo${otros:+ y $(echo $otros | wc -w) bots más (Bri/escuchas)} quedaron funcionando."
+    avisar "✅ Bots actualizados solos (${sha:0:7}): ${msg:-sin descripción}. Heladería, Leo${otros:+ y $(echo $otros | wc -w) bots más (Bri/escuchas)} quedaron funcionando." resumen
   else
     avisar "❌ La actualización ${sha:0:7} no arrancó bien en ${fallas}: volví solo a la versión anterior. ${msg:-}"
   fi
@@ -257,7 +273,7 @@ actualizar_agentvents() {
   [ -d "$AGENTVENTS/data" ] && cp -r "$AGENTVENTS/data" "$src/data"
   tar -czf "$HOME/agentvents_oracle.tgz" -C "$src" .
   if bash "$src/deploy/oracle/instalar_agentvents.sh" > "$STATE/agentvents_ultima.log" 2>&1; then
-    avisar "✅ AGentVents actualizado solo (${sha:0:7}). Informes y plan de ventas al día."
+    avisar "✅ AGentVents actualizado solo (${sha:0:7}). Informes y plan de ventas al día." resumen
   else
     # El instalador deja la versión anterior en ~/agentvents.anterior; si falló antes del cambio, no se tocó nada.
     avisar "❌ AGentVents ${sha:0:7} no se pudo instalar. Revisar ~/lion-stack/auto/estado/agentvents_ultima.log"

@@ -32,6 +32,7 @@ const TEST_STORE_ENV = {
     ONBOARDING_STORE_PATH: path.join(TEST_DATA_DIR, 'onboarding_progress.json'),
     MUTED_STORE_PATH: path.join(TEST_DATA_DIR, 'muted_chats.json'),
     DAILY_ACTIVITY_STORE_PATH: path.join(TEST_DATA_DIR, 'daily_activity.json'),
+    LION_LEADS_STORE_PATH: path.join(TEST_DATA_DIR, 'lion_leads.json'),
     OWNER_STATS_STORE_PATH: path.join(TEST_DATA_DIR, 'owner_stats.json'),
     HOURS_STORE_PATH: path.join(TEST_DATA_DIR, 'business_hours.json'),
     SETTINGS_STORE_PATH: path.join(TEST_DATA_DIR, 'business_settings.json'),
@@ -42,7 +43,9 @@ const TEST_STORE_ENV = {
     AUDIT_LOG_PATH: path.join(TEST_DATA_DIR, 'audit.jsonl'),
     SAFETY_EVENTS_STORE_PATH: path.join(TEST_DATA_DIR, 'safety_events.json'),
     FOLLOWUP_STORE_PATH: path.join(TEST_DATA_DIR, 'followups.json'),
-    DAILY_REVIEW_STORE_PATH: path.join(TEST_DATA_DIR, 'daily_review_sent.json')
+    DAILY_REVIEW_STORE_PATH: path.join(TEST_DATA_DIR, 'daily_review_sent.json'),
+    // Números de dueñas y pedidos: los inventados de test_fixtures/, nunca los .private.json reales (23 dic 2026).
+    LION_DATOS_PRIVADOS_DIR: path.join(__dirname, '..', 'test_fixtures', 'datos_privados')
 };
 // Historial de conversaciones de las pruebas: una base temporal, nunca bot-wasap/data/<negocio>-conversations.db.
 const CONV_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'lion-tests-conv-'));

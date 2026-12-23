@@ -36,6 +36,12 @@ delete process.env.GOOGLE_CALENDAR_ID;
 
 const PHASE = require('./utils/phases');
 const store = require('./services/pilatesStore');
+
+// 22 dic 2026: la base nueva trae el horario ampliado de Bri. Esta prueba revisa la lógica con el horario de antes
+// (mañana L-M-V 6 y 7, tarde L-V 5 y 6), así que lo fija al empezar.
+const HORARIO_VIEJO = [[['lunes', 'Lunes', 1], ['martes', 'Martes', 2], ['miercoles', 'Miércoles', 3], ['jueves', 'Jueves', 4], ['viernes', 'Viernes', 5]],
+    [['06:00', '07:00', '1,3,5'], ['07:00', '08:00', '1,3,5'], ['17:00', '18:00', '1,2,3,4,5'], ['18:00', '19:00', '1,2,3,4,5']]];
+store.replaceSchedule(...HORARIO_VIEJO);
 const agent = require('./handlers/flows/pilates.agent');
 
 let passed = 0;
@@ -169,9 +175,12 @@ function activeBookings(jid) { return store.getActiveBookingByJid(jid); }
     const manana = cupos.filter((c) => c.horas.includes('06:00') && c.horas.includes('07:00'));
     const dia1 = manana[0];
     const otro = manana.find((c) => c.fecha !== dia1.fecha && c.fecha !== op2) || manana[1];
-    script = [{ accion: 'agendar', respuesta: 'Listo', cita: { fecha: otro.fecha, hora: '07:00' } }];
+    // 21 dic 2026: un día distinto al de su cortesía (op2). Con los festivos (25 dic) quedaban pocos días de mañana en la
+    // lista y "otro" caía en el mismo día de su cortesía; ahí el bot, con razón, contestaba "ya tienes clase ese día".
+    const otroDia = cupos.find((c) => c.horas.includes('07:00') && c.fecha !== op2) || otro;
+    script = [{ accion: 'agendar', respuesta: 'Listo', cita: { fecha: otroDia.fecha, hora: '07:00' } }];
     owner.length = 0;
-    r = await turn(nueva, `y el ${otro.etiqueta.split(' ')[0]} a las 7?`, sNueva);
+    r = await turn(nueva, `y el ${otroDia.etiqueta.split(' ')[0]} a las 7?`, sNueva);
     check(activeBookings(nueva).length === 1, 'no agenda una segunda cortesía');
     check(/Bri/.test(r.reply) && sNueva.phase === PHASE.WAITING_HUMAN, 'le pasa la solicitud a Bri');
     check(owner.some((t) => /Necesita plan/i.test(t)), 'Bri sabe que debe confirmarle el plan');
@@ -215,13 +224,18 @@ function activeBookings(jid) { return store.getActiveBookingByJid(jid); }
     check(activeBookings(clienta).length === 2 && dosDias.every((x) => r.reply.includes(x.etiqueta)), `agenda las dos: "${r.reply.replace(/\n/g, ' / ')}"`);
     for (const b of activeBookings(clienta)) store.cancelBooking(b.id);
 
-    console.log('\n5) Hora fuera de la agenda: la frase de Bri y pasa a ella');
+    console.log('\n5) Hora fuera de la agenda (22 dic 2026, tono positivo): primero los horarios que hay; si insiste, pasa a Bri');
     owner.length = 0;
     script = [{ accion: 'agendar', respuesta: 'Listo', cita: { fecha: dia1.fecha, hora: '09:00' } }];
     r = await turn(clienta, 'a las 9 se puede?', sCl);
     check(activeBookings(clienta).length === 0, 'no agenda un horario sin cupo');
-    check(/no tenemos disponibilidad en ese horario/.test(r.reply) && /persona encargada/.test(r.reply), 'responde con la frase de Bri');
-    check(sCl.phase === PHASE.WAITING_HUMAN && owner.some((t) => /no está disponible/.test(t)), 'y Bri recibe la solicitud');
+    check(/Los horarios disponibles en este momento son/.test(r.reply) && /Pronto vamos a ampliar/.test(r.reply) && !/no tenemos disponibilidad|no está disponible|no se puede/i.test(r.reply),
+        `le ofrece los horarios en positivo: "${r.reply.split('\n')[0]}"`);
+    check(owner.length === 0 && sCl.phase !== PHASE.WAITING_HUMAN, 'la primera vez no molesta a Bri');
+    script = [{ accion: 'agendar', respuesta: 'Listo', cita: { fecha: dia1.fecha, hora: '09:00' } }];
+    r = await turn(clienta, 'es que necesito a las 9', sCl);
+    check(/Le pregunto a \*Bri\* si te puede abrir ese horario/.test(r.reply), `si insiste, se lo pregunta a Bri: "${r.reply}"`);
+    check(sCl.phase === PHASE.WAITING_HUMAN && owner.some((t) => /insiste en esa hora/.test(t)), 'y Bri recibe la solicitud');
 
     console.log('\n5c) Embarazo o lesión (persona nueva): explica la valoración y pasa a Bri');
     const emb = '573001110011@c.us';
@@ -320,7 +334,7 @@ function activeBookings(jid) { return store.getActiveBookingByJid(jid); }
     for (const jid of Object.values(conf)) ctxR.sessions[jid] = {};
     const avisos = [];
     await reminders.checkAndSendDayBeforeReminders(null, ctxR, { minDelayMs: 0, maxDelayMs: 1, say: async (sock, jid, text) => { avisos.push({ jid, text }); } });
-    check(avisos.filter((a) => Object.values(conf).includes(a.jid)).length === 3 && /confirmar tu asistencia de mañana a las \*6:00 a\. m\.\*/.test(avisos[0].text), `aviso de las 7 p. m.: "${avisos[0].text.split('\n')[1]}"`);
+    check(avisos.filter((a) => Object.values(conf).includes(a.jid)).length === 3 && /Mañana te espero en .* a las \*6:00 a\. m\.\*/.test(avisos[0].text), `aviso de las 7 p. m.: "${avisos[0].text.split('\n')[1]}"`);
     const ia1 = prompts.length;
     r = await turn(conf.si, 'Sí', ctxR.sessions[conf.si]);
     check(/Te espero mañana/.test(r.reply) && store.getBookingById('conf_si').attendance_confirmed === 1, '"sí": queda confirmada');

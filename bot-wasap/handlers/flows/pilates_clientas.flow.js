@@ -172,6 +172,8 @@ function slotDateTime(dateISO, startTime) {
 }
 
 function getOfferedSlots(dateISO) {
+    // 20 dic 2026 (Johan): en festivo Bri normalmente no da clase; solo hay cupos si ella abre ese día.
+    if (require('../../services/pilatesFestivos').closedHoliday(dateISO)) return [];
     const availability = pilatesStore.getSessionAvailability(dateISO);
     // Un horario puede valer solo ciertos días (Bri: mañana L-M-V, tarde L-V).
     const dow = new Date(`${dateISO}T12:00:00`).getDay();
@@ -361,6 +363,10 @@ async function syncPendingSessionsToCalendar(now = new Date()) {
     const today = new Date(now.getTime() - 5 * 3600e3).toISOString().slice(0, 10);
     let n = 0;
     for (const session of pilatesStore.getSessionsWithoutCalendarEvent(today)) {
+        // 22 dic 2026: una clase que solo tiene reservas copiadas del calendario de Bri (puestas a mano por ella) ya
+        // tiene su evento allá; no se le crea otro del bot.
+        const reservas = pilatesStore.getBookingsForSession(session.id) || [];
+        if (reservas.length && reservas.every((b) => String(b.id).startsWith('cal_'))) continue;
         try {
             const eventId = await ensureSessionEvent(session);
             if (eventId) { await syncSessionRoster(session.id, eventId); n++; }
@@ -986,9 +992,24 @@ module.exports = {
             syncPendingSessionsToCalendar().catch((e) => logger.error(`pilates_clientas: syncPending: ${e.message}`));
             setInterval(() => syncPendingSessionsToCalendar().catch(() => {}), 30 * 60 * 1000);
             if (process.env.PILATES_CLASS_LINKS !== '0') require('../../services/pilatesClassLinks').startClassLinks(sock, ctx, avisarABri);
+            // 22 dic 2026 (Johan): las clases que Bri pone a mano en su calendario entran a la base y siguen el mismo
+            // camino (cupo, paquete, confirmación de la noche y enlace).
+            if (process.env.PILATES_CALENDAR_IMPORT !== '0') require('../../services/pilatesCalendarImport').startCalendarImport(avisarABri);
         }
         // Informe corto de la noche para Bri (3 dic 2026): cortesías, reprogramaciones con su motivo y quién viene mañana.
         require('../../services/pilatesNightlyReport').startNightlyReport(sock, ctx, async (text) => {
+            const ns = require('../../services/notificationService');
+            const admins = [...new Set([...ns.getOrdersAdminJids(), ...ns.getBusinessAdminJids()])];
+            for (const a of admins) await say(sock, a, text, ctx);
+        });
+        // Novedades para Bri, una sola vez por novedad (22 dic 2026, aprobado por Johan): le llegan a sus números.
+        require('../../services/pilatesOwnerNews').startOwnerNews(async (text) => {
+            const ns = require('../../services/notificationService');
+            const admins = [...new Set([...ns.getOrdersAdminJids(), ...ns.getBusinessAdminJids()])];
+            for (const a of admins) await say(sock, a, text, ctx);
+        });
+        // Reporte semanal de valor para Bri (20 dic 2026): domingos en la mañana, lo que su asistente hizo por ella.
+        require('../../services/pilatesWeeklyValue').startWeeklyValueReport(sock, ctx, async (text) => {
             const ns = require('../../services/notificationService');
             const admins = [...new Set([...ns.getOrdersAdminJids(), ...ns.getBusinessAdminJids()])];
             for (const a of admins) await say(sock, a, text, ctx);

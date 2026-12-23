@@ -169,7 +169,7 @@ const CASES = [
     },
     {
         id: 'si-en-resumen-final', origen: 'real (Johan 31/8) - "Si" al resumen final',
-        seed: () => ({ phase: PHASE.FINALIZE_ORDER, carrito: [cartItem('Limonada Natural')], order: { items: [{ ...cartItem('Limonada Natural'), _fromCarrito: true }], address: 'Calle 10 #20-30', name: 'Juan Pérez', telefono: '3001237182', paymentMethod: 'efectivo' } }),
+        seed: () => ({ phase: PHASE.FINALIZE_ORDER, carrito: [cartItem('Limonada Natural')], order: { items: [{ ...cartItem('Limonada Natural'), _fromCarrito: true }], address: 'Calle 10 #20-30', name: 'Juan Pérez', telefono: '3000001200', paymentMethod: 'efectivo' } }),
         history: [{ bot: true, text: '📝 *Resumen final del pedido* ... ¿Está todo correcto?\nEscribe *1* para confirmar o *2* para editar.' }],
         text: 'Si',
         check: r => /pedido ha sido confirmado/i.test(r.out)
