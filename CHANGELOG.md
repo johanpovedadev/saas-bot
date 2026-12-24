@@ -7,6 +7,20 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ### Agregado
 
+- **Interruptor del agente de prospectos para Lion Platform** (Johan, 23 dic 2026: "que pueda entrar y prenderlo
+  desde allí"). La escucha del 313 responde `GET/POST /agente-prospectos` con el mismo token de `/status` y la misma
+  forma que `/grupos` del lector de grupos (`{ok, disponible, prendido, motivo}`). El estado se guarda y sobrevive
+  reinicios; si falta la llave de IA, el Telegram o Evolution, queda "no disponible" con el motivo. Sigue apagado.
+- **Lector de grupos de la escucha** (Johan, 23 dic 2026: "que me saquen esos datos importantes"). La escucha por
+  Evolution lee **todos los grupos** ("la idea es que miren todos los grupos"), menos los de `GRUPOS_EXCLUIR_313`,
+  cifrados, sin teléfonos ni autor, por 7 días, y una vez al día (17:45) la IA saca **primero las ofertas** (trabajo y oportunidades, "lo más importante" según
+  Johan), luego posibles clientes para **todos sus negocios**, herramientas, eventos e ideas, y **va aprendiendo** (no
+  repite lo ya contado y sabe qué suele salir en cada grupo). Va al
+  cartero como resumen (sección "Grupos de tecnología del 313"), sin canal nuevo. **Queda prendido** ("el de escucha sí lo vamos a dejar
+  prendido"): al arrancar le dice a Evolution que avise de grupos. Interruptor para Lion Platform: `GET/POST /grupos`
+  en la escucha (mismo token que `/status`). Sirve para otro número en
+  su propio contenedor. Pasos en `bot-wasap/docs/GRUPOS_LECTOR.md`. Prueba: `test_grupos_lector.js` (53, IA simulada).
+
 - **Cada bot de Evolution en su propio contenedor** (Johan, 22 dic 2026: "cada uno va a ir en su docker"). Plantilla
   `deploy/oracle/stack/docker-compose.bot-evolution.yml` (256 MB, sin Chrome) y `deploy/oracle/bot_evolution.sh
   <clave> <instancia> <puerto> [número]`, que revisa que el negocio no esté ya corriendo y que el puerto esté
@@ -163,6 +177,15 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
   paquete pide clase, la asistente le dice cómo renovar con las palabras de Bri y le pide el comprobante; Bri confirma
   el pago y renueva desde su chat ("X pagó, renuévale 12 clases", `renovar_paquete`), y a la clienta le llega el aviso.
   El bot nunca confirma un pago. Prueba: `test_bri_renovacion_paquete.js` (nombres de mentira).
+- **Demo del agente de citas para consultorios odontológicos** (20 dic 2026, pedido de Johan). Un agente de citas
+  1:1 genérico (`v2/citas.agent.js`) que agenda, mueve y cancela de verdad según la duración y el profesional de cada
+  servicio, sin cruzar citas. Trae lo aprendido con Bri (calendario, festivos, fechas pasadas, su propia cita, paso a
+  una persona) y lo propio de un consultorio: nada de medicamentos ni dosis (se descarta la respuesta), urgencias al
+  consultorio o a la línea 123, autorización de datos antes de la primera cita (Ley 1581), recordatorio del día antes
+  con sí/no y reporte diario al dueño. En modo demo se presenta, avisa a Johan quién la prueba, muestra cada aviso
+  como le llega al consultorio y *reporte* enseña el reporte del dueño. Negocio nuevo = ficha nueva
+  (`config/fichas/demo-odontologia.json`). Se enciende con `CITAS_AI_AGENT=1`. Puerto 8106. Investigación, riesgos,
+  requisitos y pasos del número de demos: `bot-wasap/docs/DEMO_ODONTOLOGIA.md`. Prueba: `test_citas_agente.js`.
 - **El bot de Bri conoce los festivos de Colombia** (20 dic 2026). Se calculan sin internet
   (`services/festivosColombia.js`: Ley Emiliani + Pascua, sirve para cualquier negocio). En Bri Pilates
   (`services/pilatesFestivos.js`): un festivo no ofrece cupos ni sale como día de cortesía; si alguien lo pide, la

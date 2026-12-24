@@ -27,8 +27,8 @@ Evolution, RAM y disco). Se actualiza solo desde `develop` cada 10 min (`auto_ac
 | Bot de Bri Pilates | Docker `bri-bot` | `stack/docker-compose.bri.yml` | auto_actualizar |
 | Escucha de Bri (solo lectura) | Docker `escucha-bri` | `stack/docker-compose.escucha.yml` | auto_actualizar |
 | Evolution API (WhatsApp por API: `johan313`, `bri302`…) | Docker `lion-evolution` (127.0.0.1:8090) | contenedor aparte | a mano |
-| Escucha del 313 + estados automáticos + avisos a Telegram | Docker `escucha-313` | `stack/docker-compose.escucha313.yml` | auto_actualizar |
-| Agente de prospectos del 313 (contesta a quien llega por los videos y ofrece la demo) | dentro de `escucha-313` | `bot-wasap/services/agenteProspectos.js` | **apagado** hasta `escucha_313.sh prospectos=1` |
+| Escucha del 313 + estados automáticos + avisos a Telegram + lector de grupos (todos los grupos, **prendido**; interruptor `/grupos` para Lion Platform, 23 dic 2026) | Docker `escucha-313` | `stack/docker-compose.escucha313.yml` | auto_actualizar |
+| Agente de prospectos del 313 (contesta a quien llega por los videos y ofrece la demo) | dentro de `escucha-313` | `bot-wasap/services/agenteProspectos.js` | **apagado**; se prende desde Lion Platform (interruptor en la tarjeta de la escucha del 313) |
 | Leo Financiero | PM2 `bot-finance-telegram` (avisa a la Oficina de agentes de Lion Platform con `LION_OFFICE_TOKEN`, que pone `instalar_stack.sh` o, sin mudanza, `deploy/oracle/llave_oficina_leo.sh`) | saas-bot | auto_actualizar |
 | AGentVents (10 tareas y el receptor de Meta) | PM2 `agentvents-*` | AGentVents `deploy/oracle/ecosystem.oracle.config.js` | `mudar_agentvents_oracle.bat` desde el PC |
 | Envío de ventas por el 313 | PM2 `agentvents-ventas-envio` (lun–vie 9:35) | AGentVents (PR del 20 dic 2026) | **apagado** hasta `VENTAS_ENVIO=1` |
@@ -83,6 +83,10 @@ Las tareas de Cowork gastan la cuota semanal de Claude: el 18 dic 2026 fallaron 
 | Recordatorio de Marketplace | sábados 5:51 p. m. |
 
 ## 5. Apagado a propósito
+
+- Demo del agente de citas para consultorios odontológicos (`BUSINESS_KEY=demo-odontologia`, puerto 8106): **por
+  montar**. Está el código (PR del 20 dic 2026); falta el número de demos y el PR 290 (bots en Evolution). Pasos en
+  `bot-wasap/docs/DEMO_ODONTOLOGIA.md`, sección 6. Cuando se monte, pasa a la tabla de Oracle.
 
 - GitHub Actions `social-collect.yml` y `social-inbox.yml` de AGentVents (pasaron a Oracle el 20 nov 2026).
 - Tareas de Cowork "Chats de WhatsApp → Lion Platform" (desde el 7 dic 2026) y "Leo: compras del correo" (desde el 10 nov 2026).

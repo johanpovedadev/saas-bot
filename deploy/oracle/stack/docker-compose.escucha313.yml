@@ -48,6 +48,15 @@ services:
       # por el cartero (un solo canal, sin repetidos). Vacío = salen directo como antes.
       CARTERO_URL: ${CARTERO_URL_313:-}
       CARTERO_TOKEN: ${CARTERO_TOKEN:-}
+      # Lector de grupos (23 dic 2026, services/gruposLector.js). Johan: "El de escucha sí lo vamos a dejar prendido. La
+      # idea es que miren todos los grupos". Por defecto lee TODOS los grupos (menos GRUPOS_EXCLUIR_313), cifrados, sin
+      # teléfonos, 7 días, y manda un resumen diario por el cartero (ofertas primero). Al arrancar le dice a Evolution
+      # que avise de grupos. Se prende y apaga desde Lion Platform (POST /grupos) o con GRUPOS_313= (vacío = no arranca).
+      GRUPOS_LEER: ${GRUPOS_313-todos}
+      GRUPOS_EXCLUIR: ${GRUPOS_EXCLUIR_313:-}
+      GRUPOS_HORA: ${GRUPOS_HORA_313:-17:45}
+      GRUPOS_DB_PATH: data/grupos_313.db
+      GRUPOS_AGENTE: grupos-313
       # AGENTE DE PROSPECTOS (20 dic 2026, bot-wasap/services/agenteProspectos.js): APAGADO por defecto. Con
       # PROSPECTOS_AGENTE_313=1 contesta SOLO conversaciones nuevas de gente que viene por el agente de WhatsApp (videos
       # de Lion), ofrece la demo con Johan y hace UN seguimiento a las 48 h. Avisa por el mismo Telegram de arriba.
