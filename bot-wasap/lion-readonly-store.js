@@ -144,4 +144,4 @@ function openStore(opts = {}) {
     };
 }
 
-module.exports = { openStore, retentionDays, KEY_ENV, DEFAULT_RETENTION_DAYS };
+module.exports = { openStore, retentionDays, KEY_ENV, DEFAULT_RETENTION_DAYS, readKey, encryptWith, decryptWith };

@@ -61,4 +61,4 @@ function startReadOnlyStatusServer(opts, { host } = {}) {
     return server;
 }
 
-module.exports = { startReadOnlyStatusServer, createReadOnlyHandler, sendJson };
+module.exports = { startReadOnlyStatusServer, createReadOnlyHandler, sendJson, bearerOk };
