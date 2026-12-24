@@ -57,6 +57,18 @@ function soloDigitos(jid) {
     return String(jid || '').split('@')[0].replace(/\D/g, '');
 }
 
+const PREGUNTA_GUIA = 'Estamos mejorando el producto y nos gustaría saber más de ti 🙌 ¿Qué negocio manejas y qué es lo que más te complica hoy con los mensajes o las citas?';
+
+/** Lee el texto de la guía. Si no existe o está vacío, devuelve '' (y el agente sigue el flujo normal con la IA). */
+function leerGuia(file) {
+    try { return fs.readFileSync(file, 'utf8').trim(); } catch (_) { return ''; }
+}
+
+/** ¿El mensaje pide la guía? (GUÍA, guia, "quiero la guía"…; el enlace del privado ya trae el texto "GUÍA"). */
+function pideGuia(text) {
+    return /(^|[^a-z0-9áéíóúñ])gu[ií]a([^a-z0-9áéíóúñ]|$)/i.test(String(text || ''));
+}
+
 function agenteConfig(env = process.env) {
     return {
         // Cómo arranca la PRIMERA vez. Después manda el interruptor de Lion Platform, que se guarda en el almacén
@@ -85,6 +97,12 @@ function agenteConfig(env = process.env) {
         pago: String(env.PROSPECTOS_PAGO || '').replace(/\\n/g, '\n').trim(),
         // Horas después de la hora de la demo para preguntar qué le pareció.
         postDemoHoras: num(env.PROSPECTOS_POST_DEMO_HORAS, 2),
+        // Flujo GUÍA (Johan, 20 dic 2026): quien llega escribiendo GUÍA (desde el comentario en redes) recibe la guía tal
+        // cual, y enseguida la pregunta de "estamos mejorando el producto". Sin archivo de guía, sigue el flujo normal.
+        guia: leerGuia(env.PROSPECTOS_GUIA_PATH || path.join(__dirname, '..', 'config', 'guia_agente_citas.txt')),
+        preguntaGuia: String(env.PROSPECTOS_PREGUNTA_GUIA || PREGUNTA_GUIA),
+        // Modo de prueba: si trae números, el agente SOLO les contesta a esos (los demás chats nuevos ni se tocan).
+        soloNumeros: new Set(lista(env.PROSPECTOS_SOLO_NUMEROS).map((x) => x.replace(/\D/g, '')).filter(Boolean)),
         storePath: env.PROSPECTOS_STORE_PATH || path.join(__dirname, '..', 'data', 'prospectos_agente.json'),
         label: env.LION_READONLY_BOT_NAME || '313'
     };
@@ -193,6 +211,9 @@ function armarPrompt({ historial, estado, modo, cfg, ahora }) {
             '- "no": es otra cosa (un amigo, un cliente de la tienda de tecnología, una reparación, un Mac, publicidad, un número equivocado). Entonces respuesta vacía y accion "callar".',
             '- "no_se": no se puede saber (por ejemplo solo "hola", "info" o un audio sin contexto). Entonces respuesta vacía y accion "callar": Johan lo revisa.'
         );
+    }
+    if (estado && estado.guiaEnviada) {
+        base.push('', 'YA LE MANDASTE LA GUÍA GRATIS y le preguntaste qué negocio maneja y qué le complica (los mensajes de arriba). No la vuelvas a mandar: sigue la conversación desde su respuesta, con una pregunta a la vez, hasta acordar la demo.');
     }
     base.push('', `ETAPA DE ESTE CHAT: ${ETAPA[etapa] || etapa}${estado && estado.negocio ? `. Negocio: ${estado.negocio}` : ''}${estado && estado.demo ? `. Demo: ${estado.demo}` : ''}${etapa === 'post_demo' || etapa === 'pago' ? `. Piloto ya ofrecido: ${estado && estado.pilotoOfrecido ? 'sí' : 'no'}` : ''}.`);
     if (modo === 'post_demo') base.push('YA PASÓ LA HORA DE LA DEMO: escríbele para saber qué le pareció.');
@@ -353,6 +374,7 @@ function createAgenteProspectos(cfg, deps = {}) {
     async function onMessage(a) {
         if (!prendido() || !a || a.kind !== 'message' || !a.phone) return null;
         if (cfg.ignorar.has(soloDigitos(a.phone))) return null;
+        if (cfg.soloNumeros.size && !cfg.soloNumeros.has(soloDigitos(a.phone))) return null;
         const d = datos();
         const st = d.chats[a.phone];
 
@@ -410,6 +432,7 @@ function createAgenteProspectos(cfg, deps = {}) {
             pendiente: true,
             responderEn: cuando,
             ultimoCliente: now(),
+            pidioGuia: !!((st && st.pidioGuia) || ((!st || st.estado === 'nuevo') && pideGuia(a.text))),
             seguimientoEn: null,
             seguimientos: 0
         });
@@ -453,8 +476,22 @@ function createAgenteProspectos(cfg, deps = {}) {
         return siguienteVentana(base, cfg.seguimientoDesde, cfg.seguimientoHasta, (dia) => dia !== 0);
     }
 
+    /** Primer turno de quien escribió GUÍA: manda la guía tal cual y la pregunta de su negocio. Sin IA. */
+    async function turnoGuia(d, phone) {
+        const quien = prettyPhone(phone);
+        fijarEstado(d, phone, { estado: 'conversando', pendiente: false, guiaEnviada: true });
+        guardar(d);
+        if (!(await mandar(d, phone, d.chats[phone], cfg.guia))) return 'error';
+        if (!(await mandar(d, phone, d.chats[phone], cfg.preguntaGuia))) return 'error';
+        fijarEstado(d, phone, { seguimientoEn: programarSeguimiento(d.chats[phone]) });
+        guardar(d);
+        await avisar(`📩 Agente de prospectos: ${quien} pidió la GUÍA. Se la mandé y le pregunté qué negocio maneja y qué le complica.`);
+        return 'guia';
+    }
+
     async function turno(d, phone, modo) {
         const st = d.chats[phone];
+        if (modo === 'responder' && st.estado === 'nuevo' && st.pidioGuia && !st.guiaEnviada && cfg.guia) return turnoGuia(d, phone);
         const marca = st.ultimoCliente;
         const historial = (deps.history ? deps.history(phone) : []) || [];
         let decision = null;
@@ -686,7 +723,12 @@ function startAgenteProspectos(env = process.env, { evo, chatHistory, sendTelegr
     const tg = sendTelegram || require('./dailyReview').sendTelegram;
     const agente = createAgenteProspectos(cfg, {
         ai: ai || createGeminiAi({ apiKey: key, model: env.PROSPECTOS_MODELO || 'models/gemini-3.1-flash-lite' }),
-        send: (phone, text) => evo.sendText(soloDigitos(phone), text),
+        // Sin key.id Evolution no confirmó el envío: se trata como fallo (Johan recibe el aviso), no como mensaje enviado.
+        send: async (phone, text) => {
+            const r = await evo.sendText(soloDigitos(phone), String(text));
+            if (!r || !r.key) throw new Error('Evolution: el mensaje no devolvió confirmación');
+            return r;
+        },
         history: (phone) => chatHistory.getRecentMessages(phone),
         // Cartero de avisos (21 dic 2026): con CARTERO_URL el aviso pasa por el cartero (un solo canal, sin repetidos);
         // si el cartero no está, sale directo a Telegram como siempre. Nunca se pierde un aviso.
@@ -761,5 +803,5 @@ function agenteRoute(control, token, sendJson) {
 
 module.exports = {
     agenteConfig, createAgenteProspectos, startAgenteProspectos, armarPrompt, motivoParaNoMandar, normalizarDecision,
-    siguienteVentana, bogota, fileStore, memoryStore, geminiKey, createGeminiAi, horaBogota, agenteRoute, FINALES
+    siguienteVentana, bogota, fileStore, memoryStore, geminiKey, createGeminiAi, horaBogota, agenteRoute, FINALES, pideGuia, leerGuia, PREGUNTA_GUIA
 };
