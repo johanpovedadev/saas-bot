@@ -74,6 +74,7 @@ const financeStore = require('./services/financeStore');
 const financeFlow = require('./handlers/flows/finance.flow.js');
 const financeAdmin = require('./services/financeAdmin');
 const { todayInBogota } = require('./utils/financeDate');
+const PHASE = require('./utils/phases');
 
 const JID = '573000009773@telegram';
 const sent = [];
@@ -81,7 +82,8 @@ const sock = { sendMessage: async (jid, payload) => { sent.push(typeof payload =
 const ctx = { sessions: {}, mutedChats: new Set(), carts: {}, lastSent: {}, botEnabled: true, order: {}, geminiKey: null, geminiAvailable: false, productsCache: [] };
 async function send(text) {
     sent.length = 0;
-    ctx.sessions[JID] = ctx.sessions[JID] || {};
+    // FIN_MAIN: el chat ya arrancó (como en test_finance_sin_ia). Sin fase, un gasto escrito va al camino con IA.
+    ctx.sessions[JID] = ctx.sessions[JID] || { phase: PHASE.FIN_MAIN };
     await financeFlow.handle(sock, JID, text, ctx.sessions[JID], ctx);
     return sent.join('\n');
 }
@@ -91,7 +93,7 @@ async function send(text) {
         const today = todayInBogota();
         financeStore.saveFinance(JID, { name: 'Prueba', balance: 2000000, todaySpending: 0, transactions: [tx(350000, today)], loans: [], lastCheckinDate: today, firstTransactionDone: true });
         financeAdmin.registerUser(JID, 'Prueba');
-        ctx.sessions[JID] = {};
+        ctx.sessions[JID] = { phase: PHASE.FIN_MAIN };
         let r = await send('presupuesto comida 400 mil');
         assert.ok(/Listo: presupuesto de \*Comida\*/.test(r) && /88 %/.test(r), r);
         assert.deepStrictEqual(financeStore.loadFinance(JID).budgets, { Comida: 400000 }, 'queda guardado (cifrado)');
