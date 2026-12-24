@@ -67,15 +67,15 @@ ALLOW_REAL_AI=1 node scripts/probar_agente_prospectos.js --ia-real
 
 ## Cómo se prende (solo con el sí de Johan)
 
-Antes, tres cosas:
+Antes:
 
 1. **Apagar la IA de Meta del 313** (WhatsApp Business → Herramientas → la IA / mensajes automáticos). Si las dos
    quedan prendidas, el prospecto recibe dos respuestas.
 2. **Confirmar los horarios de la demo.** Por defecto: lunes a viernes de 7:00 a 8:30 p. m. o sábado de 9 a 12. Se
    cambian con `PROSPECTOS_HORARIOS_DEMO_313` en `~/lion-stack/.env`.
-3. **Escribir la oferta del piloto y los datos de pago** en `~/lion-stack/.env` (usa `\n` para un salto de línea):
+3. **(Opcional) Escribir la oferta del piloto y los datos de pago** en `~/lion-stack/.env` (usa `\n` para un salto de línea):
    `PROSPECTOS_PILOTO_313="…"` y `PROSPECTOS_PAGO_313="…"`. Sin ellos funciona igual hasta la demo, y lo demás te lo
-   pasa a ti.
+   pasa a ti. Por ahora (21 dic 2026) Johan decidió no mostrar precio, así que quedan vacíos.
 
 Y luego, en **Lion Platform** → Bots → el bot de la escucha del 313 → interruptor **Agente de prospectos**. El
 interruptor se guarda en el servidor (`data/prospectos_agente_313.json`): si lo apagas allá, un reinicio no lo prende.
@@ -91,7 +91,7 @@ También se puede desde el servidor (solo cuenta la primera vez, mientras no se 
 bash ~/lion-stack/saas-bot/deploy/oracle/escucha_313.sh prospectos=1
 ```
 
-Para apagarlo: `prospectos=0`. Variables (todas opcionales): `PROSPECTOS_SEGUIMIENTO_HORAS` (48),
+Para apagarlo, el mismo interruptor de Lion Platform. Variables (todas opcionales): `PROSPECTOS_SEGUIMIENTO_HORAS` (48),
 `PROSPECTOS_MAX_SEGUIMIENTOS` (1), `PROSPECTOS_MAX_RESPUESTAS` (20), `PROSPECTOS_POST_DEMO_HORAS` (2), `PROSPECTOS_PALABRAS`
 (agente, lion, video, citas, bot, fundador), `PROSPECTOS_IGNORAR` (números que nunca contesta).
 
