@@ -7,6 +7,10 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ### Agregado
 
+- **Interruptor del agente de prospectos para Lion Platform** (Johan, 23 dic 2026: "que pueda entrar y prenderlo
+  desde allí"). La escucha del 313 responde `GET/POST /agente-prospectos` con el mismo token de `/status` y la misma
+  forma que `/grupos` del lector de grupos (`{ok, disponible, prendido, motivo}`). El estado se guarda y sobrevive
+  reinicios; si falta la llave de IA, el Telegram o Evolution, queda "no disponible" con el motivo. Sigue apagado.
 - **Cada bot de Evolution en su propio contenedor** (Johan, 22 dic 2026: "cada uno va a ir en su docker"). Plantilla
   `deploy/oracle/stack/docker-compose.bot-evolution.yml` (256 MB, sin Chrome) y `deploy/oracle/bot_evolution.sh
   <clave> <instancia> <puerto> [número]`, que revisa que el negocio no esté ya corriendo y que el puerto esté

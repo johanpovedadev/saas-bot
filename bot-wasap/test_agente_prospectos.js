@@ -104,15 +104,16 @@ const R = {
     console.log('\n1) Apagado por defecto');
     {
         check(A.agenteConfig({}).enabled === false, 'sin PROSPECTOS_AGENTE no está prendido');
-        check(A.startAgenteProspectos({}, {}) === null, 'startAgenteProspectos devuelve null si está apagado');
+        check(A.startAgenteProspectos({}, {}).disponible === false, 'sin llave, Telegram ni Evolution: queda "no disponible"');
         const cfg = A.agenteConfig({});
         let llamadas = 0;
         const ag = A.createAgenteProspectos(cfg, { ai: async () => { llamadas++; return R.preguntaNegocio; }, send: async () => { llamadas++; }, store: A.memoryStore() });
         await ag.onMessage({ kind: 'message', phone: PHONE, fromMe: false, text: 'Hola, vi el video del león' });
         await ag.tick();
         check(llamadas === 0, 'apagado: ni llama a la IA ni manda nada');
-        check(A.startAgenteProspectos({ PROSPECTOS_AGENTE: '1' }, { evo: { sendText() {} }, chatHistory: { getRecentMessages: () => [] }, ai: async () => null }) === null,
-            'prendido pero sin Telegram para avisar: no arranca (falla cerrado)');
+        const sinTg = A.startAgenteProspectos({ PROSPECTOS_AGENTE: '1' }, { evo: { sendText() {} }, chatHistory: { getRecentMessages: () => [] }, ai: async () => null });
+        check(sinTg.disponible === false && /Telegram/.test(sinTg.motivo) && sinTg.cambiarInterruptor(true).ok === false,
+            'prendido pero sin Telegram para avisar: no disponible y no se deja prender (falla cerrado)');
     }
 
     console.log('\n2) Prospecto nuevo del video: espera, junta los mensajes y contesta una vez');
@@ -474,6 +475,60 @@ const R = {
         m.avanzar(5 * 24 * HORA); await m.tick();
         check(m.enviados.length === n && m.avisos.some((x) => /más adelante/.test(x)), 'no le vuelve a escribir y Johan queda enterado');
         check(A.horaBogota('2026-12-22T19:00') === Date.UTC(2026, 11, 23, 0, 0) && A.horaBogota('el martes') === null, 'lee la hora de la demo en hora de Bogotá (y si no la entiende, null)');
+    }
+
+    console.log('\n23) Interruptor de Lion Platform');
+    {
+        const http = require('http');
+        const { sendJson } = require('./lion-readonly-server');
+        const store = A.memoryStore();
+        const evo = { sendText: async () => ({ key: { id: 'X' } }) };
+        const deps = { evo, chatHistory: { getRecentMessages: () => [] }, ai: async () => R.preguntaNegocio, sendTelegram: async () => true, store };
+        const env = { ESCUCHA_TELEGRAM_TOKEN: 't', ESCUCHA_TELEGRAM_CHAT: 'c' };
+        const ctl = A.startAgenteProspectos(env, deps);
+        check(ctl.disponible === true && ctl.estadoInterruptor().prendido === false, 'por defecto arranca apagado');
+        const r1 = ctl.cambiarInterruptor(true, 'Johan desde Lion Platform');
+        check(r1.ok && r1.prendido === true && store.load().interruptor.por === 'Johan desde Lion Platform', 'se prende y queda anotado quién lo prendió');
+        const ctl2 = A.startAgenteProspectos(env, deps);
+        check(ctl2.estadoInterruptor().prendido === true, 'después de un reinicio sigue prendido (se guardó)');
+        ctl2.cambiarInterruptor(false);
+        const ctl3 = A.startAgenteProspectos({ ...env, PROSPECTOS_AGENTE: '1' }, deps);
+        check(ctl3.estadoInterruptor().prendido === false, 'si lo apagaste en Lion Platform, PROSPECTOS_AGENTE=1 no lo vuelve a prender al reiniciar');
+        check(ctl3.cambiarInterruptor('sí').ok === false, 'solo acepta true o false');
+        const r0 = await ctl3.onMessage({ kind: 'message', phone: PHONE, fromMe: false, text: 'Hola, vi el video del agente' });
+        check(r0 === null, 'apagado: no hace nada con los mensajes');
+        const ctl4 = A.startAgenteProspectos({ ...env, PROSPECTOS_AGENTE: '1' }, { ...deps, store: A.memoryStore() });
+        check(ctl4.estadoInterruptor().prendido === true, 'la primera vez, PROSPECTOS_AGENTE=1 lo arranca prendido');
+
+        // La ruta del control-plane (mismo token que /status).
+        const ruta = A.agenteRoute(ctl3, 'tok', sendJson);
+        const server = http.createServer(async (req, res) => {
+            const url = new URL(req.url, 'http://x');
+            if (!(await ruta(req, res, url))) sendJson(res, 404, { ok: false });
+        });
+        await new Promise((r) => server.listen(0, '127.0.0.1', r));
+        const port = server.address().port;
+        const pedir = (method, body, token = 'tok', p = '/agente-prospectos') => new Promise((resolve) => {
+            const data = body ? JSON.stringify(body) : null;
+            const req = http.request({ host: '127.0.0.1', port, path: p, method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' } }, (res) => {
+                let t = ''; res.on('data', (c) => { t += c; }); res.on('end', () => resolve({ status: res.statusCode, body: JSON.parse(t || '{}') }));
+            });
+            if (data) req.write(data);
+            req.end();
+        });
+        let r = await pedir('GET', null, 'malo');
+        check(r.status === 401, 'sin el token correcto: 401');
+        r = await pedir('GET');
+        check(r.status === 200 && r.body.disponible === true && r.body.prendido === false && typeof r.body.chats === 'object', 'GET dice si está disponible, prendido y cuántos chats hay');
+        r = await pedir('POST', { prendido: true, by: 'johan@lion' });
+        check(r.status === 200 && r.body.prendido === true && ctl3.estadoInterruptor().prendido === true, 'POST {prendido:true} lo prende');
+        r = await pedir('POST', { prendido: 'x' });
+        check(r.status === 400, 'POST con algo que no es true/false: 400');
+        r = await pedir('GET', null, 'tok', '/otra');
+        check(r.status === 404, 'otras rutas siguen de largo');
+        server.close();
+        const noDisp = A.agenteRoute(A.startAgenteProspectos({}, {}), 'tok', sendJson);
+        check(typeof noDisp === 'function', 'la ruta también existe cuando no está disponible (para mostrar el motivo)');
     }
 
     console.log(`\n${total - fallas}/${total} pruebas pasaron`);

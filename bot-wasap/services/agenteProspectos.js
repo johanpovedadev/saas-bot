@@ -59,6 +59,8 @@ function soloDigitos(jid) {
 
 function agenteConfig(env = process.env) {
     return {
+        // Cómo arranca la PRIMERA vez. Después manda el interruptor de Lion Platform, que se guarda en el almacén
+        // (data/prospectos_agente_313.json) y sobrevive reinicios: si Johan lo apagó allá, un reinicio no lo prende.
         enabled: env.PROSPECTOS_AGENTE === '1',
         // Lo que Johan propone para la demo. La IA ofrece dos opciones de aquí; Johan confirma la hora exacta.
         horariosDemo: String(env.PROSPECTOS_HORARIOS_DEMO || 'lunes a viernes entre 7:00 y 8:30 p. m., o sábado entre 9:00 a. m. y 12:00 m.'),
@@ -309,6 +311,27 @@ function createAgenteProspectos(cfg, deps = {}) {
     const guardCtx = {};
     let ocupado = false;
 
+    // ---- Interruptor (Lion Platform, 23 dic 2026) ----
+    function prendido() {
+        const d = store.load() || {};
+        return typeof d.prendido === 'boolean' ? d.prendido : cfg.enabled === true;
+    }
+    function prender(on, quien = 'lion-platform') {
+        const d = datos();
+        d.prendido = on === true;
+        d.interruptor = { por: String(quien || '').slice(0, 80), en: new Date(now()).toISOString() };
+        store.save(d);
+        return prendido();
+    }
+    function resumen() {
+        const cuenta = {};
+        for (const st of Object.values(datos().chats || {})) {
+            const e = (st && st.estado) || 'nuevo';
+            cuenta[e] = (cuenta[e] || 0) + 1;
+        }
+        return cuenta;
+    }
+
     function datos() {
         const d = store.load() || {};
         if (!d.chats) d.chats = {};
@@ -328,7 +351,7 @@ function createAgenteProspectos(cfg, deps = {}) {
 
     /** Recibe una acción del escucha ({kind:'message', phone, fromMe, text, id}). */
     async function onMessage(a) {
-        if (!cfg.enabled || !a || a.kind !== 'message' || !a.phone) return null;
+        if (!prendido() || !a || a.kind !== 'message' || !a.phone) return null;
         if (cfg.ignorar.has(soloDigitos(a.phone))) return null;
         const d = datos();
         const st = d.chats[a.phone];
@@ -554,7 +577,7 @@ function createAgenteProspectos(cfg, deps = {}) {
 
     /** Revisa lo pendiente: respuestas que ya toca mandar y seguimientos de 2 días. Se llama cada 15 s. */
     async function tick() {
-        if (!cfg.enabled || ocupado) return [];
+        if (!prendido() || ocupado) return [];
         ocupado = true;
         const hechos = [];
         try {
@@ -601,7 +624,7 @@ function createAgenteProspectos(cfg, deps = {}) {
         return (datos().chats || {})[phone] || null;
     }
 
-    return { onMessage, tick, estado, _guardCtx: guardCtx };
+    return { onMessage, tick, estado, prendido, prender, resumen, _guardCtx: guardCtx };
 }
 
 // ---- IA real (Gemini) y arranque en la escucha ----------------------------------------------------------------------
@@ -631,18 +654,35 @@ function createGeminiAi({ apiKey, model = 'models/gemini-3.1-flash-lite', timeou
 }
 
 /**
- * Arranca el agente dentro de la escucha. Devuelve null si está apagado (PROSPECTOS_AGENTE distinto de 1) o si falta
- * algo (falla cerrado: sin llave de IA o sin Telegram no contesta a nadie).
+ * Arranca el agente dentro de la escucha y devuelve su CONTROL (el interruptor de Lion Platform):
+ *   { disponible, motivo, onMessage(a), tick(), estadoInterruptor(), cambiarInterruptor(prendido, quien) }.
+ * Si le falta algo (llave de IA, Telegram para avisarle a Johan, Evolution), queda "no disponible": no contesta a nadie
+ * y Lion Platform muestra por qué (falla cerrado). Prendido o apagado lo decide el interruptor guardado; la primera vez,
+ * PROSPECTOS_AGENTE=1.
  */
-function startAgenteProspectos(env = process.env, { evo, chatHistory, sendTelegram, ai } = {}) {
+function startAgenteProspectos(env = process.env, { evo, chatHistory, sendTelegram, ai, store } = {}) {
     const cfg = agenteConfig(env);
-    if (!cfg.enabled) return null;
     const token = env.ESCUCHA_TELEGRAM_TOKEN || env.HERMES_BOT_TOKEN || '';
     const chatId = env.ESCUCHA_TELEGRAM_CHAT || env.HERMES_CHAT_ID || '';
-    const key = geminiKey(env);
-    if (!ai && !key) { console.warn('[agente-prospectos] PROSPECTOS_AGENTE=1 pero no hay GEMINI_API_KEY: apagado'); return null; }
-    if (!token || !chatId) { console.warn('[agente-prospectos] PROSPECTOS_AGENTE=1 pero falta Telegram para avisarle a Johan: apagado'); return null; }
-    if (!evo || typeof evo.sendText !== 'function') { console.warn('[agente-prospectos] sin cliente de Evolution: apagado'); return null; }
+    const key = ai ? 'simulada' : geminiKey(env);
+    let motivo = null;
+    if (!key) motivo = 'falta la llave de IA (GEMINI_API_KEY en bot-wasap/.env)';
+    else if (!token || !chatId) motivo = 'falta el Telegram para avisarte (ESCUCHA_TELEGRAM_TOKEN y ESCUCHA_TELEGRAM_CHAT)';
+    else if (!evo || typeof evo.sendText !== 'function') motivo = 'falta la conexión con Evolution';
+
+    if (motivo) {
+        if (cfg.enabled) console.warn(`[agente-prospectos] PROSPECTOS_AGENTE=1 pero ${motivo}: queda apagado`);
+        const nada = async () => null;
+        return {
+            disponible: false,
+            motivo,
+            onMessage: nada,
+            tick: async () => [],
+            estadoInterruptor: () => ({ disponible: false, prendido: false, motivo }),
+            cambiarInterruptor: () => ({ ok: false, status: 409, error: motivo, ...{ disponible: false, prendido: false, motivo } })
+        };
+    }
+
     const tg = sendTelegram || require('./dailyReview').sendTelegram;
     const agente = createAgenteProspectos(cfg, {
         ai: ai || createGeminiAi({ apiKey: key, model: env.PROSPECTOS_MODELO || 'models/gemini-3.1-flash-lite' }),
@@ -654,14 +694,72 @@ function startAgenteProspectos(env = process.env, { evo, chatHistory, sendTelegr
             { agente: env.CARTERO_AGENTE_PROSPECTOS || 'agente-prospectos-313', prioridad: 'urgente', texto: text },
             { fallback: (t) => tg(t, { token, chatId }), env }
         )).ok,
-        store: fileStore(cfg.storePath)
+        store: store || fileStore(cfg.storePath)
     });
     setInterval(() => { agente.tick().catch((e) => console.error('[agente-prospectos] tick:', e.message)); }, 15 * 1000).unref();
-    console.log(`[agente-prospectos] PRENDIDO: contesta solo conversaciones nuevas de prospectos; seguimiento a las ${cfg.seguimientoHoras} h`);
-    return agente;
+    console.log(`[agente-prospectos] listo, ${agente.prendido() ? 'PRENDIDO' : 'apagado'} (se prende y apaga desde Lion Platform)`);
+
+    const estadoInterruptor = () => ({ disponible: true, prendido: agente.prendido(), motivo: null, chats: agente.resumen() });
+    return {
+        disponible: true,
+        motivo: null,
+        onMessage: (a) => agente.onMessage(a),
+        tick: () => agente.tick(),
+        estado: (p) => agente.estado(p),
+        estadoInterruptor,
+        cambiarInterruptor: (on, quien) => {
+            if (typeof on !== 'boolean') return { ok: false, status: 400, error: 'prendido debe ser true o false' };
+            const antes = agente.prendido();
+            agente.prender(on, quien);
+            if (antes !== on) console.log(`[agente-prospectos] ${on ? 'PRENDIDO' : 'apagado'} por ${quien || 'lion-platform'}`);
+            return { ok: true, ...estadoInterruptor() };
+        }
+    };
+}
+
+function bearerOk(req, token) {
+    if (!token) return false;
+    const m = /^Bearer\s+(.+)$/i.exec(req.headers['authorization'] || '');
+    return !!m && m[1].trim() === token;
+}
+
+function leerCuerpo(req, max = 16 * 1024) {
+    return new Promise((resolve) => {
+        let size = 0;
+        const chunks = [];
+        req.on('data', (c) => { size += c.length; if (size <= max) chunks.push(c); });
+        req.on('end', () => {
+            if (size > max) return resolve(null);
+            try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')); } catch (_) { resolve(null); }
+        });
+        req.on('error', () => resolve(null));
+    });
+}
+
+/**
+ * Ruta del interruptor en el control-plane de la escucha (mismo token que /status), con la misma forma que /grupos del
+ * lector de grupos: GET /agente-prospectos → {ok, disponible, prendido, motivo, chats}; POST {"prendido": true|false}.
+ * Devuelve true si respondió.
+ */
+function agenteRoute(control, token, sendJson) {
+    return async (req, res, url) => {
+        if (url.pathname !== '/agente-prospectos') return false;
+        if (!bearerOk(req, token)) { sendJson(res, 401, { ok: false, error: 'unauthorized' }); return true; }
+        if (req.method === 'GET') { sendJson(res, 200, { ok: true, ...control.estadoInterruptor() }); return true; }
+        if (req.method === 'POST') {
+            const body = await leerCuerpo(req);
+            if (!body) { sendJson(res, 400, { ok: false, error: 'bad_json' }); return true; }
+            const r = control.cambiarInterruptor(body.prendido, String(body.by || 'lion-platform').slice(0, 80));
+            const { status, ...resto } = r;
+            sendJson(res, r.ok ? 200 : status || 500, resto);
+            return true;
+        }
+        sendJson(res, 405, { ok: false, error: 'method_not_allowed' });
+        return true;
+    };
 }
 
 module.exports = {
     agenteConfig, createAgenteProspectos, startAgenteProspectos, armarPrompt, motivoParaNoMandar, normalizarDecision,
-    siguienteVentana, bogota, fileStore, memoryStore, geminiKey, createGeminiAi, horaBogota, FINALES
+    siguienteVentana, bogota, fileStore, memoryStore, geminiKey, createGeminiAi, horaBogota, agenteRoute, FINALES
 };

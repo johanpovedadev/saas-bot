@@ -1,6 +1,6 @@
 # Agente de prospectos del 313 (20 dic 2026)
 
-**Estado: APAGADO.** Se prende solo cuando Johan diga que sí (ver "Cómo se prende").
+**Estado: APAGADO.** Se prende y apaga desde **Lion Platform**, en la tarjeta del bot de la escucha del 313 (ver "Cómo se prende").
 
 ## En fácil
 
@@ -50,7 +50,7 @@ Lo que **no** hace:
   puerta*.
 - Si la IA falla o devuelve algo raro, **no sale nada** y Johan recibe el aviso con el último mensaje. Nunca se pierde
   un chat.
-- Pruebas: `test_agente_prospectos.js` (92 casos, IA simulada, sin red).
+- Pruebas: `test_agente_prospectos.js` (105 casos, IA simulada, sin red).
 
 ## Probarlo sin WhatsApp
 
@@ -77,7 +77,15 @@ Antes, tres cosas:
    `PROSPECTOS_PILOTO_313="…"` y `PROSPECTOS_PAGO_313="…"`. Sin ellos funciona igual hasta la demo, y lo demás te lo
    pasa a ti.
 
-Y en el servidor:
+Y luego, en **Lion Platform** → Bots → el bot de la escucha del 313 → interruptor **Agente de prospectos**. El
+interruptor se guarda en el servidor (`data/prospectos_agente_313.json`): si lo apagas allá, un reinicio no lo prende.
+Si Lion Platform dice "no disponible", muestra qué falta (la llave de IA, el Telegram para avisarte o Evolution).
+
+Por dentro, Lion Platform llama a la escucha con el mismo token de `/status`:
+`GET /agente-prospectos` → `{ok, disponible, prendido, motivo, chats}` y `POST /agente-prospectos {"prendido": true|false}`.
+Es la misma forma que `/grupos` del lector de grupos, así los dos interruptores quedan juntos.
+
+También se puede desde el servidor (solo cuenta la primera vez, mientras no se haya tocado el interruptor):
 
 ```
 bash ~/lion-stack/saas-bot/deploy/oracle/escucha_313.sh prospectos=1
