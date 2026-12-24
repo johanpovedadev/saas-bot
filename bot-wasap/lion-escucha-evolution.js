@@ -33,14 +33,15 @@ const { mapEvolutionEvent } = require('./lion-readonly-evolution-map');
 const { evolutionConfig, createEvolutionClient } = require('./services/evolutionClient');
 const { startEscuchaAlerts } = require('./services/escuchaAlerts');
 const { startGruposLector, gruposRoute } = require('./services/gruposLector');
-const { startAgenteProspectos } = require('./services/agenteProspectos');
+const { startAgenteProspectos, agenteRoute } = require('./services/agenteProspectos');
 
 const MAX_BODY = 5 * 1024 * 1024;
 
-/** Junta varias rutas extra: la primera que responde gana. */
+/** Junta varias rutas extra: la primera que responde gana. Una ruta vacía (null) se salta. */
 function conRutas(rutas) {
+    const lista = rutas.filter(Boolean);
     return async (req, res, url) => {
-        for (const r of rutas) if (await r(req, res, url)) return true;
+        for (const r of lista) if (await r(req, res, url)) return true;
         return false;
     };
 }
@@ -121,16 +122,18 @@ function main(env = process.env) {
     check();
     setInterval(check, 60 * 1000).unref();
 
-    // Agente de prospectos (apagado salvo PROSPECTOS_AGENTE=1). Devuelve null si está apagado o le falta algo.
+    // Agente de prospectos: siempre se carga, pero solo contesta si su interruptor está prendido.
+    // Se prende y apaga desde Lion Platform (GET/POST /agente-prospectos, mismo token que /status).
     let agente = null;
     try { agente = startAgenteProspectos(env, { evo, chatHistory }); } catch (e) { console.error('[agente-prospectos] no arrancó:', e.message); }
+    const rutaAgente = agente ? agenteRoute(agente, cfg.token, sendJson) : null;
 
     startReadOnlyStatusServer({
         cfg,
         state: () => ({ connected, pairing: null }),
         leads: () => leadsTracker.getAllLeads(),
         messages: (phone) => chatHistory.getRecentMessages(phone),
-        extra: conRutas([gruposRoute(() => grupos, cfg.token), webhookRoute(webhookToken, (actions, body) => {
+        extra: conRutas([gruposRoute(() => grupos, cfg.token), rutaAgente, webhookRoute(webhookToken, (actions, body) => {
             const n = applyActions(actions);
             if (grupos) grupos.onWebhook(body).catch((e) => console.error('[grupos] no pude anotar:', e.message));
             // Avisos a Telegram (MAC y GUÍA al instante; sin respuesta a los 15 min si escribió una persona). Solo avisan.
@@ -148,11 +151,11 @@ function main(env = process.env) {
         const { dirs } = require('./services/whatsappStatusPoster');
         startBlogStatusFeeder({ env, statusRoot: dirs(env.STATUS_KEY || 'service_store_vip').root });
     }
-    console.log(`[escucha-evolution] ${cfg.botName}: escuchando la instancia ${evo.instance} — ${agente ? 'solo lectura + agente de prospectos PRENDIDO' : 'solo lectura'}.`);
+    console.log(`[escucha-evolution] ${cfg.botName}: escuchando la instancia ${evo.instance} — ${agente && agente.disponible && agente.estadoInterruptor().prendido ? 'solo lectura + agente de prospectos PRENDIDO' : 'solo lectura'}.`);
 }
 
 process.on('unhandledRejection', (r) => console.error('[escucha-evolution] promesa rechazada:', r && r.stack ? r.stack : r));
 
 if (require.main === module) main();
 
-module.exports = { applyActions, webhookRoute, main };
+module.exports = { applyActions, webhookRoute, conRutas, main };

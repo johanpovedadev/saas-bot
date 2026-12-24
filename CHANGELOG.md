@@ -7,6 +7,10 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ### Agregado
 
+- **Interruptor del agente de prospectos para Lion Platform** (Johan, 23 dic 2026: "que pueda entrar y prenderlo
+  desde allí"). La escucha del 313 responde `GET/POST /agente-prospectos` con el mismo token de `/status` y la misma
+  forma que `/grupos` del lector de grupos (`{ok, disponible, prendido, motivo}`). El estado se guarda y sobrevive
+  reinicios; si falta la llave de IA, el Telegram o Evolution, queda "no disponible" con el motivo. Sigue apagado.
 - **Lector de grupos de la escucha** (Johan, 23 dic 2026: "que me saquen esos datos importantes"). La escucha por
   Evolution lee **todos los grupos** ("la idea es que miren todos los grupos"), menos los de `GRUPOS_EXCLUIR_313`,
   cifrados, sin teléfonos ni autor, por 7 días, y una vez al día (17:45) la IA saca **primero las ofertas** (trabajo y oportunidades, "lo más importante" según
