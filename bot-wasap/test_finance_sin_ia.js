@@ -87,7 +87,8 @@ async function send(jid, text) {
         r = await send(OLD, 'menu');
         assert.ok(!/🎙️/.test(r), `el menú no ofrece audio: ${r}`);
         assert.ok(!financeNews.pendingNews({ lastNewsSeen: '' }, { withAi: false }).some((i) => /audio/.test(i.text)), 'las novedades no prometen el audio');
-        assert.ok(financeNews.pendingNews({ lastNewsSeen: '' }).some((i) => /audio/.test(i.text)), 'con IA sí');
+        // La novedad del audio es de la 1.9.0; las versiones nuevas la sacaron del top 3, por eso se mira esa versión.
+        assert.ok(financeNews.pendingNews({ lastNewsSeen: '' }, { news: financeNews.NEWS.filter((v) => v.id === '1.9.0') }).some((i) => /audio/.test(i.text)), 'con IA sí');
         assert.strictEqual(aiCalls, 0, 'nunca se llamó a la IA');
         console.log('OK: el menú no ofrece audios, las novedades no los prometen y nunca se llamó a la IA');
 

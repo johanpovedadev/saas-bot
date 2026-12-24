@@ -556,4 +556,4 @@ function fallbackInterpret(message, userSession) {
 }
 
 module.exports = {
-    AUDIO_PROMPT, MEDIA, PENDING_PHOTO_TTL_MS, interpret, interpretAudio, interpretImage, categorizeExpense, fallbackInterpret, modeloFinanzas };
+    AUDIO_PROMPT, MEDIA, PENDING_PHOTO_TTL_MS, interpret, interpretAudio, interpretImage, categorizeExpense, categorizeIncome, fallbackInterpret, modeloFinanzas };

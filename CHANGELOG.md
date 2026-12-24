@@ -7,6 +7,20 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ### Agregado
 
+- **Leo: tres ideas de Kebo** (Johan, 23 dic 2026: "actualiza leo con esos temas"). Kebo es una app de finanzas de
+  código abierto (kebo-ai/kebo, Apache 2.0); se tomaron ideas, no código. Novedad 1.13.0 en el informe de la noche.
+  - **Presupuesto por categoría**: _presupuesto comida 400 mil_, _mis presupuestos_, _quitar presupuesto comida_, sin
+    IA y también en el plan Gratis. Barra del mes (en modo privado solo el porcentaje) y un aviso, una sola vez, al
+    80 % y al 100 %, sin culpa. Se guarda cifrado. `services/financeBudgets.js`, prueba `test_finance_presupuestos.js`.
+  - **Biblioteca de Leo**: 9 fichas para aprender de plata (fondo de emergencia, 50/30/20, CDT, interés compuesto,
+    salir de deudas, ahorrar con poco, gastos hormiga, vivienda, mentalidad) en `bot-wasap/config/leo-biblioteca/`.
+    _aprender_, _enseñame de deudas_ o _¿qué es un CDT?_ responden con la ficha tal cual, con el aviso de que Leo no es
+    asesor financiero. Con IA, la herramienta `aprender` solo escoge la ficha (no redacta). Johan puede sumar las suyas
+    copiando una (README de la carpeta). `services/financeLibrary.js`, prueba `test_finance_biblioteca.js`.
+  - **Categorías de una lista cerrada**: la IA escoge la categoría de la lista (`enum`); si escribe otra
+    ("Alimentación"), se traduce, y si no se puede, se usan las palabras clave. Lo que el usuario le enseñó a Leo para
+    un comercio gana. `services/financeCategories.js`, prueba `test_finance_categorias.js`.
+
 - **Interruptor del agente de prospectos para Lion Platform** (Johan, 23 dic 2026: "que pueda entrar y prenderlo
   desde allí"). La escucha del 313 responde `GET/POST /agente-prospectos` con el mismo token de `/status` y la misma
   forma que `/grupos` del lector de grupos (`{ok, disponible, prendido, motivo}`). El estado se guarda y sobrevive
