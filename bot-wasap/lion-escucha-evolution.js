@@ -21,6 +21,7 @@
  *   LION_READONLY_HOST           por defecto 127.0.0.1 (solo el mismo servidor)
  *   EVOLUTION_URL / EVOLUTION_APIKEY / EVOLUTION_INSTANCE
  *   STATUS_ENABLED=1, STATUS_KEY (carpeta data/estados/<STATUS_KEY>, por defecto service_store_vip)
+ *   GRUPOS_LEER (23 dic 2026)    grupos elegidos para el resumen diario (services/gruposLector.js). Vacío = apagado.
  */
 
 const leadsTracker = require('./lion-leads-readonly');
@@ -31,9 +32,18 @@ const { startReadOnlyStatusServer, sendJson } = require('./lion-readonly-server'
 const { mapEvolutionEvent } = require('./lion-readonly-evolution-map');
 const { evolutionConfig, createEvolutionClient } = require('./services/evolutionClient');
 const { startEscuchaAlerts } = require('./services/escuchaAlerts');
+const { startGruposLector, gruposRoute } = require('./services/gruposLector');
 const { startAgenteProspectos } = require('./services/agenteProspectos');
 
 const MAX_BODY = 5 * 1024 * 1024;
+
+/** Junta varias rutas extra: la primera que responde gana. */
+function conRutas(rutas) {
+    return async (req, res, url) => {
+        for (const r of rutas) if (await r(req, res, url)) return true;
+        return false;
+    };
+}
 
 /** Aplica las acciones del webhook al historial y a los leads. Separado para probarlo sin servidor. */
 function applyActions(actions, deps = { leadsTracker, chatHistory }) {
@@ -101,6 +111,8 @@ function main(env = process.env) {
     }
 
     const alerts = startEscuchaAlerts(env);
+    // Lector de grupos (23 dic 2026): solo los grupos de GRUPOS_LEER; resumen diario por el cartero. Apagado si está vacío.
+    const grupos = startGruposLector(env, { evo });
 
     let connected = false;
     const check = async () => {
@@ -118,13 +130,14 @@ function main(env = process.env) {
         state: () => ({ connected, pairing: null }),
         leads: () => leadsTracker.getAllLeads(),
         messages: (phone) => chatHistory.getRecentMessages(phone),
-        extra: webhookRoute(webhookToken, (actions) => {
+        extra: conRutas([gruposRoute(() => grupos, cfg.token), webhookRoute(webhookToken, (actions, body) => {
             const n = applyActions(actions);
+            if (grupos) grupos.onWebhook(body).catch((e) => console.error('[grupos] no pude anotar:', e.message));
             // Avisos a Telegram (MAC y GUÍA al instante; sin respuesta a los 15 min si escribió una persona). Solo avisan.
             if (alerts) for (const a of actions) alerts.onMessage(a).catch(() => {});
             if (agente) for (const a of actions) agente.onMessage(a).catch((e) => console.error('[agente-prospectos]', e.message));
             return n;
-        })
+        })]),
     }, { host: env.LION_READONLY_HOST || '127.0.0.1' });
 
     if (env.STATUS_ENABLED === '1') {
