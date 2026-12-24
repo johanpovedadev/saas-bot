@@ -12,6 +12,7 @@
     { "name": "bot-pilates-clientas", "project": "saas-bot", "port": 8103, "env": "LION_STATUS_PORT" },
     { "name": "bot-prueba-evolution", "project": "saas-bot", "port": 8104, "env": "LION_STATUS_PORT (también recibe el webhook de Evolution: /evolution/<EVOLUTION_WEBHOOK_TOKEN>)" },
     { "name": "cartero", "project": "saas-bot", "port": 8105, "env": "CARTERO_PORT (avisos a Telegram, solo Oracle, 127.0.0.1)" },
+    { "name": "bot-demo-odontologia", "project": "saas-bot", "port": 8106, "env": "LION_STATUS_PORT" },
     { "name": "admin-panel", "project": "saas-bot", "port": 4000, "env": "PORT (admin-panel/.env)" },
     { "name": "agentes-redes", "project": "AGentVents", "port": 3100, "env": "SOCIAL_WEBHOOK_PORT", "manual": true },
     { "name": "social-bot", "project": "AGentVents (social-bot/)", "port": 8300, "env": "PORT", "manual": true },
