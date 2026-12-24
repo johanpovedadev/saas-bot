@@ -58,7 +58,7 @@ const ONLY = (process.argv.find((a) => a.startsWith('--only=')) || '').slice('--
 // --changed: corre solo lo que tocan los cambios contra develop (los de Hermes/OpenCode llegan sin commit).
 // Si TODO lo que cambió es de Leo (finance), corre solo las pruebas de Leo (~2 min en vez de ~25); si no, la suite completa.
 const CHANGED = process.argv.includes('--changed');
-const LEO_FILE = /(^|\/)(test_finance[^/]*\.js|services\/finance[^/]*\.js|utils\/finance[^/]*\.js|handlers\/flows\/finance\.flow\.js|docs\/LEO_MAPA\.md)$/;
+const LEO_FILE = /(^|\/)(test_finance[^/]*\.js|services\/finance[^/]*\.js|utils\/finance[^/]*\.js|handlers\/flows\/finance\.flow\.js|docs\/LEO_MAPA\.md|config\/leo-biblioteca\/[^/]*\.md)$/;
 function changedFiles() {
     const { execSync } = require('child_process');
     const run = (cmd) => { try { return execSync(cmd, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch (e) { return null; } };
