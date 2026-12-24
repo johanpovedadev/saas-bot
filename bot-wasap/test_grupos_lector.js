@@ -45,10 +45,10 @@ function iaSimulada(prompts) {
     };
 }
 
-function setup({ lista = 'tribu ia bogota, 120363000000000003@g.us', withJuez = true } = {}) {
+function setup({ lista = 'tribu ia bogota, 120363000000000003@g.us', withJuez = true, extraEnv = {}, evoLlamadas = null } = {}) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'grupos-test-'));
     let t = Date.UTC(2026, 11, 23, 15, 0, 0); // 10:00 a. m. en Bogotá
-    const cfg = g.gruposConfig({ GRUPOS_LEER: lista, GRUPOS_DB_PATH: path.join(dir, 'g.db'), LION_READONLY_BOT_NAME: '313' });
+    const cfg = g.gruposConfig({ GRUPOS_LEER: lista, GRUPOS_DB_PATH: path.join(dir, 'g.db'), LION_READONLY_BOT_NAME: '313', ...extraEnv });
     const store = g.openGruposStore(cfg.dbPath, { now: () => t });
     const sent = [];
     const prompts = [];
@@ -57,6 +57,7 @@ function setup({ lista = 'tribu ia bogota, 120363000000000003@g.us', withJuez = 
         juez: withJuez ? iaSimulada(prompts) : undefined,
         send: async (texto) => { sent.push(texto); return true; },
         fetchGroups: async () => GRUPOS,
+        setGroupsIgnore: evoLlamadas ? async (ignore) => { evoLlamadas.push(ignore); } : null,
         now: () => t
     });
     return { lector, store, sent, prompts, cfg, advance: (min) => { t += min * 60000; }, now: () => t };
@@ -102,7 +103,7 @@ function setup({ lista = 'tribu ia bogota, 120363000000000003@g.us', withJuez = 
         const texto = s.sent[0];
         check(texto.startsWith('Grupos de 313: 2 mensajes en 2 grupos.'), 'dice cuántos mensajes y grupos');
         check(texto.indexOf('Oferta de trabajo') > 0 && texto.indexOf('Oferta de trabajo') < texto.indexOf('Posible cliente'), 'las ofertas de trabajo van primero (lo que más le importa)');
-        check(texto.indexOf('Posible cliente') < texto.indexOf('Herramienta'), 'después los clientes, antes que las herramientas');
+        check(texto.indexOf('Posible cliente') < texto.indexOf('Tecnología nueva'), 'después los clientes, antes que las herramientas');
         check(/Islas del Rosario/.test(s.prompts[0]) && /LionCore/.test(s.prompts[0]), 'busca clientes para todos sus negocios, no solo los bots');
         check(!/0456/.test(texto) && texto.includes('[teléfono]'), 'saca el teléfono que puso la IA');
         check(!s.prompts[0].includes('573000000001'), 'a la IA no le llegan teléfonos');
@@ -136,6 +137,52 @@ function setup({ lista = 'tribu ia bogota, 120363000000000003@g.us', withJuez = 
         await s.lector.onWebhook(upsert(TRIBU, 'Hola', { id: 'x' }));
         const r = await s.lector.resumen();
         check(r.enviado && /Sin IA no pude resumir/.test(r.texto), 'sin IA avisa que no pudo resumir');
+        s.store.close();
+    }
+
+    console.log('Todos los grupos e interruptor (Lion Platform)');
+    {
+        const evo = [];
+        const s = setup({ lista: 'todos', extraEnv: { GRUPOS_EXCLUIR: 'familia' }, evoLlamadas: evo });
+        check(s.cfg.todos && s.lector.prendido(), 'con "todos" queda prendido por defecto');
+        await s.lector.onWebhook(upsert(TRIBU, 'uno', { id: 't1' }));
+        await s.lector.onWebhook(upsert(PYTHON, 'dos', { id: 't2' }));
+        await s.lector.onWebhook(upsert(FAMILIA, 'tres', { id: 't3' }));
+        check(s.store._raw().length === 2, 'lee todos los grupos menos los excluidos (Familia)');
+        const r = await s.lector.prender(false);
+        check(!r.prendido && !s.lector.prendido() && evo[0] === true, 'apagar: deja de leer y le dice a Evolution que ignore grupos');
+        await s.lector.onWebhook(upsert(TRIBU, 'cuatro', { id: 't4' }));
+        check(s.store._raw().length === 2, 'apagado no guarda nada');
+        s.advance(9 * 60);
+        check((await s.lector.tick()) === null && s.sent.length === 0, 'apagado no manda resumen');
+        await s.lector.prender(true);
+        check(s.lector.prendido() && evo[1] === false, 'prender: vuelve a leer y Evolution avisa de grupos');
+        check(s.lector.estado().prendido === true && s.lector.estado().todos === true, 'el estado lo cuenta para Lion Platform');
+        s.store.close();
+    }
+    {
+        const s = setup({ extraEnv: { GRUPOS_PRENDIDO: '0' } });
+        check(!s.lector.prendido(), 'GRUPOS_PRENDIDO=0 arranca apagado');
+        s.store.close();
+    }
+    {
+        const http = require('http');
+        const s = setup({ lista: 'todos', evoLlamadas: [] });
+        const route = g.gruposRoute(() => s.lector, 'tok');
+        const server = http.createServer(async (req, res) => { const url = new URL(req.url, 'http://x'); if (!(await route(req, res, url))) { res.writeHead(404); res.end(); } });
+        await new Promise((r) => server.listen(0, '127.0.0.1', r));
+        const base = `http://127.0.0.1:${server.address().port}`;
+        const sin = await fetch(`${base}/grupos`);
+        check(sin.status === 401, 'sin la llave de Lion Platform no responde');
+        const get = await (await fetch(`${base}/grupos`, { headers: { Authorization: 'Bearer tok' } })).json();
+        check(get.ok && get.disponible && get.prendido === true, 'GET /grupos dice que está prendido');
+        const post = await (await fetch(`${base}/grupos`, { method: 'POST', headers: { Authorization: 'Bearer tok', 'Content-Type': 'application/json' }, body: JSON.stringify({ prendido: false }) })).json();
+        check(post.ok && post.prendido === false && !s.lector.prendido(), 'POST /grupos {prendido:false} lo apaga');
+        const malo = await fetch(`${base}/grupos`, { method: 'POST', headers: { Authorization: 'Bearer tok' }, body: '{"prendido":"si"}' });
+        check(malo.status === 400, 'un valor raro no cambia nada');
+        const otra = await fetch(`${base}/otra`);
+        check(otra.status === 404, 'las demás rutas no son suyas');
+        server.close();
         s.store.close();
     }
 

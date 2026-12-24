@@ -40,14 +40,14 @@ const { messageText } = require('../lion-readonly-evolution-map');
 // Johan, 23 dic 2026: "Lo más importante es lo de los grupos para ofertas" y "debe aprender también de los otros
 // negocios míos". Por eso las OFERTAS van primero y se buscan clientes para TODOS sus negocios, no solo los bots.
 const INTERESES_POR_DEFECTO = [
-    'LO MÁS IMPORTANTE, las ofertas: trabajo o freelance de desarrollador Python, IA, datos, automatización o soporte de sistemas (Colombia o remoto); convocatorias, becas, concursos, hackatones con premio y licitaciones de tecnología',
+    'LO MÁS IMPORTANTE, las ofertas: trabajo o freelance que encaje con su perfil (técnico profesional en sistemas, estudió Análisis y Desarrollo de Sistemas de Información, trabaja en tecnología desde 2008, programa en Node.js y Python/Django, hace bots de WhatsApp y agentes de IA con Gemini, ha dado capacitaciones): desarrollador Python o Node.js junior o semi senior, IA, datos, automatización, soporte de sistemas o instructor de tecnología, en Colombia o remoto; convocatorias, becas, concursos, hackatones con premio y licitaciones de tecnología',
+    'tecnologías nuevas que le sirvan a sus proyectos (modelos y APIs de IA, agentes, MCP, WhatsApp, automatización, herramientas para programar más rápido o más barato)',
     'posibles clientes para cualquiera de sus negocios: agentes y bots de WhatsApp (citas, pedidos, atención), su plataforma Lion Platform (CRM y agentes), LionCore (sistema POS para negocios pequeños), venta y reparación de equipos de tecnología (Service Store VIP), tours a Islas del Rosario en Cartagena, su blog de viajes Ruta de Viaje Lion, su asistente de finanzas personales Leo Financiero y capacitaciones o clases de tecnología',
-    'herramientas, APIs o noticias útiles para esos negocios: WhatsApp (API oficial, Evolution API), agentes de IA, MCP, automatización',
     'eventos de tecnología en Bogotá o en línea',
     'ideas para videos en redes sobre IA y automatización'
 ].join('; ');
 
-const TIPOS = { empleo: '🧑‍💻 Oferta de trabajo', oportunidad: '🏆 Oportunidad', cliente: '💼 Posible cliente', herramienta: '🛠️ Herramienta', evento: '📅 Evento', idea: '💡 Idea' };
+const TIPOS = { empleo: '🧑‍💻 Oferta de trabajo', oportunidad: '🏆 Oportunidad', cliente: '💼 Posible cliente', herramienta: '🛠️ Tecnología nueva', evento: '📅 Evento', idea: '💡 Idea' };
 const ORDEN = ['empleo', 'oportunidad', 'cliente', 'herramienta', 'evento', 'idea'];
 const MAX_RECUERDOS = 40;
 const DIAS_RECUERDO = 30;
@@ -58,13 +58,19 @@ function normalizar(s) {
     return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 }
 
+const lista_ = (v) => String(v || '').split(',').map((x) => x.trim()).filter(Boolean);
+
+/** GRUPOS_LEER=todos (o *) lee todos los grupos menos los de GRUPOS_EXCLUIR (Johan, 23 dic 2026: "que miren todos los grupos"). */
 function gruposConfig(env = process.env) {
-    const lista = String(env.GRUPOS_LEER || '').split(',').map((x) => x.trim()).filter(Boolean);
+    const lista = lista_(env.GRUPOS_LEER);
     const [h, m] = String(env.GRUPOS_HORA || '17:45').split(':').map((x) => parseInt(x, 10));
     const dias = parseInt(env.GRUPOS_RETENCION_DIAS || '', 10);
     return {
         enabled: lista.length > 0,
         lista,
+        todos: lista.some((x) => /^(todos|\*)$/i.test(x)),
+        excluir: lista_(env.GRUPOS_EXCLUIR),
+        prendidoPorDefecto: env.GRUPOS_PRENDIDO !== '0',
         hora: { h: Number.isFinite(h) ? h : 17, m: Number.isFinite(m) ? m : 45 },
         retencionDias: Number.isFinite(dias) && dias > 0 ? dias : 7,
         dbPath: env.GRUPOS_DB_PATH || path.join(__dirname, '..', 'data', 'grupos.db'),
@@ -78,6 +84,12 @@ function gruposConfig(env = process.env) {
 function grupoElegido(jid, nombre, lista) {
     const n = normalizar(nombre);
     return lista.some((item) => item === jid || (n && !item.endsWith('@g.us') && n.includes(normalizar(item))));
+}
+
+/** Con "todos": cualquier grupo menos los excluidos. Si no, solo los de la lista. */
+function grupoSeLee(cfg, jid, nombre) {
+    if (cfg.excluir && cfg.excluir.length && grupoElegido(jid, nombre, cfg.excluir)) return false;
+    return cfg.todos ? true : grupoElegido(jid, nombre, cfg.lista);
 }
 
 /** Del paquete de Evolution saca solo los mensajes de grupo con texto: { grupo, texto, id, at }. Sin autor ni teléfono. */
@@ -173,15 +185,18 @@ function patronPorGrupo(recuerdos) {
 }
 
 function promptResumen(porGrupo, intereses, recuerdos = []) {
+    // Con todos los grupos el texto puede ser enorme: cada grupo tiene su parte igual del espacio y se quedan sus
+    // mensajes más nuevos (para que un grupo muy hablador no tape a los demás).
     const bloques = [];
-    let total = 0;
+    const porCadaUno = Math.max(2000, Math.floor(MAX_CHARS_PROMPT / Math.max(1, porGrupo.size)));
     for (const [nombre, msgs] of porGrupo) {
         const lineas = [];
-        for (const m of msgs) {
-            const l = `- ${sinTelefonos(String(m.texto).slice(0, 800))}`;
-            if (total + l.length > MAX_CHARS_PROMPT) break;
-            total += l.length;
-            lineas.push(l);
+        let usado = 0;
+        for (let i = msgs.length - 1; i >= 0; i--) {
+            const l = `- ${sinTelefonos(String(msgs[i].texto).slice(0, 800))}`;
+            if (usado + l.length > porCadaUno) break;
+            usado += l.length;
+            lineas.unshift(l);
         }
         if (lineas.length) bloques.push(`### Grupo: ${nombre}\n${lineas.join('\n')}`);
     }
@@ -252,14 +267,40 @@ function createGruposLector(cfg, deps) {
         try { for (const g of await deps.fetchGroups()) nombres.set(g.id, g.subject); } catch (e) { console.error('[grupos] no pude leer los nombres de los grupos:', e.message); }
     }
 
+    /** El interruptor (Lion Platform): se guarda en la base, así un reinicio no lo cambia. */
+    function prendido() {
+        const v = deps.store ? deps.store.meta('prendido') : null;
+        return v === null ? cfg.prendidoPorDefecto : v === '1';
+    }
+
+    async function prender(valor) {
+        const on = !!valor;
+        if (deps.store) deps.store.meta('prendido', on ? '1' : '0');
+        if (deps.setGroupsIgnore) {
+            try { await deps.setGroupsIgnore(!on); } catch (e) { console.error('[grupos] Evolution no cambió groupsIgnore:', e.message); return { prendido: on, evolution: false }; }
+        }
+        return { prendido: on, evolution: !!deps.setGroupsIgnore };
+    }
+
+    function estado() {
+        return {
+            prendido: prendido(),
+            todos: !!cfg.todos,
+            gruposVistos: nombres.size,
+            ultimoResumen: deps.store ? deps.store.meta('resumen') : null,
+            mensajes24h: deps.store ? deps.store.since(now() - 24 * 3600 * 1000).length : 0
+        };
+    }
+
     async function onWebhook(body) {
+        if (!prendido()) return 0;
         const msgs = mensajesDeGrupo(body, now());
         if (!msgs.length || !deps.store) return 0;
         if (msgs.some((m) => !nombres.has(m.grupo))) await refrescarNombres(true);
         let n = 0;
         for (const m of msgs) {
             const nombre = nombres.get(m.grupo) || '';
-            if (!grupoElegido(m.grupo, nombre, cfg.lista)) continue; // solo los que eligió Johan
+            if (!grupoSeLee(cfg, m.grupo, nombre)) continue; // todos menos los excluidos, o solo los de la lista
             if (deps.store.save({ ...m, nombre })) n++;
         }
         return n;
@@ -298,13 +339,41 @@ function createGruposLector(cfg, deps) {
         const b = bogota(now());
         if (!deps.store) return null;
         if (deps.store.meta('purga') !== b.fecha) { deps.store.purge(cfg.retencionDias); deps.store.meta('purga', b.fecha); }
+        if (!prendido()) return null;
         const pasada = b.h > cfg.hora.h || (b.h === cfg.hora.h && b.m >= cfg.hora.m);
         if (!pasada || deps.store.meta('resumen') === b.fecha) return null;
         deps.store.meta('resumen', b.fecha); // se marca antes: si falla, no repite en bucle cada minuto
         return resumen();
     }
 
-    return { onWebhook, resumen, tick, refrescarNombres, _nombres: nombres };
+    return { onWebhook, resumen, tick, refrescarNombres, prendido, prender, estado, _nombres: nombres };
+}
+
+/**
+ * Rutas del interruptor para Lion Platform (mismo Bearer que /status): GET /grupos (estado) y POST /grupos
+ * {"prendido": true|false}. Devuelve false si la ruta no es suya.
+ */
+function gruposRoute(getLector, token) {
+    const { sendJson, bearerOk } = require('../lion-readonly-server');
+    return (req, res, url) => {
+        if (url.pathname !== '/grupos') return false;
+        if (!bearerOk(req, token)) { sendJson(res, 401, { ok: false, error: 'unauthorized' }); return true; }
+        const lector = getLector();
+        if (!lector) { sendJson(res, 200, { ok: true, disponible: false, prendido: false, motivo: 'falta GRUPOS_LEER o la llave de cifrado' }); return true; }
+        if (req.method === 'GET') { sendJson(res, 200, { ok: true, disponible: true, ...lector.estado() }); return true; }
+        if (req.method !== 'POST') { sendJson(res, 405, { ok: false, error: 'method_not_allowed' }); return true; }
+        let raw = '';
+        req.on('data', (c) => { raw += c; if (raw.length > 10000) req.destroy(); });
+        req.on('end', async () => {
+            let body = null;
+            try { body = JSON.parse(raw || '{}'); } catch (_) { body = null; }
+            if (!body || typeof body.prendido !== 'boolean') return sendJson(res, 400, { ok: false, error: 'falta prendido (true o false)' });
+            const r = await lector.prender(body.prendido);
+            console.log(`[grupos] interruptor: ${r.prendido ? 'PRENDIDO' : 'apagado'} desde Lion Platform`);
+            sendJson(res, 200, { ok: true, disponible: true, ...lector.estado(), evolution: r.evolution });
+        });
+        return true;
+    };
 }
 
 /** Arranca el lector con Evolution, Gemini y el cartero de verdad. null si está apagado o no hay llave de cifrado. */
@@ -324,11 +393,17 @@ function startGruposLector(env = process.env, { evo, sendTelegram } = {}) {
         ? tg(texto, { token: env.ESCUCHA_TELEGRAM_TOKEN, chatId: env.ESCUCHA_TELEGRAM_CHAT })
         : Promise.resolve(false));
     const send = async (texto) => (await avisar({ agente: cfg.agente, prioridad: 'resumen', texto, clave: `${cfg.agente}-${bogota(Date.now()).fecha}` }, { fallback: directo, env })).ok;
-    const lector = createGruposLector(cfg, { store, juez, send, fetchGroups: evo && evo.fetchGroups ? () => evo.fetchGroups() : null });
+    const lector = createGruposLector(cfg, {
+        store, juez, send,
+        fetchGroups: evo && evo.fetchGroups ? () => evo.fetchGroups() : null,
+        setGroupsIgnore: evo && evo.setGroupsIgnore ? (ignore) => evo.setGroupsIgnore(ignore) : null
+    });
+    // Al arrancar, Evolution queda como diga el interruptor (prendido = le avisa de los grupos).
+    lector.prender(lector.prendido()).catch(() => {});
     lector.refrescarNombres(true).catch(() => {});
     setInterval(() => { lector.tick().catch((e) => console.error('[grupos] resumen falló:', e.message)); }, 60 * 1000).unref();
-    console.log(`[grupos] leyendo ${cfg.lista.length} grupo(s) elegidos; resumen diario a las ${cfg.hora.h}:${String(cfg.hora.m).padStart(2, '0')} por el cartero (${cfg.agente}); se borran a los ${cfg.retencionDias} días`);
+    console.log(`[grupos] ${lector.prendido() ? 'PRENDIDO' : 'apagado'}, leyendo ${cfg.todos ? 'todos los grupos' : `${cfg.lista.length} grupo(s) elegidos`}${cfg.excluir.length ? ` menos ${cfg.excluir.length}` : ''}; resumen diario a las ${cfg.hora.h}:${String(cfg.hora.m).padStart(2, '0')} por el cartero (${cfg.agente}); se borran a los ${cfg.retencionDias} días`);
     return lector;
 }
 
-module.exports = { gruposConfig, grupoElegido, mensajesDeGrupo, sinTelefonos, openGruposStore, promptResumen, armarTexto, limpiarPuntos, leerRecuerdos, patronPorGrupo, createGruposLector, startGruposLector };
+module.exports = { gruposConfig, grupoElegido, grupoSeLee, gruposRoute, mensajesDeGrupo, sinTelefonos, openGruposStore, promptResumen, armarTexto, limpiarPuntos, leerRecuerdos, patronPorGrupo, createGruposLector, startGruposLector };

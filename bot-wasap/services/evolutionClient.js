@@ -121,6 +121,18 @@ function createEvolutionClient(cfg = evolutionConfig(), { fetchImpl = globalThis
             const list = Array.isArray(d) ? d : (d && Array.isArray(d.groups) ? d.groups : []);
             return list.filter((g) => g && g.id).map((g) => ({ id: String(g.id), subject: String(g.subject || '') }));
         },
+        /**
+         * Prende (false) o apaga (true) que la instancia ignore los grupos. Lee los ajustes actuales y cambia SOLO
+         * groupsIgnore (Evolution v2 pide todos los ajustes juntos en /settings/set).
+         */
+        async setGroupsIgnore(ignore) {
+            const actual = (await call('GET', `/settings/find/${inst}`)) || {};
+            const keys = ['rejectCall', 'msgCall', 'alwaysOnline', 'readMessages', 'readStatus', 'syncFullHistory'];
+            const body = { rejectCall: false, alwaysOnline: false, readMessages: false, readStatus: false, syncFullHistory: false };
+            for (const k of keys) if (actual[k] !== undefined && actual[k] !== null) body[k] = actual[k];
+            body.groupsIgnore = !!ignore;
+            return call('POST', `/settings/set/${inst}`, body);
+        },
         /** Descarga la foto/audio de un mensaje recibido: { base64, mimetype }. */
         async mediaBase64(messageId) {
             const d = await call('POST', `/chat/getBase64FromMediaMessage/${inst}`, { message: { key: { id: messageId } }, convertToMp4: false }, 120000);

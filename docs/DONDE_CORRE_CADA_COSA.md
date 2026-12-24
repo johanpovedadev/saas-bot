@@ -27,7 +27,7 @@ Evolution, RAM y disco). Se actualiza solo desde `develop` cada 10 min (`auto_ac
 | Bot de Bri Pilates | Docker `bri-bot` | `stack/docker-compose.bri.yml` | auto_actualizar |
 | Escucha de Bri (solo lectura) | Docker `escucha-bri` | `stack/docker-compose.escucha.yml` | auto_actualizar |
 | Evolution API (WhatsApp por API: `johan313`, `bri302`…) | Docker `lion-evolution` (127.0.0.1:8090) | contenedor aparte | a mano |
-| Escucha del 313 + estados automáticos + avisos a Telegram + lector de grupos (apagado hasta `GRUPOS_313`, 23 dic 2026) | Docker `escucha-313` | `stack/docker-compose.escucha313.yml` | auto_actualizar |
+| Escucha del 313 + estados automáticos + avisos a Telegram + lector de grupos (todos los grupos, **prendido**; interruptor `/grupos` para Lion Platform, 23 dic 2026) | Docker `escucha-313` | `stack/docker-compose.escucha313.yml` | auto_actualizar |
 | Agente de prospectos del 313 (contesta a quien llega por los videos y ofrece la demo) | dentro de `escucha-313` | `bot-wasap/services/agenteProspectos.js` | **apagado** hasta `escucha_313.sh prospectos=1` |
 | Leo Financiero | PM2 `bot-finance-telegram` (avisa a la Oficina de agentes de Lion Platform con `LION_OFFICE_TOKEN`, que pone `instalar_stack.sh` o, sin mudanza, `deploy/oracle/llave_oficina_leo.sh`) | saas-bot | auto_actualizar |
 | AGentVents (10 tareas y el receptor de Meta) | PM2 `agentvents-*` | AGentVents `deploy/oracle/ecosystem.oracle.config.js` | `mudar_agentvents_oracle.bat` desde el PC |

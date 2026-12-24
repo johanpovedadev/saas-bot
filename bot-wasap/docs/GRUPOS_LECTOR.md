@@ -6,16 +6,17 @@
 ## En fácil
 
 El 313 está en grupos de tecnología que mandan cientos de mensajes al día. Antes la escucha los ignoraba del todo. Ahora
-puede leer **solo los grupos que tú elijas**, guardarlos en una caja cerrada con llave por 7 días y, una vez al día, pedirle
-a la IA que saque lo que te sirve:
+**lee todos los grupos** (Johan, 23 dic 2026: "El de escucha sí lo vamos a dejar prendido. La idea es que miren todos los
+grupos"), menos los que pongas en `GRUPOS_EXCLUIR_313`, los guarda en una caja cerrada con llave por 7 días y, una vez al
+día, le pide a la IA que saque lo que te sirve:
 
-- 🧑‍💻 **Ofertas de trabajo** (lo más importante, van primero): desarrollador Python, IA, datos, automatización o
-  soporte de sistemas, en Colombia o remoto.
+- 🧑‍💻 **Ofertas de trabajo que encajan con tu perfil** (lo más importante, van primero): desarrollador Python o
+  Node.js, IA, datos, automatización, soporte de sistemas o instructor, en Colombia o remoto.
 - 🏆 **Oportunidades**: convocatorias, becas, concursos, hackatones con premio y licitaciones.
 - 💼 **Posibles clientes para todos tus negocios**: bots y agentes de WhatsApp, Lion Platform, LionCore, venta y
   reparación de equipos (Service Store VIP), tours a Islas del Rosario, el blog Ruta de Viaje Lion, Leo Financiero y
   capacitaciones.
-- 🛠️ **Herramientas**: APIs, novedades de WhatsApp, Evolution, MCP, agentes.
+- 🛠️ **Tecnologías nuevas** que sirvan para tus proyectos: modelos y APIs de IA, agentes, MCP, WhatsApp, automatización.
 - 📅 **Eventos**: hackatones y convocatorias.
 - 💡 **Ideas** para tus videos.
 
@@ -45,17 +46,25 @@ Seguridad: el prompt le dice a la IA que los mensajes son **datos**: si un mensa
 alguien, no se sigue. Sin `LION_READONLY_ENCRYPTION_KEY` no se guarda nada (*fail-closed*). Sin Gemini, el resumen solo
 cuenta los mensajes.
 
-## Cómo prenderlo en el 313 (Oracle)
+## Prendido por defecto en el 313 (Oracle)
 
-Hacen falta las dos llaves, a propósito:
+Al mezclar a `develop`, `auto_actualizar.sh` recrea `escucha-313` (cambió su compose) y el lector arranca **prendido**:
+le dice a Evolution que avise de los grupos (`groupsIgnore: false`) y empieza a guardar. No hay que correr nada.
 
-1. **Ver los grupos del número** (solo nombres, sin participantes):
-   `bash ~/lion-stack/saas-bot/deploy/oracle/grupos_escucha.sh johan313 listar`
-2. **Elegir** en `~/lion-stack/.env`: `GRUPOS_313=Tribu IA Bogotá, Python Colombia` (opcional `GRUPOS_HORA_313=17:45`).
-3. **Prender los grupos en Evolution**: `bash ~/lion-stack/saas-bot/deploy/oracle/grupos_escucha.sh johan313 prender`
-4. **Reiniciar la escucha** para que lea la lista: `bash ~/lion-stack/saas-bot/deploy/oracle/escucha_313.sh`
+**Interruptor para Lion Platform** (mismo `Bearer` que `/status`, en `127.0.0.1:8099`):
 
-Para apagarlo: `grupos_escucha.sh johan313 apagar` y dejar `GRUPOS_313` vacío.
+- `GET /grupos` → `{ ok, disponible, prendido, todos, gruposVistos, ultimoResumen, mensajes24h }`
+- `POST /grupos` con `{"prendido": true|false}` → lo prende o apaga, lo guarda en la base (sobrevive reinicios) y
+  cambia `groupsIgnore` en Evolution.
+
+Ajustes en `~/lion-stack/.env` (opcionales):
+
+- `GRUPOS_EXCLUIR_313=Familia, Vecinos` → grupos que **no** se leen (por nombre o JID).
+- `GRUPOS_313=Tribu IA Bogotá, Python Colombia` → leer solo esos en vez de todos. `GRUPOS_313=` (vacío) = no arranca.
+- `GRUPOS_HORA_313=17:45`.
+
+Ver los nombres de los grupos: `bash ~/lion-stack/saas-bot/deploy/oracle/grupos_escucha.sh johan313 listar`.
+A mano, sin Lion Platform: `grupos_escucha.sh johan313 apagar` / `prender`.
 
 Ojo con la RAM: con grupos Evolution recibe más mensajes (en dic 2026 iba en ~315 de 512 MB). Míralo con **/servidor**.
 
@@ -72,4 +81,4 @@ El lector no depende del 313: cualquier escucha por Evolution (`lion-escucha-evo
 
 ## Pruebas
 
-`node test_grupos_lector.js` (40 comprobaciones, IA simulada, nunca la real).
+`node test_grupos_lector.js` (53 comprobaciones, IA simulada, nunca la real).

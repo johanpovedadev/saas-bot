@@ -32,10 +32,18 @@ const { startReadOnlyStatusServer, sendJson } = require('./lion-readonly-server'
 const { mapEvolutionEvent } = require('./lion-readonly-evolution-map');
 const { evolutionConfig, createEvolutionClient } = require('./services/evolutionClient');
 const { startEscuchaAlerts } = require('./services/escuchaAlerts');
-const { startGruposLector } = require('./services/gruposLector');
+const { startGruposLector, gruposRoute } = require('./services/gruposLector');
 const { startAgenteProspectos } = require('./services/agenteProspectos');
 
 const MAX_BODY = 5 * 1024 * 1024;
+
+/** Junta varias rutas extra: la primera que responde gana. */
+function conRutas(rutas) {
+    return async (req, res, url) => {
+        for (const r of rutas) if (await r(req, res, url)) return true;
+        return false;
+    };
+}
 
 /** Aplica las acciones del webhook al historial y a los leads. Separado para probarlo sin servidor. */
 function applyActions(actions, deps = { leadsTracker, chatHistory }) {
@@ -122,14 +130,14 @@ function main(env = process.env) {
         state: () => ({ connected, pairing: null }),
         leads: () => leadsTracker.getAllLeads(),
         messages: (phone) => chatHistory.getRecentMessages(phone),
-        extra: webhookRoute(webhookToken, (actions, body) => {
+        extra: conRutas([gruposRoute(() => grupos, cfg.token), webhookRoute(webhookToken, (actions, body) => {
             const n = applyActions(actions);
             if (grupos) grupos.onWebhook(body).catch((e) => console.error('[grupos] no pude anotar:', e.message));
             // Avisos a Telegram (MAC y GUÍA al instante; sin respuesta a los 15 min si escribió una persona). Solo avisan.
             if (alerts) for (const a of actions) alerts.onMessage(a).catch(() => {});
             if (agente) for (const a of actions) agente.onMessage(a).catch((e) => console.error('[agente-prospectos]', e.message));
             return n;
-        })
+        })]),
     }, { host: env.LION_READONLY_HOST || '127.0.0.1' });
 
     if (env.STATUS_ENABLED === '1') {
