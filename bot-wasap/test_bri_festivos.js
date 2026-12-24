@@ -21,7 +21,9 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bri-festivos-'));
 process.env.PILATES_DB_PATH = path.join(tmp, 'pilates.db');
 process.env.MUTED_STORE_PATH = path.join(tmp, 'muted_chats.json');
 process.env.BUSINESS_KEY = 'pilates_clientas';
-fs.copyFileSync(path.join(__dirname, 'config', 'fichas', 'pilates_clientas.json'), path.join(tmp, 'pilates_clientas.json'));
+// Sin los cierres de temporada de la ficha real (23 dic 2026): esta prueba no es de días cerrados (eso lo prueba
+// test_bri_dias_cerrados.js) y no debe cambiar según la fecha en que se corra.
+fs.writeFileSync(path.join(tmp, 'pilates_clientas.json'), JSON.stringify({ ...JSON.parse(fs.readFileSync(path.join(__dirname, 'config', 'fichas', 'pilates_clientas.json'), 'utf8')), cierres: undefined }));
 fs.writeFileSync(path.join(tmp, 'pilates_clientas.privado.json'), JSON.stringify({ pagos: ['Bre-B (llave de prueba): @PRUEBA123'], enlaces: { formulario_inscripcion: 'https://forms.gle/PRUEBA' } }));
 process.env.FICHA_PATH = path.join(tmp, 'pilates_clientas.json');
 process.env.NODE_ENV = 'test';

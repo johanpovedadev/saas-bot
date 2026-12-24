@@ -136,6 +136,29 @@ Bri normalmente no da clase en festivo; ella decide abrir si varias personas lo 
 - `PILATES_FESTIVOS=0` apaga todo esto (los festivos vuelven a ser días normales).
 - Prueba (IA simulada): `test_bri_festivos.js`.
 
+## Días que Bri cierra del todo (23 dic 2026)
+
+Johan: "que el bot de Bri no agende el 24, 25, 31 y 1". Un día cerrado no es un festivo: ese día no hay clase ni por
+aforo. Lo maneja el módulo genérico de citas `services/diasCerrados.js` (conectado en `services/pilatesFestivos.js`).
+
+- **De dónde sale**: (1) Bri desde su chat: "el 24 y el 31 no abro", "cierro del 24 al 1", "el 24 solo en la mañana"
+  (`cerrar_dia`, con `jornada` o `cierres` para media jornada), "al final el 31 sí abro" (`abrir_dia`); se guarda en el
+  registro de eventos (`dia_cerrado` / `dia_reabierto`, el detalle lleva `|manana` o `|tarde` si es media jornada).
+  (2) La ficha `config/fichas/pilates_clientas.json`, bloque `cierres`. Gana lo último que dijo Bri.
+- **Media jornada** (Bri, 23 dic 2026): `"jornada_cerrada": "manana"` (antes de las 12:00) o `"tarde"` (de las 12:00 en
+  adelante; "noche" también es tarde). La parte que abre va con el horario normal, aunque sea festivo (Bri ya decidió ese
+  día; no va por aforo). Días de Bri en la ficha: el 24 y el 31 dic solo mañana; el 25 dic y el 1 ene solo tarde.
+- **Qué hace el bot**: no ofrece cupos en lo cerrado (`getOfferedSlots`, cortesía), la IA lo ve "CERRADO" o "CERRADO EN
+  LA TARDE" en el CALENDARIO (regla 4d). En media jornada ofrece primero las horas de ese mismo día ("El *jueves 24 dic* en
+  la tarde Bri no da clase (Nochebuena) 🎄 Ese día hay clase en la mañana: *5:00 a. m.*, … ¿Te sirve alguna?"). Si piden
+  un día cerrado entero: "El *jueves 24 dic* Bri no da clase (Nochebuena) 🎄 Estos son los cupos más
+  cercanos… ¿Cuál te queda mejor?". No anota a nadie ni le avisa a Bri (ella ya decidió).
+- **Lo que ya estaba agendado** esos días no se borra solo: al cerrar, el asistente le dice a Bri quiénes tenían clase
+  para que las mueva o cancele; la noche anterior no se pide confirmación de un día cerrado.
+- **Confirmación del sábado**: si la semana que viene tiene un día cerrado, esa clase no se propone y se le cuenta a la
+  clienta en una línea.
+- Prueba (IA simulada): `test_bri_dias_cerrados.js`.
+
 ## Renovación del paquete (20 dic 2026)
 
 Genérico para cualquier bot de citas con paquetes: lo que la dueña enseña vive en `services/renewalPolicy.js`
