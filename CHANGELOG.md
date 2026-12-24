@@ -7,6 +7,19 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ### Agregado
 
+- **Interruptor del agente de prospectos para Lion Platform** (Johan, 23 dic 2026: "que pueda entrar y prenderlo
+  desde allí"). La escucha del 313 responde `GET/POST /agente-prospectos` con el mismo token de `/status` y la misma
+  forma que `/grupos` del lector de grupos (`{ok, disponible, prendido, motivo}`). El estado se guarda y sobrevive
+  reinicios; si falta la llave de IA, el Telegram o Evolution, queda "no disponible" con el motivo. Sigue apagado.
+- **Lector de grupos de la escucha** (Johan, 23 dic 2026: "que me saquen esos datos importantes"). La escucha por
+  Evolution lee **todos los grupos** ("la idea es que miren todos los grupos"), menos los de `GRUPOS_EXCLUIR_313`,
+  cifrados, sin teléfonos ni autor, por 7 días, y una vez al día (17:45) la IA saca **primero las ofertas** (trabajo y oportunidades, "lo más importante" según
+  Johan), luego posibles clientes para **todos sus negocios**, herramientas, eventos e ideas, y **va aprendiendo** (no
+  repite lo ya contado y sabe qué suele salir en cada grupo). Va al
+  cartero como resumen (sección "Grupos de tecnología del 313"), sin canal nuevo. **Queda prendido** ("el de escucha sí lo vamos a dejar
+  prendido"): al arrancar le dice a Evolution que avise de grupos. Interruptor para Lion Platform: `GET/POST /grupos`
+  en la escucha (mismo token que `/status`). Sirve para otro número en
+  su propio contenedor. Pasos en `bot-wasap/docs/GRUPOS_LECTOR.md`. Prueba: `test_grupos_lector.js` (53, IA simulada).
 - **Días que el negocio cierra del todo, para todos los agentes de citas** (Johan, 23 dic 2026: "que el bot de Bri no
   agende el 24, 25, 31 y 1"). `services/diasCerrados.js`: un día cerrado no se ofrece ni por aforo, no anota a nadie y
   ofrece el cupo más cercano ("El *jueves 24 dic* Bri no da clase (Nochebuena) 🎄 Estos son los cupos más cercanos…").
@@ -197,6 +210,17 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ### Agregado
 
+- **Agente de prospectos del 313, apagado hasta el sí de Johan** (20 dic 2026). Contesta a quien escribe por los
+  videos de Lion: pregunta qué negocio tiene y cómo maneja las citas, ofrece una demo de 15 minutos con Johan (dos
+  opciones) y, si deja de contestar, le escribe una vez a las 48 h con algo de valor. Solo conversaciones nuevas que la
+  IA ve como prospecto; si Johan escribe en el chat, se calla. Sin precios ni enlaces, honesto si le preguntan si es un
+  bot. Avisa a Johan por Telegram (demo acordada, pidió hablar con él, no supo, no contestó). Vive en la escucha del
+  313 (`services/agenteProspectos.js`), se prende con `escucha_313.sh prospectos=1`. Prueba
+  `test_agente_prospectos.js` (IA simulada), simulador `scripts/probar_agente_prospectos.js`. Ver
+  `bot-wasap/docs/AGENTE_PROSPECTOS.md`.
+  **Hasta el pago:** después de la hora de la demo pregunta qué le pareció y manda la oferta del piloto
+  (`PROSPECTOS_PILOTO_313`, tal cual); si acepta, manda los datos de pago (`PROSPECTOS_PAGO_313`, tal cual) y pide el
+  comprobante; cuando llega, avisa a Johan para que él valide. Nunca confirma un pago ni inventa precios o cuentas.
 - **Bri tiene su propia asistente en el bot de Pilates** (Johan, 20 dic 2026). Bri le escribe al bot desde su número
   ("agéndale a Andrea todo el mes los lunes a las 6 p. m.", "quítale las clases de la semana que viene", "de ahora en
   adelante las clases son de lunes a sábado en los mismos horarios", "¿cómo está el horario?") y el cambio se aplica
