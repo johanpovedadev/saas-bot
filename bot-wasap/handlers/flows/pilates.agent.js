@@ -44,7 +44,8 @@ const TIMEOUT_MS = Number(process.env.PILATES_AGENT_TIMEOUT_MS || 12000);
 // "Los mensajes muy largos" (3 y 5 dic 2026): dos o tres frases cortas de WhatsApp caben en 260 caracteres.
 const MAX_CHARS = 260;
 const MAX_SENTENCES = 3;
-const ACTIONS = new Set(['responder', 'agendar', 'reagendar', 'cancelar', 'ver_clases', 'no_sabe', 'no_entendi', 'pasar_al_dueno']);
+const ACTIONS = new Set(['responder', 'agendar', 'reagendar', 'cancelar', 'ver_clases', 'no_sabe', 'no_entendi', 'pasar_al_dueno', 'consultar']);
+const MAX_CONSULTAS = 2; // cuántas veces la IA puede pedir datos antes de responder (26 dic 2026)
 const DAYS_AHEAD = 14;     // cuántos días hacia adelante se miran cupos
 const MAX_CLASS_DAYS = 6;  // cuántos días de clase se le muestran a la IA
 const OFFER_TTL_MS = 24 * 3600e3; // lo que se le ofreció vale un día (para entender su "sí")
@@ -249,6 +250,8 @@ function buildPrompt(card) {
         '2c. Habla natural y humana, como alguien del equipo de Bri escribiendo por WhatsApp: NO te presentes como "asistente virtual", "bot" ni "IA" (Johan, 3 dic 2026: "lo más humano que se pueda"). Pero nunca mientas: si te preguntan directamente si eres un bot, una persona o una IA, di con naturalidad que eres la asistente de Bri y que ella también está pendiente. Tampoco digas que eres Bri. Si alguien empieza a contar temas personales, responde con calidez breve y vuelve a lo práctico.',
         '3. Cupos: SOLO los de la lista CUPOS LIBRES. Si piden un día u hora que no está, dilo con cariño y ofrece los más cercanos de la lista.',
         '4. AGENDAR: cuando la persona elige día y hora de la lista (o acepta uno que tú ofreciste), accion "agendar" con cita.fecha (YYYY-MM-DD) y cita.hora (HH:MM). Si es persona nueva y no sabes su nombre, pídelo antes; cuando lo diga, pon "nombre".',
+        '0. ERES UN AGENTE (Johan, 26 dic 2026: "que entienda el lenguaje natural y responda"): entiende lo que la persona quiso decir, como lo diría cualquiera ("sip", "de una", "a las 5 de la mañana", "pasado mañana", "el otro lunes"), en el contexto de la conversación y de lo que le preguntaste. No esperes palabras exactas. Si te falta un dato para responder bien, NO adivines: pídelo con accion "consultar" y "consulta": {"herramienta": "ver_cupos" (con "fecha" YYYY-MM-DD: cupos reales de ese día, aunque no esté en la lista), "clases_que_le_quedan" (con "mes" YYYY-MM) o "mis_clases"}; el sistema te devuelve el dato y vuelves a decidir.',
+        '0b. PRIMERO REVISA, DESPUÉS ACTÚA: antes de ofrecer horas o agendar a una cliente, mira cuántas clases le quedan (QUIÉN ESCRIBE, o "consultar" clases_que_le_quedan si es otro mes). Si no le quedan, díselo con cariño de una vez, antes de hacerle escoger día u hora.',
         '4a. DÍA SIN HORA (26 dic 2026): si elige un día pero no la hora ("el miércoles", "agendo el viernes"), accion "agendar" con cita.fecha de ese día y cita.hora vacía (""). El sistema le muestra las horas con cupo REALES de ese día. NUNCA escribas tú la lista de horas en "respuesta": en "respuesta" va solo una frase corta.',
         '4e. RESPUESTAS CORTAS (26 dic 2026): un "sí", "dale", "esa", "la primera", "a las 7" o una hora escrita como número ("500", "5", "5am", "17") casi siempre responde LO ÚLTIMO QUE LE OFRECISTE (mira OFERTA PENDIENTE y la CONVERSACIÓN RECIENTE). Si eligió una hora de la oferta (o la oferta tenía una sola), accion "agendar" con esa cita. Si dijo que sí pero había varias horas y no eligió, accion "agendar" con cita.fecha y hora vacía (el sistema le pregunta cuál). Nunca contestes un "sí" con un saludo ni con "no te entendí".',
         '4b. FECHAS (20 dic 2026): lee cada fecha con el CALENDARIO. Si el día que pide ya pasó, o el día de la semana y el número no coinciden (p. ej. "viernes 19" cuando el 19 es sábado), casi siempre es una equivocación de fecha: dile con cariño que crees que se refiere al próximo día con ese nombre (p. ej. "creo que te refieres a este viernes 25") y ofrécele los cupos de ese día de la lista. Solo si insiste en una fecha que ya pasó: accion "pasar_al_dueno" con motivo "agenda". Pedir, mover o cancelar una clase NUNCA es "no_sabe": "no_sabe" es solo para preguntas sobre el estudio que no están en la ficha.',
@@ -279,6 +282,7 @@ function buildPrompt(card) {
         'RESPONDE SOLO con este JSON:',
         '{"accion": "responder|agendar|reagendar|cancelar|ver_clases|no_sabe|no_entendi|pasar_al_dueno", "respuesta": "texto para la persona",',
         ' "nombre": "solo si la persona dijo su nombre", "cita": {"fecha": "YYYY-MM-DD", "hora": "HH:MM"}, "citas": [], "reserva_id": "", "motivo": "venta|salud|agenda|pedido (solo con pasar_al_dueno)", "pregunta_sin_respuesta": "",',
+        ' "consulta": {"herramienta": "ver_cupos|clases_que_le_quedan|mis_clases", "fecha": "", "mes": ""} (solo con accion consultar),',
         ' "si_no": "si|no (solo en conversación guiada)", "jornada": "manana|tarde", "motivo_ausencia": "salud|personal",',
         ' "tipo_mensaje": "saludo (solo saluda o conversa: hola, ¿cómo estás?, un emoji) | pide_info (pregunta por precios, planes o cómo funciona) | otro"}'
     ].join('\n');
@@ -321,7 +325,7 @@ function describeOffer(oferta) { return require('../../services/ofertaPendiente'
 /** Si su mensaje parece una hora de la oferta, se le cuenta a la IA (ella decide). */
 function offerHourHint(oferta, text) { return require('../../services/ofertaPendiente').hourHint(oferta, text, { dateLabel, timeLabel }); }
 
-function buildUserContent({ card, profile, av, history, text, style, memoryLine, pending, today, extra, oferta }) {
+function buildUserContent({ card, profile, av, history, text, style, memoryLine, pending, today, extra, oferta, mover }) {
     return [
         `HOY ES: ${dateLabel(isoDate(today))} (${isoDate(today)}), ${timeLabel(`${today.getHours()}:${today.getMinutes()}`)}.`,
         `CALENDARIO (día de la semana de cada fecha): ${describeCalendar(today)}`,
@@ -329,6 +333,7 @@ function buildUserContent({ card, profile, av, history, text, style, memoryLine,
         '', 'QUIÉN ESCRIBE:', describeProfile(profile),
         '', 'CUPOS LIBRES (fecha: horas de inicio):', describeAvailability(av),
         pending ? `\nCITA PENDIENTE (esperando su nombre): ${pending.fecha} ${pending.hora}. Cuando diga su nombre, accion "agendar" con esa cita y el nombre.` : '',
+        mover ? `\nESTÁS MOVIENDO SU CLASE [id ${mover.id}] ${mover.etiqueta}: la hora que escoja es para esa clase (accion "reagendar" con ese reserva_id).` : '',
         describeOffer(oferta) ? `\nOFERTA PENDIENTE (lo último que le ofreciste; si responde "sí" o elige una, es de aquí): ${describeOffer(oferta)}` : '',
         offerHourHint(oferta, text),
         '', `ESTILO DE LA PERSONA: ${conversationStyle.describe(style)}`,
@@ -378,7 +383,7 @@ function validate(out, { sources, lastBot }) {
     const respuesta = String(out.respuesta || '').trim();
     const guided = ['si', 'no'].includes(out.si_no) || ['manana', 'tarde'].includes(out.jornada) || ['salud', 'personal'].includes(out.motivo_ausencia)
         || !!(out.cita && out.cita.fecha) || !!cleanName(out.nombre);
-    const needsText = !['agendar', 'reagendar', 'cancelar', 'ver_clases'].includes(accion) && !guided;
+    const needsText = !['agendar', 'reagendar', 'cancelar', 'ver_clases', 'consultar'].includes(accion) && !guided;
     if (needsText && !respuesta) return { ok: false, reason: 'respuesta vacía' };
     if (/como te dec[ií]a|ya te dije|te lo repito|como ya te/i.test(respuesta)) return { ok: false, reason: 'tono de regaño' };
     const g = G.groundAnswerClaims(respuesta, sources);
@@ -397,6 +402,8 @@ function validate(out, { sources, lastBot }) {
         cita: cita && cita.fecha && (cita.hora || out.si_no || out.jornada) ? cita : null,
         citas,
         dias,
+        consulta: accion === 'consultar' && out.consulta && typeof out.consulta === 'object'
+            ? { herramienta: String(out.consulta.herramienta || '').trim(), fecha: String(out.consulta.fecha || '').trim(), mes: String(out.consulta.mes || '').trim() } : null,
         siNo: ['si', 'no'].includes(out.si_no) ? out.si_no : '',
         jornada: ['manana', 'tarde'].includes(out.jornada) ? out.jornada : '',
         motivoAusencia: ['salud', 'personal'].includes(out.motivo_ausencia) ? out.motivo_ausencia : '',
@@ -506,6 +513,22 @@ function findSlot(av, cita) {
     const day = av.find((x) => x.fecha === cita.fecha);
     const slot = day && day.horarios.find((h) => h.start === cita.hora);
     return slot ? { day, slot } : null;
+}
+
+/**
+ * El cupo pedido, también para un día que no está en la lista corta que ve la IA (26 dic 2026: "que sepa más las
+ * fechas"). La lista de la IA trae 6 días de clase; un "el 20 de enero a las 6" se revisa en la agenda real.
+ */
+function findSlotFor(T, cita) {
+    const enLista = findSlot(T.av, cita);
+    if (enLista || !cita || !/^\d{4}-\d{2}-\d{2}$/.test(String(cita.fecha || '')) || T.av.some((x) => x.fecha === cita.fecha)) return enLista;
+    let days = null;
+    try { days = new Set((T.d.store.getScheduleDays() || []).map((x) => Number(x.dow))); } catch (_) { days = null; }
+    if (days && days.size && !days.has(new Date(`${cita.fecha}T12:00:00`).getDay())) return null;
+    let slots = [];
+    try { slots = T.d.offeredSlots(cita.fecha) || []; } catch (_) { slots = []; }
+    const slot = slots.find((h) => h.start === cita.hora);
+    return slot ? { day: { fecha: cita.fecha, etiqueta: dateLabel(cita.fecha), horarios: slots }, slot } : null;
 }
 
 function dayKeyOf(iso) {
@@ -746,7 +769,7 @@ async function toolAgendar(T, v) {
     // vez, se mira si en el calendario de Bri esa hora ya tiene su nombre.
     const enCalendario = await calendarClassFor(T, v.cita);
     if (enCalendario) return calendarClassText(T, v.cita);
-    const found = findSlot(av, v.cita);
+    const found = findSlotFor(T, v.cita);
     if (!found && profile.tipo === 'clienta') {
         // 22 dic 2026 (Johan): en positivo. Primero los horarios que hay; solo si insiste en esa hora, pasa a Bri.
         return offerOrAskBri(T, v.cita, `Pide clase el ${dateLabel(v.cita.fecha)} a las ${timeLabel(v.cita.hora)}, fuera del horario o sin cupo. Ya vio los horarios disponibles e insiste en esa hora.`);
@@ -791,6 +814,43 @@ async function toolAgendar(T, v) {
     return confirmText({ nombre, fecha: v.cita.fecha, hora: v.cita.hora, cortesia, credit: c, formulario });
 }
 
+/**
+ * Herramientas de consulta del agente (26 dic 2026, regla 16c: "un agente, no tanto de flujo"). La IA pide un dato que
+ * no tiene a la vista (los cupos de un día lejano, las clases que le quedan en enero, sus clases) y el programa se lo
+ * da desde la base. Nada se agenda aquí: solo se lee.
+ * En fácil: la IA puede preguntarle a la agenda antes de contestar, como una recepcionista que mira el cuaderno.
+ * Técnico: herramientas de solo lectura en un ciclo corto (máximo MAX_CONSULTAS) antes de la respuesta final.
+ */
+async function runConsulta(T, c) {
+    const { d, profile } = T;
+    const h = c && c.herramienta;
+    if (h === 'ver_cupos') {
+        const fecha = /^\d{4}-\d{2}-\d{2}$/.test(c.fecha || '') ? c.fecha : '';
+        if (!fecha) return 'ver_cupos: falta la fecha (YYYY-MM-DD).';
+        if (new Date(`${fecha}T23:59:00`) < d.now()) return `ver_cupos ${fecha} (${dateLabel(fecha)}): ese día ya pasó.`;
+        const cerrado = festivos.closedDay(fecha);
+        if (cerrado) return `ver_cupos ${fecha} (${dateLabel(fecha)}): CERRADO (${cerrado}), Bri no da clase.`;
+        const festivo = festivos.closedHoliday(fecha);
+        if (festivo) return `ver_cupos ${fecha} (${dateLabel(fecha)}): FESTIVO (${festivo}); solo se abre si se completa el grupo.`;
+        let days = null;
+        try { days = new Set((d.store.getScheduleDays() || []).map((x) => Number(x.dow))); } catch (_) { days = null; }
+        if (days && days.size && !days.has(new Date(`${fecha}T12:00:00`).getDay())) return `ver_cupos ${fecha} (${dateLabel(fecha)}): ese día de la semana no hay clase.`;
+        let slots = [];
+        try { slots = d.offeredSlots(fecha) || []; } catch (_) { slots = []; }
+        return `ver_cupos ${fecha} (${dateLabel(fecha)}): ${slots.length ? slots.map((x) => `${x.start} (${timeLabel(x.start)})`).join(', ') : 'sin cupos libres'}.`;
+    }
+    if (h === 'clases_que_le_quedan') {
+        if (profile.tipo !== 'clienta' || !profile.credit || !profile.credit.allotment) return 'clases_que_le_quedan: no tiene paquete ni cupo mensual cargado.';
+        const mes = /^\d{4}-\d{2}$/.test(c.mes || '') ? c.mes : isoDate(d.now()).slice(0, 7);
+        const cr = await creditFor(T, `${mes}-01`);
+        return `clases_que_le_quedan ${cr.paquete ? '(paquete)' : mes}: ${cr.allotment} clases, tomadas o agendadas ${cr.usedThisMonth}, le quedan ${cr.remaining}.`;
+    }
+    if (h === 'mis_clases') {
+        return `mis_clases: ${profile.proximas.length ? profile.proximas.map((x) => `[id ${x.id}] ${x.etiqueta}`).join('; ') : 'ninguna'}.`;
+    }
+    return `consulta desconocida "${h}": usa ver_cupos, clases_que_le_quedan o mis_clases.`;
+}
+
 /** Guarda lo que se le ofreció (día y horas) para que la IA entienda su "sí" en el próximo mensaje. */
 function rememberOffer(T, dias) { require('../../services/ofertaPendiente').remember(T.state, dias, T.d.now().getTime()); }
 
@@ -813,17 +873,19 @@ function suggestionOffer(av, limit = 4) {
  * reales de ese día, que nunca se recortan, y las guarda como oferta para entender el "sí" que sigue.
  * En fácil: la IA entiende lo que pidió; el programa lee la agenda y la muestra completa.
  */
-async function toolOfrecerDias(T, fechas, frase) {
+async function toolOfrecerDias(T, fechas, frase, { moviendo = null } = {}) {
     const { d, profile } = T;
     let scheduleDays = null;
     try { scheduleDays = new Set((d.store.getScheduleDays() || []).map((x) => Number(x.dow))); } catch (_) { scheduleDays = null; }
     const partes = [];
     const oferta = [];
     for (const fecha of fechas) {
-        const suya = profile.proximas.find((x) => x.fecha === fecha);
+        const suya = profile.proximas.find((x) => x.fecha === fecha && (!moviendo || x.id !== moviendo.id));
         if (suya) { partes.push(`Ya tienes clase el *${dateLabel(fecha)}* a las *${timeLabel(suya.start)}* 😊`); continue; }
-        // Sin clases ese mes: se le dice ya, sin hacerle escoger la hora (26 dic 2026).
-        const sinClases = fechas.length === 1 && !pastDateText(T, { fecha, hora: '' }) ? await noClassesLeft(T, { fecha, hora: '' }) : undefined;
+        // Sin clases ese mes: se le dice ya, sin hacerle escoger la hora (26 dic 2026). Mover una clase dentro del mismo
+        // mes no gasta otra.
+        const mismoMes = moviendo && moviendo.fecha.slice(0, 7) === fecha.slice(0, 7);
+        const sinClases = fechas.length === 1 && !mismoMes && !(moviendo && moviendo.cortesia) && !pastDateText(T, { fecha, hora: '' }) ? await noClassesLeft(T, { fecha, hora: '' }) : undefined;
         if (sinClases !== undefined) return sinClases;
         const pasada = pastDateText(T, { fecha, hora: '' });
         if (pasada) { partes.push(pasada); continue; }
@@ -870,7 +932,7 @@ async function toolAgendarVarias(T, v) {
     }
     let remaining = profile.credit && profile.credit.allotment ? profile.credit.remaining : Infinity;
     for (const cita of v.citas) {
-        const found = findSlot(T.av, cita);
+        const found = findSlotFor(T, cita);
         const cuando = `${dateLabel(cita.fecha)} ${timeLabel(cita.hora)}`;
         if (profile.proximas.some((x) => x.fecha === cita.fecha)) continue; // ya tiene clase ese día
         if (pastDateText(T, cita)) { pasadas.push(cuando); continue; } // ese día ya pasó: no es para Bri
@@ -928,7 +990,17 @@ async function toolReagendar(T, v) {
     if (yaEs) return ownClassText(T, yaEs);
     const b = pickBooking(profile, v.reservaId);
     if (!b) return `¿Cuál clase quieres mover?\n${profile.proximas.map((x) => `• *${x.etiqueta}*`).join('\n')}`;
+    // 26 dic 2026: mientras escoge la hora nueva, queda anotado QUÉ clase se está moviendo, para que su "a las 7" mueva
+    // esa clase y no agende una más.
+    T.state.mover = { id: b.id, at: d.now().getTime() };
+    if (!v.cita && (v.dias || []).length) return toolOfrecerDias(T, v.dias, v.respuesta, { moviendo: b });
     if (!v.cita) return `¿Para qué día y hora la movemos? Estos son los cupos:\n${slotsSuggestion(T.av) || '(déjame revisar con Bri)'}`;
+    // Primero revisar, después mover (Johan: "toca reagendar todo y después dice que no puede"): si la pasa a otro mes,
+    // ese mes tiene que tener clases disponibles.
+    if (!b.cortesia && b.fecha.slice(0, 7) !== v.cita.fecha.slice(0, 7)) {
+        const sinClases = await noClassesLeft(T, v.cita);
+        if (sinClases !== undefined) return sinClases;
+    }
     const paso = await pastDateReply(T, v.cita);
     if (paso !== undefined) return paso;
     T.state.fechaPasada = null; // pidió un día que sí viene: ya no cuenta como insistir
@@ -939,7 +1011,7 @@ async function toolReagendar(T, v) {
             'Tu clase es en menos de 2 horas, así que le aviso a *Bri* para que te ayude a moverla 🙏');
         return null;
     }
-    const found = findSlot(T.av, v.cita);
+    const found = findSlotFor(T, v.cita);
     if (!found) {
         // 22 dic 2026 (Johan): en positivo; si insiste en esa hora, Bri decide si la abre (caso Martha: 8 a. m.).
         return offerOrAskBri(T, v.cita, `Quiere mover su clase de ${b.etiqueta} al ${dateLabel(v.cita.fecha)} ${timeLabel(v.cita.hora)}, fuera del horario o sin cupo. Ya vio los horarios disponibles e insiste.`);
@@ -950,6 +1022,7 @@ async function toolReagendar(T, v) {
     d.store.cancelBooking(b.id);
     await d.releaseBooking(b.booking);
     T.booked = { fecha: v.cita.fecha, hora: v.cita.hora, cortesia: !!b.cortesia };
+    T.state.mover = null;
     try { d.store.recordEvent('reprogramo', { jid: T.jid, name: nombre, detail: `(${T.text.slice(0, 60)}) ${b.etiqueta} → ${dateLabel(v.cita.fecha)} ${timeLabel(v.cita.hora)}` }); } catch (_) { /* best-effort */ }
     return `¡Hecho! 🙌 Moví tu clase del *${b.etiqueta}* al *${dateLabel(v.cita.fecha)}* a las *${timeLabel(v.cita.hora)}*. La tarde anterior te la recuerdo 😉`;
 }
@@ -1035,12 +1108,14 @@ async function processMessage(sock, jid, text, userSession, ctx) {
     // La oferta vence en un día: un "sí" de mañana ya no es a las horas de hoy.
     require('../../services/ofertaPendiente').expire(state, today.getTime(), OFFER_TTL_MS);
     let content = buildUserContent({ card, profile, av, history, text, style, memoryLine, pending: state.pending, today, oferta: state.oferta,
+        mover: state.mover ? profile.proximas.find((x) => x.id === state.mover.id) || null : null,
         extra: [learnedText ? `LO QUE BRI YA RESPONDIÓ (respuestas generales; úsalas igual si preguntan lo mismo, pero nunca le confirmes a nadie una cita, un pago o algo de otra persona):\n${learnedText}` : '',
             renovar ? `CÓMO RENOVAR EL PAQUETE (palabras de Bri; dilo así si pregunta cómo renovar o pagar su paquete, y pide la foto del comprobante; tú nunca confirmas un pago):\n${renovar}` : '',
             guide].filter(Boolean).join('\n\n') });
-    const sources = [businessCard.describe(card), describeProfile(profile), describeAvailability(av), describeCalendar(today), text, learnedText, renovar,
+    let sources = [businessCard.describe(card), describeProfile(profile), describeAvailability(av), describeCalendar(today), text, learnedText, renovar,
         av.map((x) => x.horarios.map((h) => timeLabel(h.start)).join(' ')).join(' ')].join('\n');
     let v = null;
+    let consultas = 0;
     for (let attempt = 1; attempt <= 2; attempt++) {
         let raw;
         try {
@@ -1054,6 +1129,17 @@ async function processMessage(sock, jid, text, userSession, ctx) {
             return true;
         }
         v = validate(parse(raw), { sources, lastBot });
+        if (v.ok && v.accion === 'consultar' && consultas < MAX_CONSULTAS) {
+            // La IA pidió un dato: el programa se lo da y la IA vuelve a decidir (no cuenta como intento fallido).
+            consultas++;
+            attempt--;
+            const dato = await runConsulta(T, v.consulta);
+            logger.info(`[pilates-agente] consulta: ${dato.slice(0, 120)}`);
+            content += `\n\nRESULTADO DE TU CONSULTA (datos reales de la agenda): ${dato}\nAhora responde en el JSON pedido.`;
+            sources += `\n${dato}`;
+            continue;
+        }
+        if (v.ok && v.accion === 'consultar') v = { ...v, accion: v.respuesta ? 'responder' : 'no_entendi', respuesta: v.respuesta || 'Déjame revisar bien y ya te cuento 😊' };
         if (v.ok) break;
         if (v.tooLong && attempt === 2) { logger.info('[pilates-agente] segunda respuesta también larga: se recorta'); v = v.short; break; }
         logger.warn(`[pilates-agente] respuesta descartada (${v.reason})${attempt === 1 ? ', se pide otra' : ''}`);
@@ -1076,6 +1162,12 @@ async function processMessage(sock, jid, text, userSession, ctx) {
     // Si la IA leyó una cita (día y hora), el mensaje es de agenda y lo resuelve el programa con la agenda real:
     // nunca es "una pregunta para Bri" (20 dic 2026, "agendar clase para viernes 19 de dic a las 6 am").
     if (v.accion === 'no_sabe' && (v.cita || (v.citas || []).length)) v.accion = 'agendar';
+    // Está escogiendo la hora nueva de una clase que se está moviendo: su "a las 7" mueve esa clase (no agenda otra).
+    if (state.mover && today.getTime() - (state.mover.at || 0) > OFFER_TTL_MS) state.mover = null;
+    if (v.accion === 'agendar' && state.mover && profile.proximas.some((x) => x.id === state.mover.id) && (v.citas || []).length <= 1) {
+        v.accion = 'reagendar';
+        v.reservaId = state.mover.id;
+    }
     // 26 dic 2026: si la IA leyó un día (aunque sin hora), el mensaje es de agenda: se le ofrecen las horas reales.
     if ((v.dias || []).length && ['responder', 'no_sabe', 'no_entendi'].includes(v.accion) && !v.cita && !(v.citas || []).length) v.accion = 'agendar';
     if (v.nombre) state.nombre = v.nombre;
