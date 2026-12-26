@@ -130,6 +130,44 @@ frase que dice qué se va a hacer. La regla también está en el prompt de la IA
   canal donde maneja su agenda, con el texto aprobado por Johan y ejemplos de qué escribir. La marca queda en la base para
   que un reinicio no lo repita. **Dónde:** `services/pilatesOwnerNews.js`.
 
+## 8c. La respuesta a un aviso del bot: el bot tiene que saber qué preguntó
+
+- **Qué pasó (Johan probando el bot de Bri, 26 dic):** al aviso del sábado "¿Qué días y a qué hora quieres tus clases la
+  próxima semana?" contestó "el miércoles", "sí", "agendo el viernes", "500". El bot respondió saludos o "Perdón, no te
+  entendí bien" y nunca agendó. Causas:
+  - Ese aviso (para quien no tenía clases que repetir) no quedaba anotado como pregunta: la respuesta llegaba sin
+    contexto. La memoria del chat además se borra con cada reinicio del bot (cada actualización lo reinicia).
+  - La regla de agendar pedía día **y** hora. Con un día solo, la IA escribía la lista de horas en su texto, el texto
+    salía largo y al recortarlo quedaba "¿Te gustaría agendar alguna de estas clases?" **sin** las clases.
+  - Un "sí" o una hora escrita como número ("500") no sabía a qué oferta respondía.
+- **Reglas (sin parches de formulario: la IA entiende, el programa revisa la agenda):**
+  - Todo aviso que hace una pregunta queda anotado en la **base** (evento) y la conversación lo reconstruye desde ahí, no
+    solo desde la memoria del chat. Así sobrevive a un reinicio y a que la persona conteste desde su otro identificador
+    (@lid).
+  - La IA dice **qué entendió** (un día sin hora = `cita.fecha` con hora vacía) y el **programa** escribe las horas reales
+    de ese día, completas. La IA nunca escribe listas de horas o cupos: el recorte por largo se las come.
+  - Lo que el bot ofrece (día y horas) se guarda como **oferta pendiente** y la IA la ve en el siguiente mensaje para
+    entender "sí", "esa", "la primera", "a las 7" o "500". Las horas escritas como número se leen contra la oferta (500 =
+    5:00 a. m.; "5" sola con 5 a. m. y 5 p. m. ofrecidas = se pregunta cuál).
+  - Si ya no le quedan clases (del mes o del paquete), se le dice **antes** de hacerle escoger día y hora (Johan: "la idea
+    es optimizar tiempos, no estresar a la gente").
+  - Una clase cuenta en el cupo del **mes en que se toma**, no del mes en que se pidió (si no, agendar enero en diciembre
+    gasta el cupo de diciembre).
+- **Dónde (genérico, para todo agente de citas nuevo):** `services/ofertaPendiente.js` (guardar lo ofrecido, leer
+  horas escritas como número, las dos reglas del prompt `PROMPT_RULES`). Ya lo usan el agente de Bri
+  (`toolOfrecerDias`, `noClassesLeft`, `creditFor` en `pilates.agent.js`; `weekQuestionFromStore` en
+  `pilates.closedFlows.js`; `countBookingsThisMonth(jid, mes)` en `pilatesStore.js`) y el de la demo de odontología
+  (`dayOffer` en `v2/citas.agent.js`). Pruebas: `test_bri_dia_sin_hora.js` y el caso 20 de `test_citas_agente.js`.
+
+## 8d. Palabras neutras: no todos son mujeres
+
+- **Qué pasó (26 dic):** el aviso a Bri decía "Johan (clienta) necesita que la atiendas", y la IA leía "TIPO: clienta".
+- **Regla (Johan: "palabras unisex para los que sean hombres"):** en todo lo que escribe el bot, a la persona y a la
+  dueña, palabras que sirvan para hombres y mujeres ("cliente", "persona", "necesita tu atención", "quienes se
+  anotaron"), salvo que la persona hable de sí en masculino o femenino (regla 12a del prompt). Lo que la IA lee de la
+  persona también va neutro, porque la IA copia las palabras que ve.
+- **Dónde:** `pasarABri` y `describeProfile` en `pilates.agent.js`.
+
 ## 9. Cómo se prueba un caso real
 
 1. Reproducir el caso en una prueba con **IA simulada** y datos de prueba (nunca nombres ni números reales).

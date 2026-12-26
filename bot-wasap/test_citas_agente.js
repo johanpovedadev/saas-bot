@@ -276,6 +276,24 @@ function bookDirect(jid, { fecha, hora, servicio = 'Limpieza dental (profilaxis)
         process.env.BUSINESS_KEY = 'pescaderia';
         check(registry.active() === null, '18) un negocio que no es de citas sigue como estaba');
         process.env.BUSINESS_KEY = BK;
+        // 20. Lenguaje natural (26 dic 2026, lección 8c de Bri): "el martes" sin hora, "sí" y "900" contra lo ofrecido.
+        w = world({ replies: [
+            { accion: 'responder', servicio: 'Limpieza dental (profilaxis)', cita: { fecha: '2026-12-22', hora: '' }, respuesta: '¡Claro!' },
+            { accion: 'agendar', cita: { fecha: '2026-12-22', hora: '' }, respuesta: '' },
+            { accion: 'responder', respuesta: '' }, { accion: 'responder', respuesta: '' }, // la IA falla dos veces con "900"
+            { accion: 'responder', nombre: 'Rosa Díaz', respuesta: 'Gracias' }
+        ] });
+        await w.say('una limpieza el martes');
+        const horasMartes = A.freeHours({ store, businessKey: BK, card: c, service: A.findService(c, 'limpieza'), iso: '2026-12-22', now: NOW });
+        check(/El \*martes 22 dic\* tengo libre para \*Limpieza dental \(profilaxis\)\* a las/.test(w.last()) && /¿Cuál le sirve\?$/.test(w.last()), '20) día sin hora: el programa muestra las horas libres reales de ese día');
+        check(w.session.citasAgent.oferta && w.session.citasAgent.oferta.dias[0].fecha === '2026-12-22', '20) lo ofrecido queda guardado');
+        await w.say('sí');
+        check(/OFERTA PENDIENTE/.test(w.prompts[1].content) && /^¿A qué hora le aparto el \*martes 22 dic\*\?/.test(w.last()), '20) con "sí" la IA ve la oferta y, sin hora elegida, se le pregunta cuál');
+        if (horasMartes.includes('09:00')) {
+            await w.say('900');
+            check(/SU MENSAJE PARECE UNA HORA DE LA OFERTA/.test(w.prompts[2].content) && w.prompts[2].content.includes('09:00'), '20) "900" se lee como 9:00 a. m. de la oferta');
+            check(!/no le entend/i.test(w.last()) && /nombre/.test(w.last()), '20) aunque la IA falle, sigue con la cita de las 9:00 (pide el nombre) en vez de "no le entendí"');
+        }
     } catch (e) {
         console.error(e);
         failures++;
