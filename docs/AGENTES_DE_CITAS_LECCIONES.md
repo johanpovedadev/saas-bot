@@ -136,3 +136,35 @@ frase que dice qué se va a hacer. La regla también está en el prompt de la IA
 2. Ver que con el código viejo la prueba da el mismo mensaje que recibió la persona.
 3. Arreglar y ver la prueba en verde. Ejemplos: `test_bri_clase_a_mano.js`, `test_bri_asistente_duena.js` (casos 14 y 15),
    `test_espera_humana.js` (3b).
+
+## 10. De flujo a agente (regla 16c del ecosistema, 26 dic 2026)
+
+Johan: "Ya no podemos seguir parchando… necesito que sea un agente, no tanto de flujo… que entienda 5 de la mañana, 6
+de la mañana, lo que sea… que sepa más las fechas… y muy importante, que no agende primero, sino que mire cuántas
+clases le quedan y ahí sí agende". Y: "Todos los agentes deben ser así".
+
+En fácil: hoy la IA lee el mensaje y elige una acción, pero varias preguntas del bot (¿confirmas?, ¿quieres tu
+cortesía?, ¿qué día?) se resuelven primero con listas de palabras ("sí", "dale", "el lunes"). Cuando la persona dice
+algo que no está en la lista, la conversación se traba. Un agente no tiene listas: la IA entiende y usa herramientas.
+
+**Cómo queda un agente de citas:**
+1. **Herramientas que la IA llama** (con datos reales que le devuelve el programa): `ver_cupos(fecha)`,
+   `mis_citas()`, `clases_que_le_quedan(mes)`, `agendar(fecha, hora)`, `reagendar(id, fecha, hora)`, `cancelar(id)`,
+   `pasar_a_la_duena(motivo)`. Técnico: *function calling* del modelo, el programa valida y ejecuta.
+2. **Contexto en vez de listas:** lo que el bot preguntó (aviso del sábado, confirmación de la noche, cortesía) y lo
+   que ofreció (oferta pendiente) van en el contexto; la IA decide si la respuesta contesta eso. Las listas de palabras
+   de hoy (`siNo`, `pickDay`, `pickHour`, `YES_RE`) dejan de decidir.
+3. **Revisar antes de actuar:** `agendar` y `reagendar` revisan primero clases que le quedan, cupo, horario, festivos
+   y si ya tiene cita; si algo no da, se le dice antes de hacerle escoger.
+4. **Pruebas:** IA simulada con muchas formas de decir lo mismo (sí, sip, de una, 👍; 500, 5 am, 5 de la mañana;
+   el lunes, pasado mañana, el 28) y la conversación real de cada error.
+
+**Bots que hoy tienen partes de flujo (para pasar a agente, uno por uno):**
+| Bot | Qué es flujo hoy |
+| --- | --- |
+| Bri Pilates (`pilates.agent.js`) | Ya es agente; las preguntas cerradas (`pilates.closedFlows.js`: cortesía, confirmación de la noche, aviso del sábado) deciden primero con listas de palabras. El menú viejo `pilates_clientas.flow.js` queda solo si se apaga la IA. |
+| Demo odontología (`v2/citas.agent.js`) | Ya es agente; el sí/no del consentimiento y del recordatorio se decide con `YES_RE`/`NO_RE` antes de la IA. |
+| Leo Financiero (`finance.flow.js`) | Mezcla IA con muchas reglas de texto (menús, comandos, frases). |
+| Mundo Helados (`heladeria.flow.js`) y pescadería | Agente encendido con la IA; debajo queda el flujo viejo de reglas como respaldo. |
+| Mascotas / seguros (`seguros.flow.js`), `booking.flow.js`, `pilates.flow.js` | Flujo de reglas sin IA (no se tocan sin que Johan lo pida, regla 16). |
+| Recepcionista v2 | Ya es agente (anota encargos). |
