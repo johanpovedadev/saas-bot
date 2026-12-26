@@ -173,7 +173,8 @@ function nextSunday() { let f = addDays(iso(new Date()), 1); while (dow(f) !== 0
     const st = { semana: { step: 'si_no', clases: [{ fecha: W, start: horasW[0] }], at: Date.now() } };
     const sm = {};
     const T5 = { state: st, d: { now: () => new Date(), store }, profile: { nombre: 'Sara', proximas: [], jids: ['5731300005@c.us'] }, jid: '5731300005@c.us', h: { send: async (t) => sm.out = t } };
-    await C.handle(T5, 'no');
+    check((await C.handle(T5, 'no')).hint, 'la respuesta la entiende la IA (pista), no una lista de palabras');
+    await C.afterAi(T5, { accion: 'responder', respuesta: '', siNo: 'no' }, 'no');
     check(st.semana && st.semana.step === 'dias' && /¿Qué días y a qué hora/.test(sm.out), 'le pregunta qué días y deja esa pregunta abierta');
 
     console.log('\n7b) "500" después de ofrecerle las horas -> 5:00 a. m. (aunque la IA falle)');

@@ -486,28 +486,19 @@ Devuelve: "si_no" (si|no); si dio el motivo de no asistir, "motivo_ausencia": "s
 async function handle(T, text) {
     const a = active(T);
     if (!a) return null;
+    // 26 dic 2026 (Johan: "necesito que sea un agente, no tanto de flujo… que entienda 5 de la mañana, 6 de la mañana, lo
+    // que sea"; regla 16c del ecosistema): las preguntas pendientes ya NO se deciden con listas de palabras ("sí", "dale",
+    // "el lunes"). Van como contexto a la IA, que entiende lo que la persona quiso decir, y el programa aplica lo que
+    // la IA entendió (afterAi). Las listas de palabras quedan solo para cuando la IA está caída (onAiDown).
+    // En fácil: antes el bot buscaba palabras en una lista; ahora lee como una persona y el programa revisa la agenda.
     if (a.kind === 'cortesia' && a.st.step === 'quiere' && !T.state.saludoCortesia) {
         T.state.saludoCortesia = true;
-        T.firstTurn = true;
-        const p = parseForCortesia(T, a.st, text);
-        if (isGreeting(text) || p.si_no === 'si' || p.fecha) {
-            const hola = HELLO;
-            if (p.si_no === 'si' || p.fecha) {
-                const msg = await advanceCortesia(T, a.st, { ...p, si_no: 'si' });
-                if (msg) await T.h.send(`${hola}\n${msg.replace(/^¡Qué bien! 🙌 /, '')}`, 'cortesia');
-                return { done: true };
-            }
-            await T.h.send(`${hola}\n${cortesiaQuestion(T, a.st)}`, 'cortesia');
-            return { done: true };
-        }
-        return { hint: hintFor(T, a), kind: a.kind };
+        T.firstTurn = true; // primer mensaje de una persona nueva: la respuesta va con el saludo de Bri Pilates
     }
-    const msg = await runStep(T, a, deterministic(T, a, text), text);
-    if (msg === undefined) return { hint: hintFor(T, a), kind: a.kind };
-    if (msg) await T.h.send(msg, a.kind);
-    return { done: true };
+    return { hint: hintFor(T, a), kind: a.kind };
 }
 
+/** Lo que se entiende con reglas simples. Solo se usa si la IA está caída (onAiDown): nunca decide si la IA responde. */
 function deterministic(T, a, text) {
     if (a.kind === 'cortesia') return parseForCortesia(T, a.st, text);
     if (a.kind === 'confirmar') return parseForConfirmar(T, a.st, text);
@@ -554,7 +545,8 @@ async function afterAi(T, v, text) {
                 body = /\?\s*\S{0,3}\s*$/.test(ia) || !again || askedAlready ? ia : `${ia}\n${again}`;
             }
             if (body.trim() === String(T.lastBot || '').trim()) body = ia || 'Cuando quieras te agendo tu clase 😊';
-            await T.h.send(`${T.firstTurn && !(charla && ia) ? `${HELLO}\n` : ''}${body}`, charla && ia ? 'cortesia_charla' : 'cortesia_sin_info');
+            const presenta = T.firstTurn && !/Bri Pilates/i.test(body);
+            await T.h.send(`${presenta ? `${HELLO}\n` : ''}${body}`, charla && ia ? 'cortesia_charla' : 'cortesia_sin_info');
             return true;
         }
         // 21 dic 2026: si dijo otra cosa (una pregunta, un comentario), se le contesta como siempre y la confirmación
@@ -573,9 +565,17 @@ async function afterAi(T, v, text) {
 /** IA caída en medio de una conversación cerrada: lo obvio ya se intentó; el motivo se clasifica con lo básico. */
 async function onAiDown(T, text) {
     const a = active(T);
-    if (!a || a.kind !== 'confirmar' || a.st.step !== 'motivo') return false;
-    const msg = await runStep(T, a, { motivo_ausencia: HEALTH_RE.test(text) && !OTHER_PERSON_RE.test(text) ? 'salud' : 'personal' }, text);
-    if (msg) await T.h.send(msg, 'confirmar');
+    if (!a) return false;
+    // IA caída: lo más simple se intenta con reglas (un "sí" claro, el motivo de no venir) para no dejar a nadie sin
+    // respuesta; si no alcanza, el mensaje pasa a Bri como siempre.
+    if (a.kind === 'cortesia' && a.st.step === 'quiere' && T.firstTurn && isGreeting(text)) {
+        await T.h.send(`${HELLO}\n${cortesiaQuestion(T, a.st)}`, 'cortesia');
+        return true;
+    }
+    let p = deterministic(T, a, text);
+    if (a.kind === 'confirmar' && a.st.step === 'motivo') p = { motivo_ausencia: HEALTH_RE.test(text) && !OTHER_PERSON_RE.test(text) ? 'salud' : 'personal' };
+    const msg = await runStep(T, a, p, text);
+    if (msg) await T.h.send(a.kind === 'cortesia' && T.firstTurn ? `${HELLO}\n${msg.replace(/^¡Qué bien! 🙌 /, '')}` : msg, a.kind);
     return msg !== undefined;
 }
 
