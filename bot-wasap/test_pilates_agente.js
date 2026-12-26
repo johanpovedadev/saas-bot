@@ -195,7 +195,7 @@ function activeBookings(jid) { return store.getActiveBookingByJid(jid); }
     store.upsertLocalClient(clienta, 'Camila Ruiz', '573001110002', 4);
     const sCl = {};
     script = [(content) => {
-        check(/clienta con paquete/.test(content) && /4 clases/.test(content), 'la IA sabe que es clienta y cuántas clases tiene');
+        check(/cliente con paquete/.test(content) && /4 clases/.test(content), 'la IA sabe que es cliente con paquete (palabra neutra, 26 dic 2026) y cuántas clases tiene');
         return { accion: 'agendar', respuesta: 'Va', cita: { fecha: dia1.fecha, hora: '07:00' } };
     }];
     r = await turn(clienta, `apartame el ${dia1.etiqueta.split(' ')[0]} a las 7`, sCl);

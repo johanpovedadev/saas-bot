@@ -150,7 +150,9 @@ async function runWeekConfirmation(sock, ctx, opts = {}) {
         const us = ctx.sessions && ctx.sessions[client.jid];
         if (us) {
             us.briAgent = us.briAgent || {};
-            us.briAgent.semana = plan.length ? { step: 'si_no', clases: plan, at: now.getTime() } : null;
+            // 26 dic 2026: sin clases que repetir, la pregunta es abierta ("¿qué días y a qué hora?") y también queda
+            // anotada: antes quedaba en null y su respuesta ("el miércoles") llegaba sin contexto.
+            us.briAgent.semana = plan.length ? { step: 'si_no', clases: plan, at: now.getTime() } : { step: 'dias', at: now.getTime() };
         }
         await send(sock, client.jid, buildWeekMessage(client.nombre, plan, cerradas), ctx);
         // 20 dic 2026: queda anotado a quién se le preguntó, para que el informe del sábado diga quién falta por contestar.
