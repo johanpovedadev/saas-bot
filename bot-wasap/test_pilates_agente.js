@@ -107,7 +107,7 @@ function activeBookings(jid) { return store.getActiveBookingByJid(jid); }
     const dowName = (f) => agent.dateLabel(f).split(' ')[0];
 
     // ---------------------------------------------------------------------------------------------------------------
-    console.log('1) Persona nueva: preguntas cerradas, sin gastar IA');
+    console.log('1) Persona nueva con la IA caída: el respaldo de reglas igual la atiende (26 dic 2026: con IA, decide la IA)');
     const nueva = '573001110001@c.us';
     const sNueva = {};
     const ia0 = prompts.length;
@@ -129,7 +129,7 @@ function activeBookings(jid) { return store.getActiveBookingByJid(jid); }
     check(bNueva.length === 1 && bNueva[0].is_cortesia === 1 && bNueva[0].name === 'Laura Gómez', 'agenda la cortesía en la base');
     check(r.reply.includes(agent.dateLabel(op2)) && /9:00 a\. m\./.test(r.reply) && /forms\.gle\/PRUEBA/.test(r.reply), `confirma con fecha, hora y formulario: "${r.reply.split('\n')[0]}"`);
     check(owner.some((t) => /cortesía/i.test(t) && /Laura/.test(t)), 'a Bri le llega el aviso de la nueva cortesía');
-    check(prompts.length === ia0, 'todo el recorrido sin gastar IA');
+    check(prompts.length > ia0, 'primero se le pregunta a la IA (agente); como está caída, responde el respaldo');
 
     console.log('\n1b) Persona nueva que pide información: no se explica el servicio');
     const curiosa = '573001110010@c.us';
@@ -348,7 +348,7 @@ function activeBookings(jid) { return store.getActiveBookingByJid(jid); }
     owner.length = 0;
     r = await turn(conf.salud, 'moderada', ctxR.sessions[conf.salud]);
     check(ctxR.sessions[conf.salud].phase === PHASE.WAITING_HUMAN && owner.some((t) => /SALUD/.test(t) && /espalda/.test(t) && /moderada/.test(t)), 'y pasa a Bri para adaptar la clase');
-    check(prompts.length === ia1, 'sí / no / dolor propio: sin gastar IA');
+    check(prompts.length > ia1, 'sí / no / dolor propio: primero entiende la IA (aquí caída: responde el respaldo)');
 
     await turn(conf.personal, 'no', ctxR.sessions[conf.personal]);
     script = [{ accion: 'responder', respuesta: '', motivo_ausencia: 'salud' }]; // la IA se confunde: el enfermo es el hijo

@@ -197,10 +197,23 @@ algo que no está en la lista, la conversación se traba. Un agente no tiene lis
 4. **Pruebas:** IA simulada con muchas formas de decir lo mismo (sí, sip, de una, 👍; 500, 5 am, 5 de la mañana;
    el lunes, pasado mañana, el 28) y la conversación real de cada error.
 
+**Hecho en el bot de Bri (PR de "Bri como agente", 26 dic 2026):**
+- Las preguntas pendientes (cortesía, confirmación de la noche, aviso del sábado) ya no las decide una lista de
+  palabras: van como contexto a la IA y el programa aplica lo que ella entendió (`pilates.closedFlows.js#handle`). Las
+  listas quedan solo de respaldo si la IA está caída (`onAiDown`). Ejemplo real de la lista vieja: "no sé si pueda, ¿a
+  qué hora es?" se leía como un NO.
+- Herramientas de consulta que la IA llama antes de responder (`accion: "consultar"`, máximo 2 por mensaje):
+  `ver_cupos(fecha)` (cualquier día, no solo los 6 de la lista), `clases_que_le_quedan(mes)` y `mis_clases`
+  (`runConsulta` en `pilates.agent.js`). Agendar y mover revisan la agenda real de ese día (`findSlotFor`).
+- Mover una clase: mientras escoge la hora nueva queda anotado qué clase se mueve (`state.mover`), así su "a las 7"
+  mueve esa clase y no agenda otra. Si la pasa a otro mes sin clases disponibles, se le dice antes de moverla.
+- Pruebas: `test_bri_agente_lenguaje_natural.js` (8 formas de decir sí, la duda que la lista leía como no, IA caída,
+  las herramientas, mover sin duplicar, revisar antes de mover).
+
 **Bots que hoy tienen partes de flujo (para pasar a agente, uno por uno):**
 | Bot | Qué es flujo hoy |
 | --- | --- |
-| Bri Pilates (`pilates.agent.js`) | Ya es agente; las preguntas cerradas (`pilates.closedFlows.js`: cortesía, confirmación de la noche, aviso del sábado) deciden primero con listas de palabras. El menú viejo `pilates_clientas.flow.js` queda solo si se apaga la IA. |
+| Bri Pilates (`pilates.agent.js`) | Agente (26 dic 2026). Queda de flujo solo el menú viejo `pilates_clientas.flow.js`, que se usa si se apaga la IA. |
 | Demo odontología (`v2/citas.agent.js`) | Ya es agente; el sí/no del consentimiento y del recordatorio se decide con `YES_RE`/`NO_RE` antes de la IA. |
 | Leo Financiero (`finance.flow.js`) | Mezcla IA con muchas reglas de texto (menús, comandos, frases). |
 | Mundo Helados (`heladeria.flow.js`) y pescadería | Agente encendido con la IA; debajo queda el flujo viejo de reglas como respaldo. |
