@@ -382,7 +382,13 @@ function activeBookings(jid) { return store.getActiveBookingByJid(jid); }
     check(/Fabio reprogramó \(mi hijo está enfermo/.test(informe), 'quién reprogramó y por qué');
     check(/🩺 Lucía: me duele mucho la espalda \(moderada\)/.test(informe), 'el caso de salud');
     check(/Mañana/.test(informe) && /Rosa ✅/.test(informe), 'quién viene mañana y quién confirmó');
-    check(informe.split('\n').length <= 10, `conciso (${informe.split('\n').length} líneas)`);
+    // 26 dic 2026: los sábados el informe trae además la semana que viene completa (PR #287, a propósito), así que el
+    // límite de 10 líneas es para el resumen del día. Antes se contaba todo y la prueba fallaba solo los sábados.
+    const lineas = informe.split('\n');
+    const corte = lineas.findIndex((l) => /\*Semana que viene\*/.test(l));
+    const delDia = corte === -1 ? lineas : lineas.slice(0, corte);
+    check(delDia.length <= 10, `el resumen del día es conciso (${delDia.length} líneas)`);
+    check((new Date().getDay() === 6) === (corte !== -1), new Date().getDay() === 6 ? 'el sábado trae la semana que viene' : 'entre semana no trae la semana que viene');
     console.log(informe.split('\n').map((l) => `     ${l}`).join('\n'));
 
     // ---------------------------------------------------------------------------------------------------------------
