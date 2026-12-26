@@ -7,6 +7,11 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ### Agregado
 
+- **Demo de odontología como agente** (Johan, 26 dic 2026: "arranca con la demo"; regla 16c). La autorización de
+  datos y la confirmación del recordatorio las entiende la IA ("sip", "de una", "👍 listo"); las listas de palabras
+  quedan de respaldo con la IA caída. La IA puede consultar las horas libres reales de cualquier día para un servicio
+  (`ver_horas`) y sus citas (`mis_citas`) antes de responder. Caso 21 de `test_citas_agente.js` (IA simulada).
+
 - **Bot de Bri como agente** (Johan, 26 dic 2026: "necesito que sea un agente, no tanto de flujo… que mire cuántas
   clases le quedan y ahí sí agende"; regla 16c). Las preguntas pendientes ya no se deciden con listas de palabras: la
   IA entiende con el contexto y el programa aplica (las listas quedan de respaldo con la IA caída). La IA puede
