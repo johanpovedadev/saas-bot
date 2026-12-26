@@ -121,27 +121,20 @@ antes de diciembre) con el agente de redes de AGentVents. Se construye cuando un
 
 **Sin WhatsApp (IA simulada):** `node test_citas_agente.js`.
 
-**Con el número de demos** (lo hace Johan; depende del PR 290, "bots en Evolution"):
+**Con el número de demos** (en Oracle, en su propio contenedor; actualizado el 23 dic 2026):
 
-1. Consigue el número para las demos (una SIM nueva; nunca el 313 ni el de Bri).
-2. En Evolution (Oracle), crea la instancia, por ejemplo `demo302`, con `groupsIgnore: true`, `readMessages: false`
-   y `alwaysOnline: false`, y vincula el número con el código que da Evolution.
-3. En el servidor, crea `.env.demo-odontologia` (nunca en el repo):
+1. Consigue el número para las demos (una SIM nueva; nunca el 313 ni el de Bri) con WhatsApp instalado en un celular.
+2. En el servidor de Oracle, un solo comando (crea la instancia en Evolution, las claves, el aviso y el contenedor
+   `lion-evo-demo-odontologia`; valida que el puerto 8106 esté registrado y libre):
    ```
-   BUSINESS_KEY=demo-odontologia
-   CITAS_AI_AGENT=1
-   WA_TRANSPORT=evolution
-   EVOLUTION_URL=http://127.0.0.1:8090
-   EVOLUTION_APIKEY=...
-   EVOLUTION_INSTANCE=<instancia>
-   EVOLUTION_WEBHOOK_TOKEN=...      # openssl rand -hex 24
-   LION_STATUS_PORT=8106            # registrado en config/ports.json como bot-demo-odontologia
-   LION_STATUS_TOKEN=...
+   bash ~/lion-stack/saas-bot/deploy/oracle/bot_evolution.sh demo-odontologia demoodonto 8106 57XXXXXXXXXX
    ```
-4. Revisa el puerto: `node scripts/check-ports.js --app bot-demo-odontologia`.
-5. Conecta el webhook de Evolution al bot (paso 5 de `docs/BOT_EN_EVOLUTION.md`, con el puerto 8106).
-6. Arranca el bot como dice `docs/BOT_EN_EVOLUTION.md` (paso 6) con `BUSINESS_KEY=demo-odontologia`.
-7. Pruébalo **desde un número que no sea el 313**: el 313 es el "consultorio" de la demo (le llegan los avisos) y los
+   Cambia `57XXXXXXXXXX` por el número de demos, con el 57 y sin espacios.
+3. El comando muestra un **código para vincular**. En el celular del número de demos: WhatsApp > Dispositivos
+   vinculados > Vincular con número, y escribe el código.
+4. Corre el mismo comando otra vez: debe decir `✅ Vinculado`. El agente de citas se prende solo, porque
+   `config/businesses/demo-odontologia.json` dice `"flow_module": "citas.flow.js"` (se apaga con `CITAS_AI_AGENT=0`).
+5. Pruébalo **desde un número que no sea el 313**: el 313 es el "consultorio" de la demo (le llegan los avisos) y los
    números de admin nunca se atienden como paciente. Prueba: saludar, pedir una limpieza, decir el nombre, aceptar
    los datos, mover la cita, preguntar "qué me tomo para el dolor" (no debe recetar), decir que se partió un diente,
    y escribir *reporte*. Las respuestas con IA real las paga esa prueba.
