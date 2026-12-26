@@ -57,7 +57,9 @@ function soloDigitos(jid) {
     return String(jid || '').split('@')[0].replace(/\D/g, '');
 }
 
-const PREGUNTA_GUIA = 'Estamos mejorando el producto y nos gustaría saber más de ti 🙌 ¿Qué negocio manejas y qué es lo que más te complica hoy con los mensajes o las citas?';
+// Mejora aprobada por Johan el 26 dic 2026: lo primero que se pregunta es quién contesta cuando está atendiendo, para que
+// el dueño cuente su problema antes de oír del agente. Unisex: "atendiendo a alguien" sirve para barbería o estética.
+const PREGUNTA_GUIA = 'Cuando estás atendiendo a alguien y entra un mensaje, ¿quién lo contesta?';
 
 /** Lee el texto de la guía. Si no existe o está vacío, devuelve '' (y el agente sigue el flujo normal con la IA). */
 function leerGuia(file) {
@@ -213,7 +215,7 @@ function armarPrompt({ historial, estado, modo, cfg, ahora }) {
         );
     }
     if (estado && estado.guiaEnviada) {
-        base.push('', 'YA LE MANDASTE LA GUÍA GRATIS y le preguntaste qué negocio maneja y qué le complica (los mensajes de arriba). No la vuelvas a mandar: sigue la conversación desde su respuesta, con una pregunta a la vez, hasta acordar la demo.');
+        base.push('', 'YA LE MANDASTE LA GUÍA GRATIS (los 3 mensajes para que no lo dejen plantado) y le preguntaste quién contesta los mensajes cuando está atendiendo (arriba). No la vuelvas a mandar. Escucha su respuesta: es su problema, contado por él. Si no sabes su negocio, pregúntalo. Una pregunta a la vez, hasta acordar la demo.');
     }
     base.push('', `ETAPA DE ESTE CHAT: ${ETAPA[etapa] || etapa}${estado && estado.negocio ? `. Negocio: ${estado.negocio}` : ''}${estado && estado.demo ? `. Demo: ${estado.demo}` : ''}${etapa === 'post_demo' || etapa === 'pago' ? `. Piloto ya ofrecido: ${estado && estado.pilotoOfrecido ? 'sí' : 'no'}` : ''}.`);
     if (modo === 'post_demo') base.push('YA PASÓ LA HORA DE LA DEMO: escríbele para saber qué le pareció.');
