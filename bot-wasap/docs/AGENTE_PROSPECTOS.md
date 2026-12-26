@@ -103,9 +103,11 @@ Los pasos que dictó Johan para quien comenta **GUÍA** en Instagram, TikTok o Y
 2. Le llega un privado con el enlace al WhatsApp 313, avisándole que allá le llega la guía (Instagram y Facebook;
    en YouTube y TikTok no hay privado, así que el 313 va en la respuesta pública).
 3. Escribe "GUÍA" al 313 y **este agente** le manda la guía tal cual (`config/guia_agente_citas.txt`), sin IA.
-4. Enseguida le pregunta: "Estamos mejorando el producto y nos gustaría saber más de ti 🙌 ¿Qué negocio manejas y
-   qué es lo que más te complica hoy con los mensajes o las citas?". Su número ya queda en el 313 y en el CRM para el
-   seguimiento.
+   Desde el 26 dic 2026 la guía son **los 3 mensajes para que no te dejen plantado** (los mismos del carrusel
+   `agente-redes/carruseles/1-tres-mensajes`), que es lo que prometen los reels. La guía no habla del agente.
+4. Enseguida le pregunta: "Cuando estás atendiendo a alguien y entra un mensaje, ¿quién lo contesta?" (mejora que
+   aprobó Johan el 26 dic: el dueño cuenta su problema antes de oír del agente). Su número ya queda en el 313 y en el
+   CRM para el seguimiento.
 5. Desde su respuesta sigue la IA como siempre: una pregunta a la vez hasta acordar la demo, con un seguimiento a las 48 h.
 
 En fácil: la guía es un "folleto" que el agente entrega sin pensar (no gasta IA), y la pregunta abre la conversación.

@@ -195,7 +195,7 @@ function activeBookings(jid) { return store.getActiveBookingByJid(jid); }
     store.upsertLocalClient(clienta, 'Camila Ruiz', '573001110002', 4);
     const sCl = {};
     script = [(content) => {
-        check(/clienta con paquete/.test(content) && /4 clases/.test(content), 'la IA sabe que es clienta y cuántas clases tiene');
+        check(/cliente con paquete/.test(content) && /4 clases/.test(content), 'la IA sabe que es cliente con paquete (palabra neutra, 26 dic 2026) y cuántas clases tiene');
         return { accion: 'agendar', respuesta: 'Va', cita: { fecha: dia1.fecha, hora: '07:00' } };
     }];
     r = await turn(clienta, `apartame el ${dia1.etiqueta.split(' ')[0]} a las 7`, sCl);
@@ -382,9 +382,13 @@ function activeBookings(jid) { return store.getActiveBookingByJid(jid); }
     check(/Fabio reprogramó \(mi hijo está enfermo/.test(informe), 'quién reprogramó y por qué');
     check(/🩺 Lucía: me duele mucho la espalda \(moderada\)/.test(informe), 'el caso de salud');
     check(/Mañana/.test(informe) && /Rosa ✅/.test(informe), 'quién viene mañana y quién confirmó');
-    // Los sábados el informe suma el bloque "Semana que viene" (test_bri_reporte_semanal.js): lo conciso se mide en el día.
-    const informeDelDia = informe.split('\n🗓️ *Semana que viene*')[0];
-    check(informeDelDia.split('\n').length <= 10, `conciso (${informeDelDia.split('\n').length} líneas del día)`);
+    // 26 dic 2026: los sábados el informe trae además la semana que viene completa (PR #287, a propósito), así que el
+    // límite de 10 líneas es para el resumen del día. Antes se contaba todo y la prueba fallaba solo los sábados.
+    const lineas = informe.split('\n');
+    const corte = lineas.findIndex((l) => /\*Semana que viene\*/.test(l));
+    const delDia = corte === -1 ? lineas : lineas.slice(0, corte);
+    check(delDia.length <= 10, `el resumen del día es conciso (${delDia.length} líneas)`);
+    check((new Date().getDay() === 6) === (corte !== -1), new Date().getDay() === 6 ? 'el sábado trae la semana que viene' : 'entre semana no trae la semana que viene');
     console.log(informe.split('\n').map((l) => `     ${l}`).join('\n'));
 
     // ---------------------------------------------------------------------------------------------------------------

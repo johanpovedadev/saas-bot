@@ -130,7 +130,7 @@ async function getActiveRegulars() {
 }
 
 /** Creditos de una fila del roster para el mes en curso: cupo menos reservas confirmadas de este mes. */
-function creditsForRow(row, jid) {
+function creditsForRow(row, jid, ym) {
     // 15 dic 2026: si la clienta está en modo PAQUETE (cargada con ya_tomadas), sus clases se cuentan desde que se
     // cargó, sumando las que ya llevaba (p. ej. Andrea 11 de 12), no por mes calendario.
     // 17 dic 2026 (Bri): una clienta puede reservar desde su código interno (@lid) o desde su número (@c.us): se
@@ -140,7 +140,7 @@ function creditsForRow(row, jid) {
     const sum = (fn) => jids.reduce((n, j) => n + fn(j), 0);
     const usedThisMonth = !jid ? 0 : row.paqueteDesde
         ? (row.yaTomadas || 0) + sum((j) => pilatesStore.countBookingsSince(j, row.paqueteDesde))
-        : sum((j) => pilatesStore.countBookingsThisMonth(j));
+        : sum((j) => pilatesStore.countBookingsThisMonth(j, ym));
     const allotment = row.clasesPorMes;
     return {
         nombre: row.nombre,
@@ -163,11 +163,12 @@ async function getCreditsSummary() {
  * null si no aparece en el roster (ej. escribio sin que Bri la haya
  * registrado todavia con su cupo mensual).
  */
-async function getClientCredit(jid) {
+/** @param {string} [ym] mes 'YYYY-MM' de la clase (26 dic 2026: una clase de enero se cuenta en el cupo de enero). */
+async function getClientCredit(jid, ym) {
     const rows = await getRosterRows();
     const row = rows.find(r => rowJid(r) === jid || (r.telefono && phoneToJid(r.telefono) === jid));
     if (!row) return null;
-    return creditsForRow(row, jid);
+    return creditsForRow(row, jid, ym);
 }
 
 /**
