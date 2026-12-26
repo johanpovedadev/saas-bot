@@ -7,6 +7,11 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ### Agregado
 
+- **Demo de odontología como agente** (Johan, 26 dic 2026: "arranca con la demo"; regla 16c). La autorización de
+  datos y la confirmación del recordatorio las entiende la IA ("sip", "de una", "👍 listo"); las listas de palabras
+  quedan de respaldo con la IA caída. La IA puede consultar las horas libres reales de cualquier día para un servicio
+  (`ver_horas`) y sus citas (`mis_citas`) antes de responder. Caso 21 de `test_citas_agente.js` (IA simulada).
+
 - **Creador de agentes de citas en un mensaje** (Johan, 26 dic 2026: "quiero generar esto para Lion IA, más fácil que
   lo fácil", tras ver la historia de Dapta). El dueño cuenta su negocio en un mensaje y `v2/creadorAgente.js` arma la
   ficha del agente de citas y la configuración del negocio, con la lista de lo que falta preguntar. La IA propone y el

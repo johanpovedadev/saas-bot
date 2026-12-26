@@ -214,7 +214,7 @@ algo que no está en la lista, la conversación se traba. Un agente no tiene lis
 | Bot | Qué es flujo hoy |
 | --- | --- |
 | Bri Pilates (`pilates.agent.js`) | Agente (26 dic 2026). Queda de flujo solo el menú viejo `pilates_clientas.flow.js`, que se usa si se apaga la IA. |
-| Demo odontología (`v2/citas.agent.js`) | Ya es agente; el sí/no del consentimiento y del recordatorio se decide con `YES_RE`/`NO_RE` antes de la IA. |
+| Demo odontología (`v2/citas.agent.js`) | Agente (26 dic 2026): el sí/no del consentimiento y del recordatorio lo entiende la IA (`YES_RE`/`NO_RE` solo de respaldo con la IA caída) y la IA consulta `ver_horas(fecha, servicio)` y `mis_citas`. |
 | Leo Financiero (`finance.flow.js`) | Mezcla IA con muchas reglas de texto (menús, comandos, frases). |
 | Mundo Helados (`heladeria.flow.js`) y pescadería | Agente encendido con la IA; debajo queda el flujo viejo de reglas como respaldo. |
 | Mascotas / seguros (`seguros.flow.js`), `booking.flow.js`, `pilates.flow.js` | Flujo de reglas sin IA (no se tocan sin que Johan lo pida, regla 16). |
