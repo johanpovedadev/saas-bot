@@ -12,13 +12,19 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
   quedan de respaldo con la IA caída. La IA puede consultar las horas libres reales de cualquier día para un servicio
   (`ver_horas`) y sus citas (`mis_citas`) antes de responder. Caso 21 de `test_citas_agente.js` (IA simulada).
 
+- **Creador de agentes de citas en un mensaje** (Johan, 26 dic 2026: "quiero generar esto para Lion IA, más fácil que
+  lo fácil", tras ver la historia de Dapta). El dueño cuenta su negocio en un mensaje y `v2/creadorAgente.js` arma la
+  ficha del agente de citas y la configuración del negocio, con la lista de lo que falta preguntar. La IA propone y el
+  programa firma: borra precios que el dueño no escribió, descarta horarios que no existen, no guarda celulares, pasa
+  la ficha por `businessCard.validate` y no pisa un negocio que ya existe. Desde la consola:
+  `node scripts/crear_agente.js --clave <negocio> --archivo mensaje.txt [--guardar]` (una llamada a la IA real por
+  negocio). Detalle en `bot-wasap/docs/CREADOR_DE_AGENTES.md`. Prueba: `test_creador_agente.js` (42, IA simulada).
 - **Bot de Bri como agente** (Johan, 26 dic 2026: "necesito que sea un agente, no tanto de flujo… que mire cuántas
   clases le quedan y ahí sí agende"; regla 16c). Las preguntas pendientes ya no se deciden con listas de palabras: la
   IA entiende con el contexto y el programa aplica (las listas quedan de respaldo con la IA caída). La IA puede
   consultar antes de responder: cupos de cualquier día, clases que le quedan en un mes y sus clases. Mover una clase
   ya no agenda otra por error, y si la pasa a un mes sin clases disponibles se le dice antes. Prueba:
   `test_bri_agente_lenguaje_natural.js` (IA simulada).
-
 - **Interruptor del agente de prospectos para Lion Platform** (Johan, 23 dic 2026: "que pueda entrar y prenderlo
   desde allí"). La escucha del 313 responde `GET/POST /agente-prospectos` con el mismo token de `/status` y la misma
   forma que `/grupos` del lector de grupos (`{ok, disponible, prendido, motivo}`). El estado se guarda y sobrevive
