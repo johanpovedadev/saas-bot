@@ -486,8 +486,10 @@ const R = {
         m.avanzar(2 * MIN); await m.tick();
         check(m.prompts.length === 0, 'el primer turno de GUÍA no llama a la IA (cero tokens)');
         check(m.enviados.length === 2, 'manda dos mensajes: la guía y la pregunta');
-        check(m.enviados[0].text === A.agenteConfig({}).guia && /Guía rápida/.test(m.enviados[0].text), 'el primero es la guía, tal cual está en config/guia_agente_citas.txt');
-        check(/mejorando el producto/.test(m.enviados[1].text) && /qué negocio manejas/i.test(m.enviados[1].text), 'el segundo dice que estamos mejorando el producto y pregunta qué negocio maneja');
+        check(m.enviados[0].text === A.agenteConfig({}).guia && /3 mensajes para que no te dejen plantado/.test(m.enviados[0].text), 'el primero es la guía (los 3 mensajes del carrusel), tal cual está en config/guia_agente_citas.txt');
+        check(/Apenas te pide la cita/.test(m.enviados[0].text) && /El día antes/.test(m.enviados[0].text) && /Si no llegó/.test(m.enviados[0].text), 'la guía trae los 3 mensajes que promete el reel');
+        check(!/agente/i.test(m.enviados[0].text), 'la guía no habla del agente: primero el dueño cuenta su problema');
+        check(m.enviados[1].text === 'Cuando estás atendiendo a alguien y entra un mensaje, ¿quién lo contesta?', 'el segundo es la pregunta de quién contesta cuando está atendiendo');
         check(!/https?:|wa\.me|\$\s?\d|\d+\s?mil\b/i.test(m.enviados.map((e) => e.text).join(' ')), 'ni la guía ni la pregunta traen enlaces ni precios');
         const st = m.agente.estado(PHONE);
         check(st.estado === 'conversando' && st.guiaEnviada === true && st.seguimientoEn > m.ahora(), 'queda conversando, con la guía marcada y el seguimiento de 48 h programado');
@@ -505,7 +507,7 @@ const R = {
         m.avanzar(10 * 1000);
         await m.llega('quiero la guía');
         m.avanzar(2 * MIN); await m.tick();
-        check(m.enviados.length === 2 && /Guía rápida/.test(m.enviados[0].text), 'si "GUÍA" llega en el segundo mensaje también recibe la guía');
+        check(m.enviados.length === 2 && /3 mensajes/.test(m.enviados[0].text), 'si "GUÍA" llega en el segundo mensaje también recibe la guía');
         const v = montar();
         v.hist.set(PHONE, [{ fromMe: false, text: 'hola, ¿arreglan Mac?', timestamp: new Date(v.ahora() - 9 * 24 * HORA).toISOString() }]);
         await v.llega('GUÍA');
