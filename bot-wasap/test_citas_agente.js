@@ -269,7 +269,13 @@ function bookDirect(jid, { fecha, hora, servicio = 'Limpieza dental (profilaxis)
         const registry = require('./handlers/agent/agentRegistry');
         check(registry.active() === agent, '18) CITAS_AI_AGENT=1 enciende el agente de citas');
         delete process.env.CITAS_AI_AGENT;
-        check(registry.active() === null, '18) sin la variable, el negocio sigue como estaba');
+        check(registry.active() === agent, '18) sin la variable, un negocio con "flow_module": "citas.flow.js" se prende solo (contenedor de Evolution)');
+        process.env.CITAS_AI_AGENT = '0';
+        check(registry.active() === null, '18) CITAS_AI_AGENT=0 lo apaga aunque su config sea de citas');
+        delete process.env.CITAS_AI_AGENT;
+        process.env.BUSINESS_KEY = 'pescaderia';
+        check(registry.active() === null, '18) un negocio que no es de citas sigue como estaba');
+        process.env.BUSINESS_KEY = BK;
         // 20. Lenguaje natural (26 dic 2026, lección 8c de Bri): "el martes" sin hora, "sí" y "900" contra lo ofrecido.
         w = world({ replies: [
             { accion: 'responder', servicio: 'Limpieza dental (profilaxis)', cita: { fecha: '2026-12-22', hora: '' }, respuesta: '¡Claro!' },
