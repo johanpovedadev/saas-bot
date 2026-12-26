@@ -382,7 +382,9 @@ function activeBookings(jid) { return store.getActiveBookingByJid(jid); }
     check(/Fabio reprogramó \(mi hijo está enfermo/.test(informe), 'quién reprogramó y por qué');
     check(/🩺 Lucía: me duele mucho la espalda \(moderada\)/.test(informe), 'el caso de salud');
     check(/Mañana/.test(informe) && /Rosa ✅/.test(informe), 'quién viene mañana y quién confirmó');
-    check(informe.split('\n').length <= 10, `conciso (${informe.split('\n').length} líneas)`);
+    // Los sábados el informe suma el bloque "Semana que viene" (test_bri_reporte_semanal.js): lo conciso se mide en el día.
+    const informeDelDia = informe.split('\n🗓️ *Semana que viene*')[0];
+    check(informeDelDia.split('\n').length <= 10, `conciso (${informeDelDia.split('\n').length} líneas del día)`);
     console.log(informe.split('\n').map((l) => `     ${l}`).join('\n'));
 
     // ---------------------------------------------------------------------------------------------------------------
