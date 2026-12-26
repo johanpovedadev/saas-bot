@@ -153,9 +153,11 @@ frase que dice qué se va a hacer. La regla también está en el prompt de la IA
     es optimizar tiempos, no estresar a la gente").
   - Una clase cuenta en el cupo del **mes en que se toma**, no del mes en que se pidió (si no, agendar enero en diciembre
     gasta el cupo de diciembre).
-- **Dónde:** `toolOfrecerDias`, `hourCandidates`, `noClassesLeft` y `creditFor` en `pilates.agent.js`;
-  `weekQuestionFromStore` en `pilates.closedFlows.js`; `countBookingsThisMonth(jid, mes)` en `pilatesStore.js`. Prueba:
-  `test_bri_dia_sin_hora.js`.
+- **Dónde (genérico, para todo agente de citas nuevo):** `services/ofertaPendiente.js` (guardar lo ofrecido, leer
+  horas escritas como número, las dos reglas del prompt `PROMPT_RULES`). Ya lo usan el agente de Bri
+  (`toolOfrecerDias`, `noClassesLeft`, `creditFor` en `pilates.agent.js`; `weekQuestionFromStore` en
+  `pilates.closedFlows.js`; `countBookingsThisMonth(jid, mes)` en `pilatesStore.js`) y el de la demo de odontología
+  (`dayOffer` en `v2/citas.agent.js`). Pruebas: `test_bri_dia_sin_hora.js` y el caso 20 de `test_citas_agente.js`.
 
 ## 8d. Palabras neutras: no todos son mujeres
 

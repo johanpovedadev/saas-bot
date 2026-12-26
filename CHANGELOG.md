@@ -115,7 +115,8 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
   muestra todas las horas reales de ese día (antes la lista se recortaba), y lo ofrecido se guarda para entender "sí",
   "a las 7" o "500". Si ya no le quedan clases, se le dice antes de hacerle escoger hora; la clase cuenta en el cupo del
   mes en que se toma; los avisos a Bri usan palabras neutras ("cliente", "necesita tu atención"). Lección 8c y 8d en
-  `docs/AGENTES_DE_CITAS_LECCIONES.md`. Prueba: `test_bri_dia_sin_hora.js` (IA simulada).
+  `docs/AGENTES_DE_CITAS_LECCIONES.md`. Lo genérico queda en `services/ofertaPendiente.js` y ya lo usa también el agente
+  de citas de la demo de odontología. Pruebas: `test_bri_dia_sin_hora.js` y caso 20 de `test_citas_agente.js` (IA simulada).
 
 - **El asistente de Bri ya puede mover una clase** (caso Martha, 22 dic 2026). Bri pidió pasar la clase de Martha de las
   6 p. m. a las 8 a. m.; el asistente solo sabía agendar, vio que ese día ya tenía clase y no cambió nada, así que el bot
