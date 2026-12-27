@@ -28,7 +28,9 @@ Recepcionista: [RECEPCIONISTA_V2](bot-wasap/docs/RECEPCIONISTA_V2.md).
 
 ## 📋 Tabla de Contenidos
 
-- [Arquitectura](#-arquitectura)
+- [Cómo funciona hoy (v2)](#-cómo-funciona-hoy-v2)
+- [El viaje de un mensaje: qué archivo llama a cuál](#-el-viaje-de-un-mensaje-qué-archivo-llama-a-cuál)
+- [Arquitectura v1 (histórica)](#-arquitectura-v1-histórica)
 - [Stack Tecnológico](#-stack-tecnológico)
 - [Características Clave](#-características-clave)
 - [Estructura del Proyecto](#-estructura-del-proyecto)
@@ -40,7 +42,73 @@ Recepcionista: [RECEPCIONISTA_V2](bot-wasap/docs/RECEPCIONISTA_V2.md).
 
 ---
 
-## 🏗️ Arquitectura
+## 🧩 Cómo funciona hoy (v2)
+
+**En fácil:** cada negocio tiene su propio bot, metido en su propia "cajita" (un contenedor Docker) en un servidor de
+Oracle que está prendido todo el día. WhatsApp no le llega al bot directo: le llega a **Evolution API**, que tiene el
+número vinculado. Evolution le avisa al bot cada mensaje nuevo, el bot le pregunta a un **agente de IA** qué hacer
+(agendar, cancelar, tomar un pedido, pasarle la charla a una persona) y contesta por Evolution.
+
+**Técnico:** arquitectura multi-tenant *config-driven* con un contenedor por tenant. El transporte de WhatsApp se
+elige por negocio con `WA_TRANSPORT` (Evolution API por webhook, o `whatsapp-web.js` + Puppeteer en los bots que aún no
+se mudan). Un **patrón adaptador** (`EvolutionAdapter`) emite los mismos eventos que el cliente de `whatsapp-web.js`,
+así el resto del bot no sabe cuál de los dos está usando. Encima corren **agentes de lenguaje natural con
+herramientas** (Gemini con *function calling*) que leen la ficha del negocio.
+
+```mermaid
+flowchart LR
+    U(["Cliente en WhatsApp"]) --> EVO["Evolution API<br/>(contenedor aparte)"]
+    EVO -->|"webhook POST /evolution/&lt;clave&gt;"| WH["evolutionWebhook.js<br/>valida la clave · responde 200 · trabaja después"]
+    WH --> AD["EvolutionAdapter<br/>emite 'message' como whatsapp-web.js"]
+    AD --> H["handlers/handler.js<br/>orquestador"]
+    H --> FR["handlers/flowRegistry.js<br/>¿qué flujo tiene este negocio?"]
+    FR --> FL["handlers/flows/&lt;negocio&gt;.flow.js"]
+    FL --> AG["v2/citas.agent.js · v2/recepcionista.agent.js<br/>agente con herramientas"]
+    AG -->|"geminiGuard: en pruebas la IA es simulada"| IA(["Gemini"])
+    AG --> ST[("bookingStore · customerMemory<br/>SQLite / JSON por negocio")]
+    AG -->|"say()"| AD --> EVO --> U
+    AG -.->|"avisos"| CA["cartero.js → Telegram del dueño"]
+```
+
+| Pieza | Dónde vive | Para qué |
+|---|---|---|
+| Un contenedor Docker por bot | `deploy/oracle/stack/docker-compose.*.yml`, `Dockerfile.bot` | Si un bot se cae, los demás siguen |
+| Evolution API | contenedor aparte en Oracle | Mantiene el número de WhatsApp vinculado, sin abrir un Chrome por bot |
+| Puerto propio por bot | `config/ports.json` | Cada bot tiene su servidor de estado y su puerta de webhook; se valida que el puerto esté libre antes de arrancar |
+| Ficha del negocio | `bot-wasap/config/businesses/<negocio>.json` + `.env.<negocio>` (los datos reales, solo en el servidor) | Negocio nuevo = ficha nueva, sin código nuevo |
+| Pruebas | `bot-wasap/test_*.js` con `scripts/run-tests.js` | Herméticas y **con IA simulada**: ninguna prueba gasta tokens reales |
+| Dónde corre cada cosa | [`docs/DONDE_CORRE_CADA_COSA.md`](docs/DONDE_CORRE_CADA_COSA.md) | El mapa del servidor, del PC y de la nube |
+
+## 🔀 El viaje de un mensaje: qué archivo llama a cuál
+
+**En fácil:** es como seguir una carta desde que entra por la puerta hasta que sale la respuesta.
+Todas las rutas son dentro de `bot-wasap/`.
+
+1. **`index.js`** arranca el bot del negocio (`BUSINESS_KEY`). Si `WA_TRANSPORT=evolution`, le pasa el mando a
+   **`index-evolution.js`**.
+2. `index-evolution.js` carga la ficha con **`config/env.loader.js`**, prende el servidor de estado
+   (**`lion-status-server.js`**) y le cuelga la puerta del webhook (**`services/evolutionWebhook.js`**).
+3. Evolution hace un POST con el mensaje. La puerta revisa la clave, contesta **200 de una vez** (así Evolution no lo
+   reenvía) y se lo entrega a **`services/evolutionAdapter.js`** (`handleWebhook`).
+4. El adaptador convierte el aviso en un evento `message`, igual al de `whatsapp-web.js`.
+5. **`handlers/handler.js`** (`setupSocketHandlers`) recibe el evento y le pregunta a **`handlers/flowRegistry.js`** cuál
+   es el flujo de este negocio.
+6. El flujo, por ejemplo **`handlers/flows/citas.flow.js`**, le pasa la conversación al agente
+   **`v2/citas.agent.js`**, que lee la agenda (`v2/citasAgenda.js`), revisa las reglas (`services/escalationPolicy.js`)
+   y llama a la IA a través de **`services/geminiGuard.js`**.
+7. El agente responde con **`services/bot_core.js`** (`say`), que vuelve por el adaptador hasta Evolution y llega al
+   cliente. Si hace falta una persona, avisa al dueño por **`cartero.js`**.
+
+**Técnico, en una línea:** *entrypoint* → *transport adapter* → *webhook handler* (ack inmediato, proceso asíncrono) →
+*dispatcher* (`handler.js`) → *registry* por tenant → *flow* → *agent* con *tool calling* → respuesta por el mismo
+adaptador.
+
+---
+
+## 🏗️ Arquitectura v1 (histórica)
+
+> Así nació el proyecto (2025): un bot con `whatsapp-web.js` que guardaba los pedidos en Google Sheets a través de
+> Django. Parte de esto sigue vivo (el inventario de Mundo Helados), pero los bots nuevos van por la v2 de arriba.
 
 ```
 ┌─────────────────────────────────────────────────────┐
@@ -86,7 +154,11 @@ Recepcionista: [RECEPCIONISTA_V2](bot-wasap/docs/RECEPCIONISTA_V2.md).
 
 | Capa | Tecnología | Versión | Propósito |
 |------|-----------|---------|-----------|
-| **Bot** | Node.js | 18+ | Lógica conversacional, manejo de WhatsApp |
+| **Bot** | Node.js | 20 | Lógica conversacional, manejo de WhatsApp (misma versión que el contenedor y la CI) |
+| **WhatsApp (v2)** | Evolution API | - | Número vinculado por API; avisa cada mensaje por webhook |
+| **Agentes (v2)** | Google Gemini con *function calling* | - | Agentes de lenguaje natural con herramientas (agendar, cancelar, reagendar) |
+| **Despliegue** | Docker + Oracle Cloud (Ampere A1) | - | Un contenedor por bot; se actualiza solo desde `develop` |
+| **Datos de los bots** | SQLite (better-sqlite3) + JSON | 12.x | Citas, memoria de clientes y estados por negocio |
 | **WhatsApp** | whatsapp-web.js | 1.34 | Cliente WhatsApp Web via Puppeteer |
 | **Browser** | Puppeteer + Chrome | - | Automatización del navegador para WhatsApp Web |
 | **Backend API** | Django + DRF | 5.2 / 3.14 | API REST para persistencia de datos |
@@ -280,7 +352,7 @@ module.exports = {
 ```env
 BUSINESS_CONFIG=seguros_mascotas.config.js
 BUSINESS_TYPE=seguros_mascotas
-GOOGLE_SHEET_ID=1FEd6iC4x31oaKcuAz7rTnWWWOW76G-saKG5l6wV3Wz0
+GOOGLE_SHEET_ID=<id-de-la-hoja-del-negocio>
 PRODUCT_TYPE_SINGULAR=plan
 ITEM_PRIMARY_PLURAL=mascotas
 ```
@@ -382,7 +454,7 @@ Bot: [Imagen + info] Sabores disponibles: fresa, chocolate, vainilla...
 
 ### Prerrequisitos
 
-- Node.js 18+
+- Node.js 20
 - Python 3.11+
 - Google Chrome
 - Cuenta de Google Cloud con Sheets API habilitada
@@ -431,7 +503,7 @@ npm start
 
 ## 📄 Licencia
 
-MIT © [maxtortecnoreparaciones](https://github.com/maxtortecnoreparaciones)
+MIT © [johanpovedadev](https://github.com/johanpovedadev)
 
 ---
 
