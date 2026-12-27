@@ -5,13 +5,14 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ## [Sin publicar]
 
+## [1.14.0] - 2026-12-27
+
 ### Agregado
 
 - **Demo de odontología como agente** (Johan, 26 dic 2026: "arranca con la demo"; regla 16c). La autorización de
   datos y la confirmación del recordatorio las entiende la IA ("sip", "de una", "👍 listo"); las listas de palabras
   quedan de respaldo con la IA caída. La IA puede consultar las horas libres reales de cualquier día para un servicio
   (`ver_horas`) y sus citas (`mis_citas`) antes de responder. Caso 21 de `test_citas_agente.js` (IA simulada).
-
 - **Creador de agentes de citas en un mensaje** (Johan, 26 dic 2026: "quiero generar esto para Lion IA, más fácil que
   lo fácil", tras ver la historia de Dapta). El dueño cuenta su negocio en un mensaje y `v2/creadorAgente.js` arma la
   ficha del agente de citas y la configuración del negocio, con la lista de lo que falta preguntar. La IA propone y el
@@ -47,6 +48,54 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
   parte cerrada se le ofrecen las horas de ese día. Días de Bri (confirmados el 23 dic): el 24 y el 31 solo mañana; el 25
   y el 1 solo tarde. Lección 7d en
   `docs/AGENTES_DE_CITAS_LECCIONES.md`. Prueba (IA simulada): `test_bri_dias_cerrados.js`.
+- **Demo del agente de citas para consultorios odontológicos** (20 dic 2026, pedido de Johan). Un agente de citas
+  1:1 genérico (`v2/citas.agent.js`) que agenda, mueve y cancela de verdad según la duración y el profesional de cada
+  servicio, sin cruzar citas. Trae lo aprendido con Bri (calendario, festivos, fechas pasadas, su propia cita, paso a
+  una persona) y lo propio de un consultorio: nada de medicamentos ni dosis (se descarta la respuesta), urgencias al
+  consultorio o a la línea 123, autorización de datos antes de la primera cita (Ley 1581), recordatorio del día antes
+  con sí/no y reporte diario al dueño. En modo demo se presenta, avisa a Johan quién la prueba, muestra cada aviso
+  como le llega al consultorio y *reporte* enseña el reporte del dueño. Negocio nuevo = ficha nueva
+  (`config/fichas/demo-odontologia.json`). Se enciende con `CITAS_AI_AGENT=1`. Puerto 8106. Investigación, riesgos,
+  requisitos y pasos del número de demos: `bot-wasap/docs/DEMO_ODONTOLOGIA.md`. Prueba: `test_citas_agente.js`.
+- **Agente de prospectos del 313, apagado hasta el sí de Johan** (20 dic 2026). Contesta a quien escribe por los
+  videos de Lion: pregunta qué negocio tiene y cómo maneja las citas, ofrece una demo de 15 minutos con Johan (dos
+  opciones) y, si deja de contestar, le escribe una vez a las 48 h con algo de valor. Solo conversaciones nuevas que la
+  IA ve como prospecto; si Johan escribe en el chat, se calla. Sin precios ni enlaces, honesto si le preguntan si es un
+  bot. Avisa a Johan por Telegram (demo acordada, pidió hablar con él, no supo, no contestó). Vive en la escucha del
+  313 (`services/agenteProspectos.js`), se prende con `escucha_313.sh prospectos=1`. Prueba
+  `test_agente_prospectos.js` (IA simulada), simulador `scripts/probar_agente_prospectos.js`. Ver
+  `bot-wasap/docs/AGENTE_PROSPECTOS.md`.
+  **Hasta el pago:** después de la hora de la demo pregunta qué le pareció y manda la oferta del piloto
+  (`PROSPECTOS_PILOTO_313`, tal cual); si acepta, manda los datos de pago (`PROSPECTOS_PAGO_313`, tal cual) y pide el
+  comprobante; cuando llega, avisa a Johan para que él valide. Nunca confirma un pago ni inventa precios o cuentas.
+
+### Cambiado
+
+- **README con la arquitectura v2** (PR 329, Johan, 27 dic 2026: "Sí, ordénalo"). Explica cómo funciona hoy (Evolution
+  API, un contenedor Docker por bot, agentes con herramientas) y sigue un mensaje en 7 pasos con los archivos reales.
+  La v1 queda como histórica. Los 9 `.txt` sueltos de `bot-wasap/` pasan a `bot-wasap/docs/historial/` y el estudio
+  SEO a `docs/estudios/`. Solo documentación.
+
+### Corregido
+
+- **Bot de Bri: entiende la respuesta al aviso del sábado** (Johan, 26 dic 2026: "solo me da vueltas y no agenda").
+  A "el miércoles", "sí", "agendo el viernes" o "500" el bot contestaba saludos o "no te entendí". Ahora la pregunta
+  abierta del sábado queda anotada (y sale de la base tras un reinicio o desde el @lid), con un día sin hora el programa
+  muestra todas las horas reales de ese día (antes la lista se recortaba), y lo ofrecido se guarda para entender "sí",
+  "a las 7" o "500". Si ya no le quedan clases, se le dice antes de hacerle escoger hora; la clase cuenta en el cupo del
+  mes en que se toma; los avisos a Bri usan palabras neutras ("cliente", "necesita tu atención"). Lección 8c y 8d en
+  `docs/AGENTES_DE_CITAS_LECCIONES.md`. Lo genérico queda en `services/ofertaPendiente.js` y ya lo usa también el agente
+  de citas de la demo de odontología. Pruebas: `test_bri_dia_sin_hora.js` y caso 20 de `test_citas_agente.js` (IA simulada).
+
+## [1.13.0] - 2026-12-23
+
+### Seguridad
+
+- **Los celulares de dueñas y clientes salen del repo** (PR 314). Van en `config/businesses/<negocio>.private.json`, solo en
+  el servidor, y `config/datosPrivados.js` los mezcla al arrancar. Las pruebas usan números inventados y
+  `test_datos_privados.js` falla si vuelve a entrar un celular con apariencia real.
+
+### Agregado
 
 - **Cada bot de Evolution en su propio contenedor** (Johan, 22 dic 2026: "cada uno va a ir en su docker"). Plantilla
   `deploy/oracle/stack/docker-compose.bot-evolution.yml` (256 MB, sin Chrome) y `deploy/oracle/bot_evolution.sh
@@ -127,15 +176,6 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ### Corregido
 
-- **Bot de Bri: entiende la respuesta al aviso del sábado** (Johan, 26 dic 2026: "solo me da vueltas y no agenda").
-  A "el miércoles", "sí", "agendo el viernes" o "500" el bot contestaba saludos o "no te entendí". Ahora la pregunta
-  abierta del sábado queda anotada (y sale de la base tras un reinicio o desde el @lid), con un día sin hora el programa
-  muestra todas las horas reales de ese día (antes la lista se recortaba), y lo ofrecido se guarda para entender "sí",
-  "a las 7" o "500". Si ya no le quedan clases, se le dice antes de hacerle escoger hora; la clase cuenta en el cupo del
-  mes en que se toma; los avisos a Bri usan palabras neutras ("cliente", "necesita tu atención"). Lección 8c y 8d en
-  `docs/AGENTES_DE_CITAS_LECCIONES.md`. Lo genérico queda en `services/ofertaPendiente.js` y ya lo usa también el agente
-  de citas de la demo de odontología. Pruebas: `test_bri_dia_sin_hora.js` y caso 20 de `test_citas_agente.js` (IA simulada).
-
 - **El asistente de Bri ya puede mover una clase** (caso Martha, 22 dic 2026). Bri pidió pasar la clase de Martha de las
   6 p. m. a las 8 a. m.; el asistente solo sabía agendar, vio que ese día ya tenía clase y no cambió nada, así que el bot
   le siguió mandando el recordatorio y el enlace de las 6 p. m. Nueva acción `mover_clase`: reserva la nueva hora (si no
@@ -213,15 +253,6 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
   paquete pide clase, la asistente le dice cómo renovar con las palabras de Bri y le pide el comprobante; Bri confirma
   el pago y renueva desde su chat ("X pagó, renuévale 12 clases", `renovar_paquete`), y a la clienta le llega el aviso.
   El bot nunca confirma un pago. Prueba: `test_bri_renovacion_paquete.js` (nombres de mentira).
-- **Demo del agente de citas para consultorios odontológicos** (20 dic 2026, pedido de Johan). Un agente de citas
-  1:1 genérico (`v2/citas.agent.js`) que agenda, mueve y cancela de verdad según la duración y el profesional de cada
-  servicio, sin cruzar citas. Trae lo aprendido con Bri (calendario, festivos, fechas pasadas, su propia cita, paso a
-  una persona) y lo propio de un consultorio: nada de medicamentos ni dosis (se descarta la respuesta), urgencias al
-  consultorio o a la línea 123, autorización de datos antes de la primera cita (Ley 1581), recordatorio del día antes
-  con sí/no y reporte diario al dueño. En modo demo se presenta, avisa a Johan quién la prueba, muestra cada aviso
-  como le llega al consultorio y *reporte* enseña el reporte del dueño. Negocio nuevo = ficha nueva
-  (`config/fichas/demo-odontologia.json`). Se enciende con `CITAS_AI_AGENT=1`. Puerto 8106. Investigación, riesgos,
-  requisitos y pasos del número de demos: `bot-wasap/docs/DEMO_ODONTOLOGIA.md`. Prueba: `test_citas_agente.js`.
 - **El bot de Bri conoce los festivos de Colombia** (20 dic 2026). Se calculan sin internet
   (`services/festivosColombia.js`: Ley Emiliani + Pascua, sirve para cualquier negocio). En Bri Pilates
   (`services/pilatesFestivos.js`): un festivo no ofrece cupos ni sale como día de cortesía; si alguien lo pide, la
@@ -246,17 +277,6 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ### Agregado
 
-- **Agente de prospectos del 313, apagado hasta el sí de Johan** (20 dic 2026). Contesta a quien escribe por los
-  videos de Lion: pregunta qué negocio tiene y cómo maneja las citas, ofrece una demo de 15 minutos con Johan (dos
-  opciones) y, si deja de contestar, le escribe una vez a las 48 h con algo de valor. Solo conversaciones nuevas que la
-  IA ve como prospecto; si Johan escribe en el chat, se calla. Sin precios ni enlaces, honesto si le preguntan si es un
-  bot. Avisa a Johan por Telegram (demo acordada, pidió hablar con él, no supo, no contestó). Vive en la escucha del
-  313 (`services/agenteProspectos.js`), se prende con `escucha_313.sh prospectos=1`. Prueba
-  `test_agente_prospectos.js` (IA simulada), simulador `scripts/probar_agente_prospectos.js`. Ver
-  `bot-wasap/docs/AGENTE_PROSPECTOS.md`.
-  **Hasta el pago:** después de la hora de la demo pregunta qué le pareció y manda la oferta del piloto
-  (`PROSPECTOS_PILOTO_313`, tal cual); si acepta, manda los datos de pago (`PROSPECTOS_PAGO_313`, tal cual) y pide el
-  comprobante; cuando llega, avisa a Johan para que él valide. Nunca confirma un pago ni inventa precios o cuentas.
 - **Bri tiene su propia asistente en el bot de Pilates** (Johan, 20 dic 2026). Bri le escribe al bot desde su número
   ("agéndale a Andrea todo el mes los lunes a las 6 p. m.", "quítale las clases de la semana que viene", "de ahora en
   adelante las clases son de lunes a sábado en los mismos horarios", "¿cómo está el horario?") y el cambio se aplica
