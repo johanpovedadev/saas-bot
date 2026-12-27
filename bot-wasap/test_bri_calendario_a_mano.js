@@ -87,7 +87,8 @@ const briEvent = (id, summary, iso, hhmm, meet = true) => events.set(id, {
     let activas = store.getActiveBookingByJid(MARTHA);
     check(r.importadas.length === 1 && activas.length === 1 && activas[0].id.startsWith('cal_'), `entra a la base (${r.importadas.join(', ')})`);
     check(store.getSessionAvailability(MARTES)['08:00'].booked_count === 1, 'cuenta en el cupo de las 8 a. m.');
-    const credit = await roster.getClientCredit(MARTHA);
+    // 26 dic 2026: la clase cuenta en el cupo del mes en que se toma (el de MARTES), no en el mes en que se anotó.
+    const credit = await roster.getClientCredit(MARTHA, MARTES.slice(0, 7));
     check(credit && credit.usedThisMonth >= 1, `cuenta en su paquete (${credit && credit.usedThisMonth} de ${credit && credit.allotment})`);
 
     console.log('\n3) No se duplica');

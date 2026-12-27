@@ -94,6 +94,28 @@ frase que dice qué se va a hacer. La regla también está en el prompt de la IA
 - **Dónde:** `holidayReply` en `pilates.agent.js`, `services/pilatesFestivos.js` (`aforo`, `requesterChats`),
   `accionFestivo` en `pilates.owner.agent.js`.
 
+## 7d. Días que la dueña cierra del todo (fiestas, vacaciones)
+
+- **Qué pasó (23 dic 2026):** se acercaban el 24, 25, 31 y 1. El bot ya sabía de festivos (25 y 1), pero los abría por
+  aforo, y del 24 y el 31 no sabía nada: los iba a ofrecer como días normales, y la noche anterior iba a pedir confirmación
+  de clases que no iban a pasar.
+- **Reglas:**
+  - Un día cerrado no es un festivo: no hay nada, ni por aforo. No se ofrece, no se anota a nadie y se ofrece el cupo más
+    cercano (en positivo, como en 7b).
+  - La dueña lo dice desde su chat ("el 24 y el 31 no abro" / "al final el 31 sí abro") y eso gana sobre la ficha. En la
+    ficha, el bloque `cierres` sirve para dejar listas las fechas de temporada; llega **apagado** hasta que la dueña
+    confirme.
+  - Lo que ya estaba agendado esos días no se borra solo: se le dice a la dueña quiénes son para que decida. No se pide
+    confirmación de la noche de un día cerrado, y la propuesta de la semana siguiente no lo incluye.
+  - Antes de cada temporada (Semana Santa, diciembre), preguntarle a la dueña qué días cierra.
+  - **Media jornada** (Bri, 23 dic: "el 24 solo en la mañana, el 25 solo en la noche"): la dueña no siempre cierra el día
+    entero. Se cierra por jornada (`jornada_cerrada`: "manana" antes de las 12:00, "tarde" de las 12:00 en adelante) y la
+    parte que abre funciona normal, aunque sea festivo. A quien pide la parte cerrada se le ofrecen primero las horas de
+    ese mismo día. La confirmación de la noche y la propuesta del sábado se miran clase por clase, no día por día.
+- **Dónde:** `services/diasCerrados.js` (genérico: `create({ store, card })`), conectado en `services/pilatesFestivos.js`;
+  `closedDayText` en `pilates.agent.js`; `accionCerrarDia` / `accionAbrirDia` en `pilates.owner.agent.js`. Ficha de
+  ejemplo: `config/fichas/pilates_clientas.json` (`cierres`).
+
 ## 8. Fechas que la persona dice mal, festivos y horarios
 
 - Una fecha pasada casi siempre es un error: se le ofrece el próximo día con ese nombre. Solo si insiste, a la dueña.
@@ -108,9 +130,92 @@ frase que dice qué se va a hacer. La regla también está en el prompt de la IA
   canal donde maneja su agenda, con el texto aprobado por Johan y ejemplos de qué escribir. La marca queda en la base para
   que un reinicio no lo repita. **Dónde:** `services/pilatesOwnerNews.js`.
 
+## 8c. La respuesta a un aviso del bot: el bot tiene que saber qué preguntó
+
+- **Qué pasó (Johan probando el bot de Bri, 26 dic):** al aviso del sábado "¿Qué días y a qué hora quieres tus clases la
+  próxima semana?" contestó "el miércoles", "sí", "agendo el viernes", "500". El bot respondió saludos o "Perdón, no te
+  entendí bien" y nunca agendó. Causas:
+  - Ese aviso (para quien no tenía clases que repetir) no quedaba anotado como pregunta: la respuesta llegaba sin
+    contexto. La memoria del chat además se borra con cada reinicio del bot (cada actualización lo reinicia).
+  - La regla de agendar pedía día **y** hora. Con un día solo, la IA escribía la lista de horas en su texto, el texto
+    salía largo y al recortarlo quedaba "¿Te gustaría agendar alguna de estas clases?" **sin** las clases.
+  - Un "sí" o una hora escrita como número ("500") no sabía a qué oferta respondía.
+- **Reglas (sin parches de formulario: la IA entiende, el programa revisa la agenda):**
+  - Todo aviso que hace una pregunta queda anotado en la **base** (evento) y la conversación lo reconstruye desde ahí, no
+    solo desde la memoria del chat. Así sobrevive a un reinicio y a que la persona conteste desde su otro identificador
+    (@lid).
+  - La IA dice **qué entendió** (un día sin hora = `cita.fecha` con hora vacía) y el **programa** escribe las horas reales
+    de ese día, completas. La IA nunca escribe listas de horas o cupos: el recorte por largo se las come.
+  - Lo que el bot ofrece (día y horas) se guarda como **oferta pendiente** y la IA la ve en el siguiente mensaje para
+    entender "sí", "esa", "la primera", "a las 7" o "500". Las horas escritas como número se leen contra la oferta (500 =
+    5:00 a. m.; "5" sola con 5 a. m. y 5 p. m. ofrecidas = se pregunta cuál).
+  - Si ya no le quedan clases (del mes o del paquete), se le dice **antes** de hacerle escoger día y hora (Johan: "la idea
+    es optimizar tiempos, no estresar a la gente").
+  - Una clase cuenta en el cupo del **mes en que se toma**, no del mes en que se pidió (si no, agendar enero en diciembre
+    gasta el cupo de diciembre).
+- **Dónde (genérico, para todo agente de citas nuevo):** `services/ofertaPendiente.js` (guardar lo ofrecido, leer
+  horas escritas como número, las dos reglas del prompt `PROMPT_RULES`). Ya lo usan el agente de Bri
+  (`toolOfrecerDias`, `noClassesLeft`, `creditFor` en `pilates.agent.js`; `weekQuestionFromStore` en
+  `pilates.closedFlows.js`; `countBookingsThisMonth(jid, mes)` en `pilatesStore.js`) y el de la demo de odontología
+  (`dayOffer` en `v2/citas.agent.js`). Pruebas: `test_bri_dia_sin_hora.js` y el caso 20 de `test_citas_agente.js`.
+
+## 8d. Palabras neutras: no todos son mujeres
+
+- **Qué pasó (26 dic):** el aviso a Bri decía "Johan (clienta) necesita que la atiendas", y la IA leía "TIPO: clienta".
+- **Regla (Johan: "palabras unisex para los que sean hombres"):** en todo lo que escribe el bot, a la persona y a la
+  dueña, palabras que sirvan para hombres y mujeres ("cliente", "persona", "necesita tu atención", "quienes se
+  anotaron"), salvo que la persona hable de sí en masculino o femenino (regla 12a del prompt). Lo que la IA lee de la
+  persona también va neutro, porque la IA copia las palabras que ve.
+- **Dónde:** `pasarABri` y `describeProfile` en `pilates.agent.js`.
+
 ## 9. Cómo se prueba un caso real
 
 1. Reproducir el caso en una prueba con **IA simulada** y datos de prueba (nunca nombres ni números reales).
 2. Ver que con el código viejo la prueba da el mismo mensaje que recibió la persona.
 3. Arreglar y ver la prueba en verde. Ejemplos: `test_bri_clase_a_mano.js`, `test_bri_asistente_duena.js` (casos 14 y 15),
    `test_espera_humana.js` (3b).
+
+## 10. De flujo a agente (regla 16c del ecosistema, 26 dic 2026)
+
+Johan: "Ya no podemos seguir parchando… necesito que sea un agente, no tanto de flujo… que entienda 5 de la mañana, 6
+de la mañana, lo que sea… que sepa más las fechas… y muy importante, que no agende primero, sino que mire cuántas
+clases le quedan y ahí sí agende". Y: "Todos los agentes deben ser así".
+
+En fácil: hoy la IA lee el mensaje y elige una acción, pero varias preguntas del bot (¿confirmas?, ¿quieres tu
+cortesía?, ¿qué día?) se resuelven primero con listas de palabras ("sí", "dale", "el lunes"). Cuando la persona dice
+algo que no está en la lista, la conversación se traba. Un agente no tiene listas: la IA entiende y usa herramientas.
+
+**Cómo queda un agente de citas:**
+1. **Herramientas que la IA llama** (con datos reales que le devuelve el programa): `ver_cupos(fecha)`,
+   `mis_citas()`, `clases_que_le_quedan(mes)`, `agendar(fecha, hora)`, `reagendar(id, fecha, hora)`, `cancelar(id)`,
+   `pasar_a_la_duena(motivo)`. Técnico: *function calling* del modelo, el programa valida y ejecuta.
+2. **Contexto en vez de listas:** lo que el bot preguntó (aviso del sábado, confirmación de la noche, cortesía) y lo
+   que ofreció (oferta pendiente) van en el contexto; la IA decide si la respuesta contesta eso. Las listas de palabras
+   de hoy (`siNo`, `pickDay`, `pickHour`, `YES_RE`) dejan de decidir.
+3. **Revisar antes de actuar:** `agendar` y `reagendar` revisan primero clases que le quedan, cupo, horario, festivos
+   y si ya tiene cita; si algo no da, se le dice antes de hacerle escoger.
+4. **Pruebas:** IA simulada con muchas formas de decir lo mismo (sí, sip, de una, 👍; 500, 5 am, 5 de la mañana;
+   el lunes, pasado mañana, el 28) y la conversación real de cada error.
+
+**Hecho en el bot de Bri (PR de "Bri como agente", 26 dic 2026):**
+- Las preguntas pendientes (cortesía, confirmación de la noche, aviso del sábado) ya no las decide una lista de
+  palabras: van como contexto a la IA y el programa aplica lo que ella entendió (`pilates.closedFlows.js#handle`). Las
+  listas quedan solo de respaldo si la IA está caída (`onAiDown`). Ejemplo real de la lista vieja: "no sé si pueda, ¿a
+  qué hora es?" se leía como un NO.
+- Herramientas de consulta que la IA llama antes de responder (`accion: "consultar"`, máximo 2 por mensaje):
+  `ver_cupos(fecha)` (cualquier día, no solo los 6 de la lista), `clases_que_le_quedan(mes)` y `mis_clases`
+  (`runConsulta` en `pilates.agent.js`). Agendar y mover revisan la agenda real de ese día (`findSlotFor`).
+- Mover una clase: mientras escoge la hora nueva queda anotado qué clase se mueve (`state.mover`), así su "a las 7"
+  mueve esa clase y no agenda otra. Si la pasa a otro mes sin clases disponibles, se le dice antes de moverla.
+- Pruebas: `test_bri_agente_lenguaje_natural.js` (8 formas de decir sí, la duda que la lista leía como no, IA caída,
+  las herramientas, mover sin duplicar, revisar antes de mover).
+
+**Bots que hoy tienen partes de flujo (para pasar a agente, uno por uno):**
+| Bot | Qué es flujo hoy |
+| --- | --- |
+| Bri Pilates (`pilates.agent.js`) | Agente (26 dic 2026). Queda de flujo solo el menú viejo `pilates_clientas.flow.js`, que se usa si se apaga la IA. |
+| Demo odontología (`v2/citas.agent.js`) | Agente (26 dic 2026): el sí/no del consentimiento y del recordatorio lo entiende la IA (`YES_RE`/`NO_RE` solo de respaldo con la IA caída) y la IA consulta `ver_horas(fecha, servicio)` y `mis_citas`. |
+| Leo Financiero (`finance.flow.js`) | Mezcla IA con muchas reglas de texto (menús, comandos, frases). |
+| Mundo Helados (`heladeria.flow.js`) y pescadería | Agente encendido con la IA; debajo queda el flujo viejo de reglas como respaldo. |
+| Mascotas / seguros (`seguros.flow.js`), `booking.flow.js`, `pilates.flow.js` | Flujo de reglas sin IA (no se tocan sin que Johan lo pida, regla 16). |
+| Recepcionista v2 | Ya es agente (anota encargos). |

@@ -8,8 +8,12 @@
  * le avisa a este programa (webhook) y este programa lo anota en el historial cifrado y en los leads. Lion Platform le
  * pregunta a este programa igual que antes (/status, /leads, /messages): no nota el cambio.
  *
- * Nunca contesta chats: no hay ningún código que mande mensajes a un chat (/send responde 403). Lo único que puede
- * publicar son ESTADOS, y solo si STATUS_ENABLED=1 (3 al día en franjas al azar, services/whatsappStatusPoster.js).
+ * No contesta chats por su cuenta (/send responde 403). Lo único que puede publicar son ESTADOS, y solo si
+ * STATUS_ENABLED=1 (3 al día en franjas al azar, services/whatsappStatusPoster.js).
+ *
+ * Única excepción, APAGADA por defecto (20 dic 2026): el agente de prospectos (services/agenteProspectos.js), que con
+ * PROSPECTOS_AGENTE=1 contesta SOLO conversaciones nuevas de gente que viene por el agente de WhatsApp (los videos de
+ * Lion), ofrece la demo con Johan y hace un seguimiento a los 2 días. Con la variable en 0 o sin ella, nada cambia.
  *
  * Variables (en el servidor, nunca en el repo):
  *   LION_READONLY_STATUS_PORT / _TOKEN / _BOT_NAME / _ENCRYPTION_KEY  (igual que el escucha de siempre)
@@ -17,6 +21,7 @@
  *   LION_READONLY_HOST           por defecto 127.0.0.1 (solo el mismo servidor)
  *   EVOLUTION_URL / EVOLUTION_APIKEY / EVOLUTION_INSTANCE
  *   STATUS_ENABLED=1, STATUS_KEY (carpeta data/estados/<STATUS_KEY>, por defecto service_store_vip)
+ *   GRUPOS_LEER (23 dic 2026)    grupos elegidos para el resumen diario (services/gruposLector.js). Vacío = apagado.
  */
 
 const leadsTracker = require('./lion-leads-readonly');
@@ -27,8 +32,19 @@ const { startReadOnlyStatusServer, sendJson } = require('./lion-readonly-server'
 const { mapEvolutionEvent } = require('./lion-readonly-evolution-map');
 const { evolutionConfig, createEvolutionClient } = require('./services/evolutionClient');
 const { startEscuchaAlerts } = require('./services/escuchaAlerts');
+const { startGruposLector, gruposRoute } = require('./services/gruposLector');
+const { startAgenteProspectos, agenteRoute } = require('./services/agenteProspectos');
 
 const MAX_BODY = 5 * 1024 * 1024;
+
+/** Junta varias rutas extra: la primera que responde gana. Una ruta vacía (null) se salta. */
+function conRutas(rutas) {
+    const lista = rutas.filter(Boolean);
+    return async (req, res, url) => {
+        for (const r of lista) if (await r(req, res, url)) return true;
+        return false;
+    };
+}
 
 /** Aplica las acciones del webhook al historial y a los leads. Separado para probarlo sin servidor. */
 function applyActions(actions, deps = { leadsTracker, chatHistory }) {
@@ -96,6 +112,8 @@ function main(env = process.env) {
     }
 
     const alerts = startEscuchaAlerts(env);
+    // Lector de grupos (23 dic 2026): solo los grupos de GRUPOS_LEER; resumen diario por el cartero. Apagado si está vacío.
+    const grupos = startGruposLector(env, { evo });
 
     let connected = false;
     const check = async () => {
@@ -104,17 +122,25 @@ function main(env = process.env) {
     check();
     setInterval(check, 60 * 1000).unref();
 
+    // Agente de prospectos: siempre se carga, pero solo contesta si su interruptor está prendido.
+    // Se prende y apaga desde Lion Platform (GET/POST /agente-prospectos, mismo token que /status).
+    let agente = null;
+    try { agente = startAgenteProspectos(env, { evo, chatHistory }); } catch (e) { console.error('[agente-prospectos] no arrancó:', e.message); }
+    const rutaAgente = agente ? agenteRoute(agente, cfg.token, sendJson) : null;
+
     startReadOnlyStatusServer({
         cfg,
         state: () => ({ connected, pairing: null }),
         leads: () => leadsTracker.getAllLeads(),
         messages: (phone) => chatHistory.getRecentMessages(phone),
-        extra: webhookRoute(webhookToken, (actions) => {
+        extra: conRutas([gruposRoute(() => grupos, cfg.token), rutaAgente, webhookRoute(webhookToken, (actions, body) => {
             const n = applyActions(actions);
+            if (grupos) grupos.onWebhook(body).catch((e) => console.error('[grupos] no pude anotar:', e.message));
             // Avisos a Telegram (MAC y GUÍA al instante; sin respuesta a los 15 min si escribió una persona). Solo avisan.
             if (alerts) for (const a of actions) alerts.onMessage(a).catch(() => {});
+            if (agente) for (const a of actions) agente.onMessage(a).catch((e) => console.error('[agente-prospectos]', e.message));
             return n;
-        })
+        })]),
     }, { host: env.LION_READONLY_HOST || '127.0.0.1' });
 
     if (env.STATUS_ENABLED === '1') {
@@ -125,11 +151,11 @@ function main(env = process.env) {
         const { dirs } = require('./services/whatsappStatusPoster');
         startBlogStatusFeeder({ env, statusRoot: dirs(env.STATUS_KEY || 'service_store_vip').root });
     }
-    console.log(`[escucha-evolution] ${cfg.botName}: escuchando la instancia ${evo.instance} — solo lectura.`);
+    console.log(`[escucha-evolution] ${cfg.botName}: escuchando la instancia ${evo.instance} — ${agente && agente.disponible && agente.estadoInterruptor().prendido ? 'solo lectura + agente de prospectos PRENDIDO' : 'solo lectura'}.`);
 }
 
 process.on('unhandledRejection', (r) => console.error('[escucha-evolution] promesa rechazada:', r && r.stack ? r.stack : r));
 
 if (require.main === module) main();
 
-module.exports = { applyActions, webhookRoute, main };
+module.exports = { applyActions, webhookRoute, conRutas, main };

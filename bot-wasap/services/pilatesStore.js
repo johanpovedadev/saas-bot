@@ -477,15 +477,26 @@ function savePause(jid, weekOf) {
  * curso — base del calculo en vivo de creditos (sin job de "reseteo" mensual,
  * el corte lo da la fecha misma).
  */
-function countBookingsThisMonth(jid) {
+/**
+ * Clases del mes de una clienta. 26 dic 2026 (Johan: "revisa si el conteo de 8 clases está bien"): antes se contaba
+ * por el día en que se HIZO la reserva (created_at). Así, una clase de enero agendada el 26 de diciembre (lo que hace el
+ * aviso del sábado al final de mes) gastaba el cupo de diciembre, y enero arrancaba como si no tuviera ninguna. Ahora
+ * cuenta el mes de la CLASE (la fecha de su sesión); si una reserva vieja no tiene sesión, se usa cuándo se hizo.
+ * En fácil: la clase cuenta en el mes en que se toma, no en el mes en que se pidió.
+ * @param {string} [ym] mes 'YYYY-MM' (por defecto, el mes en curso, hora de Colombia del servidor).
+ */
+function countBookingsThisMonth(jid, ym) {
     const database = getDb();
     if (!database) return 0;
+    const now = new Date();
+    const mes = /^\d{4}-\d{2}$/.test(String(ym || '')) ? ym : `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
     try {
         const row = database.prepare(`
-            SELECT COUNT(*) AS n FROM pilates_bookings
-            WHERE jid = ? AND status IN ('pendiente','confirmada')
-            AND strftime('%Y-%m', created_at) = strftime('%Y-%m', 'now')
-        `).get(jid);
+            SELECT COUNT(*) AS n FROM pilates_bookings b
+            LEFT JOIN pilates_sessions s ON s.id = b.session_id
+            WHERE b.jid = ? AND b.status IN ('pendiente','confirmada')
+            AND COALESCE(substr(s.date_iso, 1, 7), strftime('%Y-%m', b.created_at)) = ?
+        `).get(jid, mes);
         return row ? row.n : 0;
     } catch (err) {
         logger.error(`pilatesStore: countBookingsThisMonth error: ${err.message}`);

@@ -1,0 +1,127 @@
+{
+  "_nota": "Ficha de la DEMO para consultorios odontológicos (20 dic 2026). Consultorio de ejemplo: nombres, precios y horarios son inventados para mostrar el agente; no es un negocio real. Para un consultorio real se copia este archivo con sus datos (ver bot-wasap/docs/DEMO_ODONTOLOGIA.md, sección 'Lo que se le pide al consultorio').",
+  "negocio": "Consultorio Odontológico Sonrisa (demo)",
+  "tipo": "Consultorio odontológico: odontología general, limpieza, resinas, ortodoncia y blanqueamiento",
+  "ciudad": "Bogotá",
+  "horario": "Lunes a viernes de 8:00 a. m. a 12:00 m. y de 2:00 a 6:00 p. m. Sábados de 8:00 a. m. a 12:00 m. Domingos y festivos no hay atención.",
+  "tono": "amable, claro y tranquilizador; de usted si el paciente habla de usted, de tú si habla de tú",
+  "domicilios": { "aplica": false },
+  "encargos": { "aplica": false },
+  "titulo_productos": "SERVICIOS (precios de ejemplo de la demo)",
+  "productos": [
+    {
+      "nombre": "Valoración odontológica",
+      "precio": 0,
+      "categoria": "Primera vez",
+      "duracion_min": 30,
+      "profesional": "general",
+      "nota": "gratis en la demo; revisión completa y plan de tratamiento. Es la cita para quien no sabe qué necesita o viene por primera vez"
+    },
+    {
+      "nombre": "Limpieza dental (profilaxis)",
+      "precio": 90000,
+      "categoria": "Prevención",
+      "duracion_min": 45,
+      "profesional": "general",
+      "nota": "se recomienda cada 6 meses"
+    },
+    {
+      "nombre": "Resina (calza)",
+      "precio": null,
+      "categoria": "Tratamientos",
+      "duracion_min": 60,
+      "profesional": "general",
+      "nota": "el valor lo da el odontólogo en la valoración, según el diente"
+    },
+    {
+      "nombre": "Blanqueamiento dental",
+      "precio": null,
+      "categoria": "Estética",
+      "duracion_min": 60,
+      "profesional": "general",
+      "nota": "necesita una valoración antes; el valor lo da el odontólogo"
+    },
+    {
+      "nombre": "Valoración de ortodoncia",
+      "precio": 0,
+      "categoria": "Ortodoncia",
+      "duracion_min": 30,
+      "profesional": "ortodoncia",
+      "nota": "gratis en la demo; para quien quiere empezar brackets o alineadores"
+    },
+    {
+      "nombre": "Control de ortodoncia",
+      "precio": null,
+      "categoria": "Ortodoncia",
+      "duracion_min": 20,
+      "profesional": "ortodoncia",
+      "nota": "solo para pacientes que ya están en tratamiento; el valor depende de su plan"
+    },
+    {
+      "nombre": "Urgencia (dolor o diente roto)",
+      "precio": null,
+      "categoria": "Urgencias",
+      "duracion_min": 30,
+      "profesional": "general",
+      "nota": "el consultorio la prioriza; el valor lo da el odontólogo"
+    }
+  ],
+  "citas": {
+    "profesionales": [
+      { "id": "general", "nombre": "Dra. Laura (odontología general)" },
+      { "id": "ortodoncia", "nombre": "Dr. Andrés (ortodoncia)" }
+    ],
+    "servicio_por_defecto": "Valoración odontológica",
+    "horario_por_dia": {
+      "lunes": [["08:00", "12:00"], ["14:00", "18:00"]],
+      "martes": [["08:00", "12:00"], ["14:00", "18:00"]],
+      "miercoles": [["08:00", "12:00"], ["14:00", "18:00"]],
+      "jueves": [["08:00", "12:00"], ["14:00", "18:00"]],
+      "viernes": [["08:00", "12:00"], ["14:00", "18:00"]],
+      "sabado": [["08:00", "12:00"]]
+    },
+    "intervalo_min": 30,
+    "dias_adelante": 14,
+    "atiende_festivos": false,
+    "horas_minimas_para_cambiar": 4,
+    "urgencias": "Si es algo grave (la cara se hincha rápido, le cuesta respirar o tragar, sangrado que no para o un golpe fuerte en la cara), vaya a urgencias o llame a la línea 123. Si es dolor o un diente roto, el consultorio le da prioridad.",
+    "datos_personales": "Para agendar guardamos su nombre y su número solo para gestionar su cita y recordársela (Ley 1581 de 2012). Puede pedir que los borremos cuando quiera."
+  },
+  "demo": {
+    "activa": true,
+    "presentacion": "¡Hola! 👋 Soy el asistente de la *demo para consultorios odontológicos*. Atiendo el WhatsApp de un consultorio de ejemplo (*Consultorio Sonrisa*) como lo haría su recepción: agendo, cambio y cancelo citas, respondo dudas y le aviso al odontólogo lo que no puedo resolver.\n\nPruébeme como si fuera un paciente, por ejemplo: _quiero una limpieza el martes en la mañana_. Cuando quiera ver lo que le llega al dueño cada día, escriba *reporte*.",
+    "extras": "Además del agente de citas: recordatorio el día antes para que no falten, reporte diario al dueño y, si el consultorio quiere, un agente de marketing que invita a los pacientes a su limpieza cada 6 meses."
+  },
+  "preguntas_frecuentes": [
+    {
+      "pregunta": "¿Dónde quedan? / ¿Cuál es la dirección?",
+      "respuesta": "Es un consultorio de ejemplo de la demo, así que no tiene dirección real. En el consultorio de verdad aquí va su dirección y cómo llegar."
+    },
+    {
+      "pregunta": "¿Atienden por EPS o prepagada?",
+      "respuesta": "En la demo atendemos de forma particular. Cada consultorio real pone aquí sus convenios."
+    },
+    {
+      "pregunta": "¿Cuánto vale una calza, un blanqueamiento o la ortodoncia?",
+      "respuesta": "Ese valor lo da el odontólogo en la valoración, porque depende de cada caso. La valoración es gratis; ¿le agendo una?"
+    },
+    {
+      "pregunta": "¿Cada cuánto debo hacerme una limpieza?",
+      "respuesta": "Se recomienda cada 6 meses."
+    },
+    {
+      "pregunta": "¿Atienden niños?",
+      "respuesta": "Sí. La cita se agenda a nombre del niño y viene con un adulto responsable."
+    },
+    {
+      "pregunta": "¿Qué medios de pago reciben?",
+      "respuesta": "En la demo: efectivo, tarjeta y transferencia. El pago se hace en el consultorio."
+    }
+  ],
+  "pagos": ["efectivo", "tarjeta", "transferencia (se paga en el consultorio)"],
+  "reglas": [
+    "Nunca dar diagnósticos, nombres de medicamentos ni dosis: eso lo dice el odontólogo en la cita.",
+    "Los valores de tratamientos que no tienen precio en la ficha los da el odontólogo en la valoración.",
+    "No preguntar por síntomas ni historia médica: solo qué servicio quiere, el día, la hora y el nombre."
+  ]
+}

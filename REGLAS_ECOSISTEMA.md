@@ -94,6 +94,20 @@ Para que los repos sirvan de portafolio: commits `feat:`/`fix:`/`test:`/`docs:`,
     conversación real como prueba; no se agrega un caso especial al formulario. Bot nuevo = núcleo del agente
     (`bot-wasap/handlers/agent/cartAgent.core.js`) + redactor (`services/conversationWriter.js`) + tono y memoria
     (`docs/MEMORIA_Y_TONO.md`).
+16c. **Todos los bots son agentes, no flujos de palabras (regla del 26 dic 2026).** Johan: "necesito que sea un
+    agente, no tanto de flujo, sino que entienda 5 de la mañana, 6 de la mañana, lo que sea… todos los agentes deben ser
+    así". En todos los bots, actuales y nuevos:
+    - La **IA entiende el lenguaje natural** en el contexto de la conversación (lo que el bot preguntó y ofreció, las
+      fechas con el calendario, horas como "500", "5 am" o "6 de la mañana") y decide qué **herramienta** usar (agendar,
+      reagendar, cancelar, ver, pasar a una persona…). Nada de listas de palabras exactas para decidir: si algo no se
+      entiende, se le da a la IA el contexto o la herramienta que le faltaba.
+    - El **programa** ejecuta la herramienta y revisa la verdad (agenda, cupos, precios, pagos); el texto de lo que
+      quedó hecho lo escribe el programa con lo que de verdad se guardó.
+    - **Primero revisar, después actuar:** antes de agendar, reagendar o vender, la herramienta revisa las condiciones
+      (clases que le quedan, cupo, horario, si ya tiene cita) y se le dice a la persona **antes** de hacerle escoger,
+      para no hacerle perder tiempo.
+    - Las pruebas, con IA simulada, cubren muchas formas de decir lo mismo.
+    Plantilla y plan de paso: `docs/AGENTES_DE_CITAS_LECCIONES.md` (sección 10).
 16b. **Vendedor, nunca regaño.** Si el cliente pregunta lo mismo otra vez, se le responde con gusto ("¡Claro que sí!"),
     nunca "como te decía" o "ya te dije". Muchos clientes son mayores o niños: palabras sencillas.
 16. **No tocar un negocio que no se pidió** (ej. mascotas) sin que Johan lo diga explícitamente.
