@@ -219,3 +219,25 @@ algo que no está en la lista, la conversación se traba. Un agente no tiene lis
 | Mundo Helados (`heladeria.flow.js`) y pescadería | Agente encendido con la IA; debajo queda el flujo viejo de reglas como respaldo. |
 | Mascotas / seguros (`seguros.flow.js`), `booking.flow.js`, `pilates.flow.js` | Flujo de reglas sin IA (no se tocan sin que Johan lo pida, regla 16). |
 | Recepcionista v2 | Ya es agente (anota encargos). |
+
+## 11. Ningún mensaje se pierde en un reinicio: cola de mensajes con Redis (28 dic 2026)
+
+**Qué pasaba:** el bot se acordaba de cada mensaje solo en su memoria. Si se reiniciaba mientras pensaba la respuesta
+(pasa con cada actualización desde `develop`, y cuando WhatsApp Web se desconecta y el bot sale para arrancar limpio),
+la persona se quedaba sin respuesta y nadie se enteraba. Además, la lista de "mensajes ya vistos" se borraba completa al
+pasar de 1000, y en un reinicio se olvidaba.
+
+**Qué se hizo (Bri Pilates primero):** cada mensaje se apunta en Redis antes de atenderlo y se tacha al terminar
+(`services/colaMensajes.js`, guía en `bot-wasap/docs/COLA_MENSAJES.md`). Para un agente de citas nuevo:
+
+1. Prender con `COLA_MENSAJES=redis` y `REDIS_URL` en el compose de ese bot, con su propio contenedor de Redis (copiar
+   el bloque `bri-redis` de `deploy/oracle/stack/docker-compose.bri.yml`: sin red, sin puerto, 64 MB).
+2. **Nunca contestar doble:** un mensaje con el mismo id no se atiende dos veces (Redis lo recuerda 3 días) y un turno
+   que ya le escribió a la persona no se reintenta aunque falle después. Reintentar solo lo que falló antes de responder.
+3. **No guardar lo que escribe la persona** en la cola: solo el id, el chat y la hora. Al recuperar, se le pide el
+   mensaje a WhatsApp por su id.
+4. **Lo que el bot ya no puede contestar solo va a la dueña** (más de 6 h, o WhatsApp ya no lo tiene), con el link al chat.
+5. **Si Redis se cae, el bot sigue atendiendo** como antes (en memoria). La cola nunca puede ser la razón de no contestar.
+6. Las herramientas del agente que se repiten en un reintento (agendar, reagendar) deben revisar antes de actuar si ya
+   está hecho (lección 10, punto 3), para que repetir un turno no agende dos veces.
+7. Prueba: `test_cola_mensajes.js` (sin IA y sin Redis instalado: trae un Redis de prueba).
