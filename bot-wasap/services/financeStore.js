@@ -79,6 +79,10 @@ function rowToFinance(row) {
     const learnedRules = extra.learnedRules && financeCrypto.isEncrypted(extra.learnedRules)
         ? JSON.parse(financeCrypto.decrypt(extra.learnedRules) || '{}')
         : {};
+    // Negocio de la versión paga (28 dic 2026): modo, negocios, facturas e inventario, todo cifrado en un solo campo.
+    const business = extra.business && financeCrypto.isEncrypted(extra.business)
+        ? (JSON.parse(financeCrypto.decrypt(extra.business) || '{}') || {})
+        : {};
 
     return {
         name: row.name || '',
@@ -88,6 +92,7 @@ function rowToFinance(row) {
         trialStart: row.trial_start || 0,
         isPremium: !!row.is_premium || (Date.now() < (extra.premiumUntil || 0)),
         transactions,
+        business,
         pendingConfirm: null,
         streak: extra.streak || 0,
         bestStreak: extra.bestStreak || 0,
@@ -159,6 +164,11 @@ function financeToRow(jid, fin) {
     const balanceEnc = financeCrypto.encryptAmount(fin.balance || 0);
     const todayEnc = financeCrypto.encryptAmount(fin.todaySpending || 0);
     const txsEnc = financeCrypto.encrypt(JSON.stringify(fin.transactions || []));
+    const businessEnc = financeCrypto.encrypt(JSON.stringify(fin.business || {}));
+    if (businessEnc === null) {
+        logger.error(`financeStore: cifrado no disponible (Falta FINANCE_ENCRYPTION_KEY), no se persisten datos de ${jid}`);
+        return null;
+    }
     const goalTargetEnc = financeCrypto.encryptAmount(fin.goalTarget || 0);
     const loansEnc = financeCrypto.encrypt(JSON.stringify(fin.loans || []));
     const rulesEnc = financeCrypto.encrypt(JSON.stringify(fin.learnedRules || {}));
@@ -191,6 +201,7 @@ function financeToRow(jid, fin) {
             lastCheckinDate: fin.lastCheckinDate || '',
             goalName: fin.goalName || '',
             goalTarget: goalTargetEnc,
+            business: businessEnc,
             goalStep: fin.goalStep || 0,
             goalTempName: fin.goalTempName || '',
             goalType: fin.goalType || '',

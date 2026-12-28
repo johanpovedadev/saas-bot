@@ -38,6 +38,7 @@ prioridad sobre el `.env` compartido. Ninguna clave se escribe en el código, en
 | `FINANCE_AI_MODEL` | Modelo. Si empieza por `models/` es de Gemini; si no, de OpenRouter (ej. `google/...`). | Vacía o `models/gemini-3.1-flash-lite`. |
 | `AI_DAILY_MAX` | Tope de llamadas a la IA por día **de este bot** (se cuenta aparte en `logs/ai-usage-finance.json`). Por defecto 5000. | Ponerla baja mientras use la clave de helados, ej. `AI_DAILY_MAX=300`. |
 | `LEO_TRIAL_PROMO_UNTIL` | Opcional. Último día en que los antiguos reciben los 15 días de regalo. Vacía = sin fin (#179: "dejemos los 15 días de regalo"). | Vacía (sin fin). |
+| `LEO_AGENTE_PAGO` | Versión de agente (la paga, 28 dic 2026; `services/financeEdition.js`). Vacía o `0` = todos con la versión normal. `admin` = solo el administrador usa el agente (para probarlo). `1` = el administrador y los planes basic/master. Necesita la IA prendida: con `FINANCE_AI_ENABLED=0` nadie llega al agente. Un mensaje en el agente puede hacer hasta 3 llamadas a la IA (2 de consulta y 1 de respuesta) y cuenta como 1 interacción del plan. | Vacía (apagada). |
 | `FINANCE_AI_USAGE_LOG` | Dónde se guarda cada llamada (tokens, costo, modelo, sin texto del usuario). | Por defecto `logs/ai-usage-finance.jsonl`. |
 
 **Después de cambiar `.env.finance`:** `pm2 restart bot-finance-telegram --update-env`. Sin `--update-env`, PM2

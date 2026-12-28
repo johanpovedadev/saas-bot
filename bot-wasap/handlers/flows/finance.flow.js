@@ -30,6 +30,11 @@ const privacy = require('../../utils/financePrivacy');
 const financeCharts = require('../../services/financeCharts');
 const financeAiProvider = require('../../services/financeAiProvider');
 const financeAiTrial = require('../../services/financeAiTrial');
+// Las dos versiones de Leo (28 dic 2026): normal (la de hoy) y agente (la paga). Ver services/financeEdition.js.
+const financeEdition = require('../../services/financeEdition');
+const financeAgent = require('../../services/financeAgent');
+const financeBusiness = require('../../services/financeBusiness');
+const financeInventory = require('../../services/financeInventory');
 const financePresenter = require('../../services/financePresenter');
 const financeFrequent = require('../../services/financeFrequent');
 const financeNightPolicy = require('../../services/financeNightPolicy');
@@ -328,7 +333,30 @@ const MEDIA_SUMMARY = {
  * devuelve nada, una marca en vez de null: así responde Leo con qué hacer, no el mensaje genérico del handler.
  */
 async function transcribeImage(base64Data, userSession, mimetype) {
+    // Versión agente en modo negocio (28 dic 2026): la foto es una factura del negocio, no un gasto personal.
+    const jid = userSession && userSession.jid;
+    const fin = jid ? financeStore.loadFinance(jid) : null;
+    if (fin && isAgentEdition(jid) && financeBusiness.isBusinessMode(fin) && financeBusiness.activeBusiness(fin)) {
+        return await readBusinessInvoice(base64Data, userSession, mimetype || 'image/jpeg');
+    }
     return (await financeAi.interpretImage(base64Data, userSession, mimetype || 'image/jpeg')) || financeAi.MEDIA.PHOTO_NOT_READ;
+}
+
+/** Lee la factura con la IA y la deja pendiente de "¿compra o venta?". Devuelve la marca para handleMediaOutcome. */
+async function readBusinessInvoice(base64Data, userSession, mimetype) {
+    try {
+        const result = await financeAiProvider.chat({
+            messages: [{ role: 'user', content: [{ type: 'text', text: financeBusiness.INVOICE_PROMPT }, { type: 'image', mimeType: mimetype, data: base64Data }] }],
+            jid: userSession.jid, json: true, timeoutMs: 30000,
+        });
+        const invoice = financeBusiness.parseInvoiceJson(result && result.text, todayInBogota());
+        if (!invoice) return financeBusiness.MARK.INVOICE_NOT_READ;
+        userSession.pendingInvoice = { invoice, at: Date.now() };
+        return financeBusiness.MARK.INVOICE_READ;
+    } catch (e) {
+        logger.warn(`[${userSession.jid}] factura del negocio sin leer: ${e.message}`);
+        return financeBusiness.MARK.INVOICE_NOT_READ;
+    }
 }
 
 async function transcribeAudio(base64Data, userSession) {
@@ -337,6 +365,15 @@ async function transcribeAudio(base64Data, userSession) {
 
 /** true si el mensaje era una de esas marcas, o el monto que faltaba de un tiquete (y ya se respondió). */
 async function handleMediaOutcome(sock, jid, t, userSession, ctx, fin) {
+    if (t === financeBusiness.MARK.INVOICE_READ || t === financeBusiness.MARK.INVOICE_NOT_READ) {
+        const inv = financeBusiness.pendingInvoice(userSession);
+        if (t === financeBusiness.MARK.INVOICE_NOT_READ || !inv) {
+            await say(sock, jid, financeBusiness.INVOICE_NOT_READ_TEXT, ctx);
+        } else {
+            await sayFull(sock, jid, financeBusiness.invoicePreview(inv.invoice, fin, (n) => formatMoney(n, fin)), ctx, { buttons: financeBusiness.INVOICE_BUTTONS });
+        }
+        return true;
+    }
     const pending = userSession.pendingPhotoEntry;
     if (t === financeAi.MEDIA.PHOTO_NO_AMOUNT && pending) {
         await say(sock, jid, MEDIA_TEXT.photoNoAmount(pending.tienda), ctx, { buttons: [financeMenu.BACK_ROW] });
@@ -956,6 +993,11 @@ async function handle(sock, jid, text, userSession, ctx) {
         financeStore.saveFinance(jid, fin);
         const projection = financeGoals.formatProjection(financeGoals.projectGoal(fin, todayInBogota()), fin);
         return await say(sock, jid, `✅ Listo: ${privacy.money(monthlyGoal, fin, { kind: privacy.KINDS.SAVING })} al mes para *${fin.goalName}*.` + (projection ? `\n${projection}` : ''), ctx);
+    }
+
+    // Versión agente en modo negocio, o con una pregunta del negocio pendiente: el agente atiende (28 dic 2026).
+    if (userSession.phase === PHASE.FIN_MAIN && isAgentEdition(jid) && businessTurn(t, fin, userSession)) {
+        return await handleConversation(sock, jid, t, userSession, ctx, fin);
     }
 
     // "¿dónde está más barata la leche?" / "precio leche": con los recibos del propio usuario, sin IA.
@@ -1683,12 +1725,139 @@ async function handleFreeUser(sock, jid, t, userSession, ctx, fin) {
     }
 }
 
+/**
+ * La IA según la versión de Leo del usuario (28 dic 2026). Versión normal: financeAi.interpret, como siempre.
+ * Versión agente (la paga, con LEO_AGENTE_PAGO prendido): financeAgent.run consulta sus datos antes de actuar; si la
+ * IA falla o no decide, sigue la versión normal, así el usuario nunca queda sin respuesta.
+ */
+function isAgentEdition(jid) {
+    try {
+        return financeEdition.editionFor({ isAdmin: isAdminJid(jid), isPaid: financeAdmin.isPremium(jid) }) === financeEdition.EDITION.AGENT;
+    } catch (e) {
+        logger.error(`[isAgentEdition] ${jid}: ${e.message}`);
+        return false;
+    }
+}
+
+/** ¿Este mensaje es del negocio? Modo negocio, un botón del negocio o una pregunta del negocio pendiente. */
+function businessTurn(text, fin, userSession) {
+    const b = financeBusiness.stateOf(fin);
+    return b.mode === financeBusiness.MODE.BUSINESS || b.pending === 'nombre' || Boolean(financeBusiness.pendingInvoice(userSession))
+        || /^leo:(modo|factura):/.test(text);
+}
+
+/** Los botones del negocio (sin IA, sin gastar cupo). true si ya respondió. */
+async function handleBusinessButtons(sock, jid, text, userSession, ctx, fin) {
+    const B = financeBusiness.BUTTON;
+    if (text === B.PERSONAL || text === B.BUSINESS) {
+        const out = financeBusiness.setMode(fin, text === B.BUSINESS ? financeBusiness.MODE.BUSINESS : financeBusiness.MODE.PERSONAL);
+        financeStore.saveFinance(jid, fin);
+        await say(sock, jid, out.text, ctx);
+        return true;
+    }
+    if (text === B.INVOICE_EXPENSE || text === B.INVOICE_INCOME || text === B.INVOICE_DISCARD) {
+        const tipo = text === B.INVOICE_INCOME ? 'ingreso' : (text === B.INVOICE_EXPENSE ? 'gasto' : 'descartar');
+        await applyBusinessIntent(sock, jid, { intent: 'business_invoice', tipo }, userSession, ctx, fin);
+        return true;
+    }
+    return false;
+}
+
+/** Ejecuta lo que el agente decidió para el negocio. El texto de lo hecho sale de lo que de verdad se guardó. */
+async function applyBusinessIntent(sock, jid, result, userSession, ctx, fin) {
+    const money = (n) => formatMoney(n, fin);
+    switch (result.intent) {
+        case 'business_mode': {
+            const out = financeBusiness.setMode(fin, result.modo, result.businessName);
+            financeStore.saveFinance(jid, fin);
+            return await say(sock, jid, out.text, ctx);
+        }
+        case 'business_entry': {
+            if (!financeBusiness.activeBusiness(fin)) {
+                const out = financeBusiness.setMode(fin, financeBusiness.MODE.BUSINESS, '');
+                financeStore.saveFinance(jid, fin);
+                return await say(sock, jid, out.text, ctx);
+            }
+            const invoice = { proveedor: financeBusiness.cleanName(result.proveedor) || 'Sin nombre', nit: '', numero: '', fecha: todayInBogota(),
+                subtotal: result.amount - (result.iva || 0), iva: result.iva || 0, total: result.amount };
+            const doc = financeBusiness.saveInvoice(fin, invoice, result.tipo);
+            financeStore.saveFinance(jid, fin);
+            return await say(sock, jid, financeBusiness.savedText(doc, fin, money), ctx);
+        }
+        case 'business_stock_in':
+        case 'business_stock_out':
+        case 'business_stock_min': {
+            const biz = financeBusiness.activeBusiness(fin);
+            if (!biz) {
+                const out = financeBusiness.setMode(fin, financeBusiness.MODE.BUSINESS, '');
+                financeStore.saveFinance(jid, fin);
+                return await say(sock, jid, out.text, ctx);
+            }
+            const args = { nombre: result.nombre, variante: result.variante, cantidad: result.cantidad, minimo: result.minimo };
+            let out;
+            if (result.intent === 'business_stock_min') out = financeInventory.setMinimum(fin, biz.id, args);
+            else if (result.intent === 'business_stock_in') out = financeInventory.addStock(fin, biz.id, { ...args, costo: result.price }, money);
+            else out = financeInventory.removeStock(fin, biz.id, { ...args, precio: result.price }, money);
+            let text = out.text;
+            // Con precio, la compra o la venta también queda en las cuentas del negocio (para el resumen del mes).
+            if (out.ok && result.price && result.intent !== 'business_stock_min') {
+                const total = result.price * result.cantidad;
+                financeBusiness.saveInvoice(fin, { proveedor: financeInventory.label(out.item), nit: '', numero: '', fecha: todayInBogota(), subtotal: total, iva: 0, total },
+                    result.intent === 'business_stock_in' ? 'gasto' : 'ingreso');
+                text += `\nTambién lo anoté como ${result.intent === 'business_stock_in' ? 'compra' : 'venta'} de ${money(total)} en las cuentas de *${biz.name}*.`;
+            }
+            if (out.lowText) text += `\n${out.lowText}`;
+            if (out.ok) financeStore.saveFinance(jid, fin);
+            return await say(sock, jid, text, ctx, { full: true });
+        }
+        case 'business_invoice': {
+            const inv = financeBusiness.pendingInvoice(userSession);
+            userSession.pendingInvoice = null;
+            if (!inv) return await say(sock, jid, '🧾 Mandame la foto de la factura y la anoto.', ctx);
+            if (result.tipo === 'descartar') return await say(sock, jid, '👌 Listo, esa factura no la anoto.', ctx);
+            const doc = financeBusiness.saveInvoice(fin, inv.invoice, result.tipo);
+            financeStore.saveFinance(jid, fin);
+            if (!doc) return await say(sock, jid, financeBusiness.ASK_NAME, ctx);
+            return await say(sock, jid, financeBusiness.savedText(doc, fin, money), ctx);
+        }
+        default:
+            return undefined;
+    }
+}
+
+/** La pregunta de entrada (personal o negocio), una sola vez, después de atender su primer mensaje en el agente. */
+async function maybeAskBusinessMode(sock, jid, userSession, ctx, fin) {
+    if (!financeBusiness.needsModeQuestion(fin)) return;
+    financeBusiness.stateOf(fin).asked = true;
+    financeStore.saveFinance(jid, fin);
+    await say(sock, jid, financeBusiness.MODE_QUESTION, ctx, { buttons: financeBusiness.MODE_BUTTONS });
+}
+
+async function interpretForEdition(jid, text, userSession) {
+    if (isAgentEdition(jid)) {
+        try {
+            const result = await financeAgent.run(text, userSession, { fallbackInterpret: financeAi.fallbackInterpret });
+            if (result) return result;
+            logger.warn(`[${jid}] agente de Leo sin decisión: sigue la versión normal`);
+        } catch (e) {
+            logger.warn(`[${jid}] agente de Leo falló (${e.message}): sigue la versión normal`);
+        }
+        // Sin IA y con la pregunta "¿cómo se llama tu negocio?" pendiente: lo que escribió es el nombre (respaldo).
+        const fin = userSession.finance || {};
+        if (financeBusiness.stateOf(fin).pending === 'nombre' && !/^leo:/.test(text) && financeBusiness.cleanName(text).length >= 2) {
+            return { intent: 'business_mode', modo: 'negocio', businessName: financeBusiness.cleanName(text), fromAgent: true };
+        }
+    }
+    return await financeAi.interpret(text, userSession);
+}
+
 async function handleConversation(sock, jid, text, userSession, ctx, fin) {
     // Consume cupo de IA (Basic). Master ilimitado; free nunca llega aquí por el
     // gate (usa handleFreeUser). Si el cupo se agotó (p.ej. media de una llamada
     // previa), bloquea.
     // Primero el plan; si no tiene, los 15 días de IA gratis (tope de 300 interacciones, #143 parte C).
     // El administrador no gasta cupo ni prueba (siempre tiene IA).
+    if (isAgentEdition(jid) && await handleBusinessButtons(sock, jid, text, userSession, ctx, fin)) return;
     const isAdmin = isAdminJid(jid);
     const fromTrial = !isAdmin && !financeAdmin.canConsumeAi(jid);
     // En la prueba, sin ningún proveedor de IA configurado: lo mismo que el plan Gratis, sin gastar interacciones.
@@ -1700,7 +1869,7 @@ async function handleConversation(sock, jid, text, userSession, ctx, fin) {
     }
     if (fromTrial) financeStore.saveFinance(jid, fin);
 
-    const result = await financeAi.interpret(text, userSession);
+    const result = await interpretForEdition(jid, text, userSession);
 
     if (!result) {
         userSession.errorCount = (userSession.errorCount || 0) + 1;
@@ -1711,7 +1880,12 @@ async function handleConversation(sock, jid, text, userSession, ctx, fin) {
     }
 
     result.sourceText = text;
+    if (String(result.intent || '').startsWith('business_')) {
+        await applyBusinessIntent(sock, jid, result, userSession, ctx, fin);
+        return;
+    }
     await applyIntent(sock, jid, result, userSession, ctx, fin);
+    if (result.fromAgent) await maybeAskBusinessMode(sock, jid, userSession, ctx, fin);
 }
 
 // "¿Es correcto?": además de sí/no se puede corregir el monto o la descripción (#122, escalón B).
