@@ -20,6 +20,9 @@ const { groundAnswerClaims } = require('../handlers/agent/grounding');
 const { parseAmountText } = require('../utils/financeAmount');
 const { formatMoney } = require('../utils/financeMoney');
 const corrections = require('./financeCorrections');
+const categories = require('./financeCategories');
+const learning = require('./financeLearning');
+const library = require('./financeLibrary');
 
 const MIN_BARE_AMOUNT = 100;            // un número suelto más chico ("1 prescindible") no es plata
 const MAX_DESCRIPTION = 60;
@@ -41,7 +44,7 @@ const TOOL_DECLARATIONS = [
             properties: {
                 monto: MONEY,
                 descripcion: { type: 'string', description: 'Qué compró, con sus palabras' },
-                categoria: { type: 'string', description: 'Comida, Transporte, Vivienda, Servicios, Salud, Educacion, Entretenimiento, Ropa, Ahorro, Otros' },
+                categoria: { type: 'string', enum: categories.EXPENSE_CATEGORIES, description: 'Una de la lista, la que mejor le quede' },
                 medio: { type: 'string', description: 'tarjeta, efectivo, banco o envio; vacío si no lo dijo' },
             },
             required: ['monto', 'descripcion'],
@@ -52,7 +55,7 @@ const TOOL_DECLARATIONS = [
         description: 'El usuario cuenta UN ingreso (sueldo, pago, le pagaron).',
         parameters: {
             type: 'object',
-            properties: { monto: MONEY, descripcion: { type: 'string' }, categoria: { type: 'string' } },
+            properties: { monto: MONEY, descripcion: { type: 'string' }, categoria: { type: 'string', enum: categories.INCOME_CATEGORIES } },
             required: ['monto', 'descripcion'],
         },
     },
@@ -68,7 +71,9 @@ const TOOL_DECLARATIONS = [
                         type: 'object',
                         properties: {
                             tipo: { type: 'string', enum: ['gasto', 'ingreso'] },
-                            monto: MONEY, descripcion: { type: 'string' }, categoria: { type: 'string' }, medio: { type: 'string' },
+                            monto: MONEY, descripcion: { type: 'string' },
+                            categoria: { type: 'string', enum: [...new Set([...categories.EXPENSE_CATEGORIES, ...categories.INCOME_CATEGORIES])], description: 'De gastos o de ingresos, según el tipo' },
+                            medio: { type: 'string' },
                         },
                         required: ['tipo', 'monto', 'descripcion'],
                     },
@@ -113,6 +118,16 @@ const TOOL_DECLARATIONS = [
             required: ['accion'],
         },
     },
+    // Biblioteca de Leo (idea de Kebo, 23 dic 2026): la IA solo escoge la ficha; el texto lo pone Leo, tal cual.
+    ...(library.topicIds().length ? [{
+        name: 'aprender',
+        description: 'Quiere aprender o pregunta algo de finanzas personales (ahorrar, deudas, CDT, interés, presupuesto, vivienda...) y una de las fichas lo responde.',
+        parameters: {
+            type: 'object',
+            properties: { tema: { type: 'string', enum: library.topicIds(), description: library.topicMenu() } },
+            required: ['tema'],
+        },
+    }] : []),
     {
         name: 'charla',
         description: 'Saludo, agradecimiento o pregunta general. Respuesta corta, en voseo, sin culpa y SIN cifras que no estén en los datos.',
@@ -264,12 +279,25 @@ const CONSULT_INTENTS = {
     invitar: 'referral_info', planes: 'upgrade', configuracion: 'configuracion', apoyar: 'apoyar',
 };
 
-function entryFrom(args, type, text, fallbackDescription) {
+/** Palabras clave de siempre (financeAi). Se carga al usarse: financeAi también requiere este archivo. */
+function keywordCategory(description, type) {
+    const ai = require('./financeAi');
+    if (type === 'income') return typeof ai.categorizeIncome === 'function' ? ai.categorizeIncome(description) : 'Otros';
+    return ai.categorizeExpense(description);
+}
+
+/** Lo aprendido > la categoría de la IA si es de la lista > palabras clave (financeCategories.resolve). */
+function categoryFor(args, type, description, fin) {
+    const rule = fin ? learning.ruleFor(fin, { description }) : null;
+    return categories.resolve({ ai: args.categoria, learned: rule && rule.category, keyword: keywordCategory(description, type), type });
+}
+
+function entryFrom(args, type, text, fallbackDescription, fin) {
     const description = groundDescription(text, args.descripcion) || fallbackDescription || (type === 'expense' ? 'Compra' : 'Ingreso');
     return {
         type,
         amount: Math.round(Number(args.monto)),
-        category: args.categoria || '',
+        category: categoryFor(args, type, description, fin),
         description: description.charAt(0).toUpperCase() + description.slice(1),
         medium: corrections.parseMedium(args.medio || '') || undefined,
     };
@@ -323,7 +351,7 @@ function toIntent(calls, text, fin, fallback = {}, entriesFallback = null) {
         case 'registrar_ingreso': {
             if (!groundAmount(text, args.monto)) return askAmount();
             const type = call.name === 'registrar_gasto' ? 'expense' : 'income';
-            return registerIntent([entryFrom(args, type, text, fallback.description)], fin);
+            return registerIntent([entryFrom(args, type, text, fallback.description, fin)], fin);
         }
         case 'varios_gastos': {
             const items = Array.isArray(args.movimientos) ? args.movimientos : [];
@@ -331,11 +359,17 @@ function toIntent(calls, text, fin, fallback = {}, entriesFallback = null) {
             // Un precio repetido más veces de las que lo escribió el usuario: la IA mezcló los montos. Se usa el parser
             // sin IA, que separa "almuerzo 14 mil, arepas 4000" por partes y toma el monto de cada una.
             if (!amountsFitText(text, items.map((m) => m.monto))) return entriesFallback || askAmount();
-            return registerIntent(items.map((m) => entryFrom(m, m.tipo === 'ingreso' ? 'income' : 'expense', text)), fin);
+            return registerIntent(items.map((m) => entryFrom(m, m.tipo === 'ingreso' ? 'income' : 'expense', text, undefined, fin)), fin);
         }
         case 'corregir_ultimo':
             if (args.campo === 'monto' && !groundAmount(text, parseAmountText(args.valor) || args.valor)) return askAmount();
-            return { intent: 'correct_last', field: args.campo, value: String(args.valor || ''), needs_confirmation: false, response: '', fromAi: true };
+            {
+                // "eso fue alimentación": la categoría corregida también queda con el nombre de la lista.
+                const value = args.campo === 'categoria'
+                    ? (categories.canonical(args.valor, 'expense') || categories.canonical(args.valor, 'income') || String(args.valor || ''))
+                    : String(args.valor || '');
+                return { intent: 'correct_last', field: args.campo, value, needs_confirmation: false, response: '', fromAi: true };
+            }
         case 'registrar_prestamo':
             if (!groundAmount(text, args.monto)) return askAmount();
             return {
@@ -352,6 +386,11 @@ function toIntent(calls, text, fin, fallback = {}, entriesFallback = null) {
                 return { intent: 'set_goal', goalName: args.nombre || fin.goalName || '', amount: Math.round(Number(args.monto)), needs_confirmation: false, fromAi: true };
             }
             return { intent: 'goals', amount: 0, needs_confirmation: false, response: fallback.response || '', fromAi: true };
+        case 'aprender':
+            if (library.getCard(args.tema)) {
+                return { intent: 'learn', topic: args.tema, amount: 0, needs_confirmation: false, response: '', fromAi: true };
+            }
+            return { intent: 'chat', amount: 0, needs_confirmation: false, response: groundChat(args.texto || '', fin, text), fromAi: true };
         default:
             return { intent: 'chat', amount: 0, needs_confirmation: false, response: groundChat(args.texto || '', fin, text), fromAi: true };
     }
@@ -359,5 +398,5 @@ function toIntent(calls, text, fin, fallback = {}, entriesFallback = null) {
 
 module.exports = {
     TOOL_DECLARATIONS, buildToolsPrompt, maskSensitive, amountCandidates, amountCounts, amountsFitText, groundAmount, groundDescription,
-    callsFromResult, toIntent, groundChat, NOT_GROUNDED_REPLY,
+    callsFromResult, toIntent, groundChat, NOT_GROUNDED_REPLY, categoryFor,
 };

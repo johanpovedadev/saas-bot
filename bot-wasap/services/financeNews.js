@@ -14,6 +14,15 @@
  */
 const NEWS = [
     {
+        id: '1.13.0',
+        date: '2026-12-24',
+        items: [
+            { text: 'Podés ponerle *presupuesto* a cada categoría y te muestro una barrita de cómo vas en el mes', probar: 'escribí _presupuesto comida 400 mil_' },
+            { text: 'Ahora tengo *fichas para aprender de plata*: fondo de emergencia, CDT, salir de deudas y más', probar: 'escribí *aprender*' },
+            { text: 'Si tenés presupuesto, te aviso *una sola vez* cuando vas en el 80 % y cuando llegás al 100 %', probar: 'escribí *mis presupuestos*' },
+        ],
+    },
+    {
         id: '1.11.0',
         date: '2026-11-08',
         items: [
