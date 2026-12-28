@@ -168,6 +168,24 @@ frase que dice qué se va a hacer. La regla también está en el prompt de la IA
   persona también va neutro, porque la IA copia las palabras que ve.
 - **Dónde:** `pasarABri` y `describeProfile` en `pilates.agent.js`.
 
+## 8e. El recibo de la semana: mostrarle al dueño lo que gana (28 dic 2026)
+
+**Origen:** Johan, por llamada: lo que se vende es el resultado, no la herramienta. "Desde el día que lo instalamos
+hasta hoy llevamos tantos mensajes en tantos chats, y lo que tú dices del dinero recuperado." El reporte semanal de Bri
+ya contaba clases, confirmaciones y tiempo ahorrado; ahora todo agente de citas nace con este recibo.
+
+- Cada domingo en la mañana (hora al azar en la franja, una vez aunque el bot se reinicie): citas agendadas, recordadas
+  y confirmadas (inasistencias evitadas), movidas en vez de perdidas, espacios que se liberaron a tiempo, mensajes
+  respondidos y en cuántos chats, la plata que valen esas citas y el total desde que se instaló.
+- **La plata no se inventa.** Sale del precio de cada servicio en la ficha, o de `reporte_valor.valor_por_cita` (ficha
+  o `.privado.json`, si el negocio no quiere su precio en el repo público), o de `REPORTE_VALOR_POR_CITA` en su `.env`.
+  Sin valor, la línea no sale. Las citas de cortesía o valoración gratis no suman.
+- Los mensajes salen del historial del bot (`conversationStore.replyStats`): no cuentan los avisos al dueño ni grupos.
+  "Desde que empezamos" es la primera respuesta guardada, o `AGENTE_INSTALADO_DESDE` si el historial empezó después.
+- Todo en positivo y sin nombres ni teléfonos de clientes. Semana quieta = no se manda nada.
+- Código: `services/valorAgente.js` (la calculadora compartida), `v2/citasValorSemanal.js` (plantilla, se apaga con
+  `CITAS_REPORTE_SEMANAL=0`) y `services/pilatesWeeklyValue.js` (Bri). Prueba: `test_reporte_valor_agente.js`.
+
 ## 9. Cómo se prueba un caso real
 
 1. Reproducir el caso en una prueba con **IA simulada** y datos de prueba (nunca nombres ni números reales).

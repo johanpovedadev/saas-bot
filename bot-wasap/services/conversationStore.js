@@ -177,6 +177,21 @@ function createStore(biz) {
                 return { messages: 0, chats: 0 };
             }
         },
+        /**
+         * 28 dic 2026 (reporte semanal de valor): la fecha (ms) de la PRIMERA respuesta del bot a un cliente, para decir
+         * "desde que empezamos (3 dic) llevo X mensajes en Y chats". Mismo filtro que replyStats. null si no hay ninguna.
+         */
+        firstReplyAt(excludeJids = []) {
+            try {
+                const rows = open().prepare("SELECT jid, MIN(ts) AS t FROM messages WHERE from_me = 1 AND kind = 'msg' GROUP BY jid").all();
+                const skip = new Set(excludeJids.map(String));
+                const ok = rows.filter((r) => !skip.has(String(r.jid)) && /@(c\.us|lid)$/.test(String(r.jid)));
+                return ok.length ? Math.min(...ok.map((r) => r.t)) : null;
+            } catch (e) {
+                console.warn(`conversationStore.firstReplyAt: ${e.message}`);
+                return null;
+            }
+        },
         sweep,
         stats() {
             const r = open().prepare('SELECT COUNT(*) AS n, MIN(ts) AS oldest, MAX(ts) AS newest, COUNT(DISTINCT jid) AS chats FROM messages').get();
