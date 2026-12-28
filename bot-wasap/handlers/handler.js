@@ -1374,8 +1374,61 @@ function setupSocketHandlers(sock, ctx) {
         ctx._chatQueues = new Map();
     }
 
+    // Cola de mensajes con Redis (28 dic 2026, services/colaMensajes.js): apagada salvo COLA_MENSAJES=redis en el
+    // negocio (hoy solo Bri Pilates). Apunta cada mensaje antes de atenderlo, lo retoma si el bot se cae a mitad de
+    // camino, no contesta doble un mensaje repetido y reintenta si falló antes de responder. Sin la variable, todo
+    // sigue por el camino de abajo, igual que antes.
+    if (ctx._colaMensajes === undefined) {
+        ctx._colaMensajes = null;
+        try {
+            const colaMensajes = require('../services/colaMensajes');
+            ctx._colaMensajes = colaMensajes.crearDesdeEntorno({
+                logger,
+                procesar: async (msg, job) => {
+                    const data = messageHandler.extractMessageData(msg);
+                    if (!data.from) return;
+                    // processSocketMessage cambia data.from al número real (@lid -> @c.us): así la cola reconoce
+                    // también los envíos a ese número como "ya le respondí".
+                    if (job) job._destino = () => data.from;
+                    await processSocketMessage(sock, msg, data, ctx);
+                },
+                alFallar: (job, err) => messageHandler.handleProcessingError(sock, job.chat, err, ctx),
+                alPerder: async (job, motivo) => {
+                    const num = String(job.chat || '').split('@')[0];
+                    const cuando = motivo === 'muy_viejo' ? 'hace varias horas, mientras el bot estaba caído' : 'mientras el bot se reiniciaba';
+                    await require('../services/notificationService').notifyAdmin(sock, ctx,
+                        `📩 Un mensaje de ${num} llegó ${cuando} y quedó sin respuesta. Escríbele tú: https://wa.me/${num}`);
+                }
+            });
+            if (ctx._colaMensajes) {
+                colaMensajes.engancharEnvios(sock, ctx._colaMensajes);
+                sock.on('ready', () => {
+                    if (typeof sock.getMessageById !== 'function') return;
+                    ctx._colaMensajes.recuperar((id) => sock.getMessageById(id))
+                        .then((r) => { if (r.recuperados || r.perdidos) logger.info(`[cola] al conectar: ${r.recuperados} retomados, ${r.perdidos} avisados a la dueña`); })
+                        .catch((e) => logger.warn(`[cola] no se pudo revisar lo pendiente: ${e.message}`));
+                });
+            }
+        } catch (colaErr) {
+            logger.warn(`[cola] no se pudo prender la cola de mensajes, sigo como antes: ${colaErr.message}`);
+            ctx._colaMensajes = null;
+        }
+    }
+
     // Handler de mensajes entrantes
     sock.on('message', (msg) => {
+        if (ctx._colaMensajes) {
+            try {
+                const id = msg && msg.id ? (msg.id._serialized || msg.id.id || String(msg.id)) : null;
+                const data = messageHandler.extractMessageData(msg);
+                if (!data.from) return;
+                ctx._colaMensajes.recibir({ id, data, msg })
+                    .catch((err) => logger.error('[cola] no se pudo apuntar el mensaje:', err?.message || err));
+            } catch (error) {
+                logger.error('message handler (cola) failed:', error?.message || error);
+            }
+            return;
+        }
         try {
             if (msg.id && ctx._processedMsgIds.has(msg.id._serialized || msg.id.id || msg.id)) {
                 logger.debug(`Mensaje duplicado ignorado: ${msg.id._serialized || msg.id}`);

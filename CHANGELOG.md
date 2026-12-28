@@ -7,6 +7,16 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ### Agregado
 
+- **Cola de mensajes con Redis en el bot de Bri Pilates** (Johan, 28 dic 2026: "de una vez meterlo al proyecto").
+  Cada mensaje se apunta en Redis antes de atenderlo y se tacha al terminar: si el bot se reinicia a mitad de una
+  respuesta, al volver la retoma; un mensaje repetido no se contesta dos veces (Redis recuerda el id 3 días, antes la
+  lista en memoria se borraba completa al pasar de 1000); si falla antes de responder se reintenta a los 2 s y a los 8 s;
+  lo que ya no se puede contestar solo (más de 6 h, o WhatsApp ya no lo tiene) le llega a la dueña con el link al chat.
+  No guarda el texto de las alumnas. Si Redis no está, el bot atiende igual que antes. Apagada por defecto
+  (`COLA_MENSAJES=redis`); en Bri, Redis corre en su propio contenedor `bri-redis` sin red ni puerto (socket Unix),
+  topado en 64 MB. Cliente RESP propio sin dependencias (`services/redisMini.js`) porque el servidor no reinstala
+  `node_modules` solo. `services/colaMensajes.js`, guía `bot-wasap/docs/COLA_MENSAJES.md`, lección 11 en
+  `docs/AGENTES_DE_CITAS_LECCIONES.md`, prueba `test_cola_mensajes.js`.
 - **Reporte semanal de valor para todos los agentes de citas** (Johan, 28 dic 2026, por llamada: "desde el día que lo
   instalamos hasta hoy llevamos tantos mensajes en tantos chats, y lo que tú dices del dinero recuperado"). Cada
   domingo entre 10:00 y 10:30 a. m. el dueño recibe el recibo de su semana: citas agendadas, recordadas y confirmadas
