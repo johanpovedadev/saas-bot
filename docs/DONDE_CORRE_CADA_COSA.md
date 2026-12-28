@@ -10,7 +10,7 @@
 **Técnico:** inventario de despliegue (*deployment inventory*). Truco para recordarlo: "antes de mover algo, mira el
 mapa; después de moverlo, corrige el mapa".
 
-Última revisión: 21 dic 2026 (cartero), antes 20 dic 2026, hecha desde el código (`deploy/oracle/`, `ecosystem*.config.js`) y lo que Johan dijo.
+Última revisión: 28 dic 2026 (cola de Redis de Bri), antes 21 dic 2026 (cartero), antes 20 dic 2026, hecha desde el código (`deploy/oracle/`, `ecosystem*.config.js`) y lo que Johan dijo.
 
 ## 1. Servidor de Oracle (siempre prendido)
 
@@ -25,6 +25,7 @@ Evolution, RAM y disco). Se actualiza solo desde `develop` cada 10 min (`auto_ac
 | Caddy (HTTPS, `149-130-188-163.sslip.io`) | Docker `caddy` | `stack/Caddyfile.plantilla` | stack de Docker |
 | Bot de Mundo Helados + su Django | Docker `heladeria-bot`, `heladeria-django` | saas-bot | auto_actualizar (10 min) |
 | Bot de Bri Pilates | Docker `bri-bot` | `stack/docker-compose.bri.yml` | auto_actualizar |
+| Cola de mensajes de Bri (Redis) | Docker `bri-redis`, sin red ni puerto: el bot le habla por el socket `/redis/redis.sock` (volumen `lion-bri_bri-redis`) | `stack/docker-compose.bri.yml` (28 dic 2026, `bot-wasap/docs/COLA_MENSAJES.md`) | se crea solo con el bot de Bri cuando cambia su compose (auto_actualizar). **Por confirmar** que quedó prendido: `sudo docker ps \| grep bri-redis` |
 | Escucha de Bri (solo lectura) | Docker `escucha-bri` | `stack/docker-compose.escucha.yml` | auto_actualizar |
 | Evolution API (WhatsApp por API: `johan313`, `bri302`…) | Docker `lion-evolution` (127.0.0.1:8090) | contenedor aparte | a mano |
 | Escucha del 313 + estados automáticos + avisos a Telegram + lector de grupos (todos los grupos, **prendido**; interruptor `/grupos` para Lion Platform, 23 dic 2026) | Docker `escucha-313` | `stack/docker-compose.escucha313.yml` | auto_actualizar |
