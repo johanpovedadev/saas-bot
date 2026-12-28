@@ -18,7 +18,7 @@ Instalado por Johan el 28 dic 2026, por SSH desde PowerShell del PC.
 | Carpeta de trabajo | `/home/ubuntu/lion-stack` (desde ahí Claude también lee `~/saas-bot`, `~/agentvents`, etc. con comandos) |
 | Conversaciones a la vez | 2 (`--capacity 2`), porque el servidor tiene 5,8 GB de RAM |
 | Techo de memoria | 1,5 GB (`MemoryMax=1500M`) |
-| Puertos | ninguno hacia internet. Por dentro, uno al azar en `127.0.0.1` que el sistema elige en cada arranque (el 28 dic 2026 fue el 38497). No va en `config/ports.json` porque no es fijo, y no choca con los registrados: Linux elige estos entre 32768 y 60999, y todos los de `ports.json` están por debajo de 10000 |
+| Puertos | ninguno, comprobado con `ss -tlnp` el 28 dic 2026. Un `127.0.0.1:38497` que apareció era de un `claude` viejo abierto a mano el 23 dic (ver "Qué procesos son normales") |
 | Sesión de Claude | cuenta de Johan (`claude auth login`); vence: ver `claude auth status --text`, línea `Sign-in ends` |
 
 ## Revisar
@@ -27,7 +27,7 @@ Instalado por Johan el 28 dic 2026, por SSH desde PowerShell del PC.
 systemctl is-active claude-rc
 journalctl -u claude-rc -n 30 --no-pager
 systemctl status claude-rc --no-pager   # la línea Memory: dice cuánto gasta
-sudo ss -tlnp | grep -i claude | fold -w 60   # debe salir solo una línea con 127.0.0.1
+sudo ss -tlnp | grep -i claude   # no debe salir nada
 ```
 
 ## Renovar la sesión (antes de la fecha de `Sign-in ends`; la primera vence entre el 21 y el 24 ene 2027)
@@ -48,10 +48,22 @@ sudo systemctl daemon-reload
 sudo systemctl restart claude-rc
 ```
 
-## Por confirmar
+## Actualizar Claude Code
 
-- Cómo se instaló `/usr/bin/claude` (no fue con el instalador nativo, que lo pone en `~/.local/bin`). Si fue con npm
-  o apt, no se actualiza solo. Comprobar: `claude doctor`.
+Está instalado con npm de forma global (`/usr/lib/node_modules/@anthropic-ai/claude-code`, visto con `pgrep -a claude`
+el 28 dic 2026), así que **no se actualiza solo**. Para actualizarlo:
+
+```bash
+sudo npm install -g @anthropic-ai/claude-code@latest
+claude --version
+sudo systemctl restart claude-rc
+```
+
+## Qué procesos son normales
+
+`pgrep -a claude` debe mostrar el servicio (`claude remote-control --name Servidor Oracle ...`) y un proceso hijo
+`claude.exe --print --sdk-url ...` por cada conversación abierta (máximo 2). Un `claude` suelto sin más palabras es
+una sesión vieja abierta a mano: se cierra con `kill <número>`.
 
 ## Si se cae
 

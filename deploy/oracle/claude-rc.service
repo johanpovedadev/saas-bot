@@ -1,9 +1,8 @@
 # Claude Code Remote Control en el servidor de Oracle (28 dic 2026).
 # En fácil: deja a Claude "viviendo" en el servidor para que aparezca en la app como un computador (lion-servidor).
 # Técnico: servicio de systemd que corre `claude remote-control` en modo servidor. Solo hace conexiones de salida
-# por HTTPS hacia Anthropic. Hacia internet no abre puertos. Por dentro escucha en 127.0.0.1 en un puerto al azar que
-# elige el sistema cada vez que arranca (visto: 38497); no va en config/ports.json porque no es fijo. Instalar: ver
-# deploy/oracle/REMOTE_CONTROL.md.
+# por HTTPS hacia Anthropic: no abre ningún puerto (comprobado con ss -tlnp el 28 dic 2026), así que no va en
+# config/ports.json. Instalar: ver deploy/oracle/REMOTE_CONTROL.md.
 [Unit]
 Description=Claude Code Remote Control (servidor Oracle)
 After=network-online.target
