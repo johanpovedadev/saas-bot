@@ -26,6 +26,8 @@ const financeEntry = require('../../services/financeEntry');
 const financeCorrections = require('../../services/financeCorrections');
 const financeMenu = require('../../services/financeMenu');
 const financeNews = require('../../services/financeNews');
+const financeBudgets = require('../../services/financeBudgets');
+const financeLibrary = require('../../services/financeLibrary');
 const privacy = require('../../utils/financePrivacy');
 const financeCharts = require('../../services/financeCharts');
 const financeAiProvider = require('../../services/financeAiProvider');
@@ -922,6 +924,17 @@ async function handle(sock, jid, text, userSession, ctx) {
         return await say(sock, jid, cardStatement.paymentReply(fin, cardPayment), ctx);
     }
 
+    // Presupuesto por categoría (idea de Kebo, 23 dic 2026): "presupuesto comida 400 mil", "mis presupuestos". Sin IA.
+    const budgetCommand = financeBudgets.parseCommand(t);
+    if (budgetCommand) {
+        return await handleBudgetCommand(sock, jid, budgetCommand, ctx, fin);
+    }
+    // Biblioteca de Leo (idea de Kebo, 23 dic 2026): "aprender", "enseñame de deudas", "¿qué es un CDT?". Sin IA.
+    const libraryCommand = financeLibrary.parseCommand(t);
+    if (libraryCommand) {
+        return await sendLibrary(sock, jid, libraryCommand, ctx);
+    }
+
     // "solo informe semanal", "no me mandes informes", "activar informe diario" (#123). Sin IA.
     const reportPrefCommand = financeNightPolicy.parseReportPrefCommand(t);
     if (reportPrefCommand) {
@@ -1445,7 +1458,9 @@ const RECOGNIZED_INTENTS = new Set([
     'chat', 'help', 'goal_query', 'upgrade', 'health_score', 'goals',
     'referral_info', 'referral_use', 'apoyar', 'configuracion',
     // Herramientas de la IA (#143, parte B)
-    'ask_amount', 'correct_last', 'spending_report', 'set_goal'
+    'ask_amount', 'correct_last', 'spending_report', 'set_goal',
+    // Biblioteca de Leo (23 dic 2026): la IA escoge la ficha
+    'learn'
 ]);
 
 async function applyIntent(sock, jid, result, userSession, ctx, fin) {
@@ -1551,6 +1566,13 @@ async function applyIntent(sock, jid, result, userSession, ctx, fin) {
             const text = projection ? `${aiText}\n\n${projection}` : aiText;
             // Si la respuesta de la IA da consejos de plata, va con el aviso de que Leo no es asesor financiero.
             await say(sock, jid, withDisclaimer(text), ctx);
+            break;
+        }
+
+        // Biblioteca de Leo (23 dic 2026): la IA escogió la ficha; el texto es el de la ficha, tal cual.
+        case 'learn': {
+            const card = financeLibrary.getCard(result.topic);
+            await sendLibrary(sock, jid, card ? { action: 'card', card } : { action: 'list' }, ctx);
             break;
         }
 
@@ -1976,9 +1998,51 @@ async function saveAndConfirm(sock, jid, type, amount, category, description, fi
     // Medallas (#86): por hábitos y % de meta, sin montos. Cada una con su tarjeta para compartir.
     await sendNewMedals(sock, jid, fin, ctx);
 
+    // Presupuesto (23 dic 2026): si este gasto la llevó al 80 % o al 100 % de su presupuesto, se avisa una vez al mes.
+    const budgetAlert = financeBudgets.alertAfterExpense(fin, tx, todayInBogota(), (n) => privacy.money(n, fin));
+
     financeStore.saveFinance(jid, fin);
+    if (budgetAlert) await say(sock, jid, budgetAlert, ctx);
     await askStoreIfNeeded(sock, jid, askStore, tx, fin, ctx);
     logger.info({ jid, type, category, description }, 'Finance transaction saved');
+}
+
+/** "presupuesto comida 400 mil", "mis presupuestos", "quitar presupuesto comida" (financeBudgets). Sin IA. */
+async function handleBudgetCommand(sock, jid, command, ctx, fin) {
+    const today = todayInBogota();
+    const money = (n) => privacy.money(n, fin);
+    switch (command.action) {
+        case 'list':
+            return await sayFull(sock, jid, financeBudgets.formatList(fin, today, money), ctx);
+        case 'set':
+            financeBudgets.setBudget(fin, command.category, command.amount);
+            // Al cambiar el presupuesto se vuelve a avisar en el mes con el monto nuevo.
+            if (fin.budgetAlerts) delete fin.budgetAlerts[`${today.slice(0, 7)}:${command.category}`];
+            financeStore.saveFinance(jid, fin);
+            return await say(sock, jid, financeBudgets.setReply(fin, command.category, command.amount, today, money), ctx);
+        case 'remove': {
+            const removed = financeBudgets.removeBudget(fin, command.category);
+            financeStore.saveFinance(jid, fin);
+            return await say(sock, jid, removed
+                ? `✅ Listo, quité el presupuesto de *${command.category}*.`
+                : `🦁 No tenías presupuesto de *${command.category}*.`, ctx);
+        }
+        case 'unknown_category':
+            return await say(sock, jid, financeBudgets.unknownCategoryReply(command.name), ctx);
+        default:
+            return await say(sock, jid, financeBudgets.helpReply(), ctx);
+    }
+}
+
+/** Biblioteca de Leo: la lista de fichas o una ficha entera, con el aviso de que Leo no es asesor financiero. */
+async function sendLibrary(sock, jid, command, ctx) {
+    if (command.action === 'card' && command.card) {
+        return await sayFull(sock, jid, withDisclaimer(financeLibrary.formatCard(command.card), { force: true }), ctx);
+    }
+    if (command.action === 'not_found') {
+        return await sayFull(sock, jid, financeLibrary.formatNotFound(command.query), ctx);
+    }
+    return await sayFull(sock, jid, financeLibrary.formatList(), ctx);
 }
 
 /**

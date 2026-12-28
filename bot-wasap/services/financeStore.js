@@ -151,6 +151,11 @@ function rowToFinance(row) {
             ? (JSON.parse(financeCrypto.decrypt(extra.storeAliases) || '{}') || {})
             : {},
         pendingStoreQuestion: extra.pendingStoreQuestion || null,
+        // Presupuesto por categoría (idea de Kebo, 23 dic 2026): { Comida: 400000 }, cifrado como los montos.
+        budgets: extra.budgets && financeCrypto.isEncrypted(extra.budgets)
+            ? (JSON.parse(financeCrypto.decrypt(extra.budgets) || '{}') || {})
+            : {},
+        budgetAlerts: extra.budgetAlerts || {},
         learnedRules
     };
 }
@@ -165,8 +170,9 @@ function financeToRow(jid, fin) {
     const goalMonthlyEnc = financeCrypto.encryptAmount(fin.goalMonthly || 0);
     const cardStatementEnc = fin.cardStatement ? financeCrypto.encrypt(JSON.stringify(fin.cardStatement)) : '';
     const storeAliasesEnc = financeCrypto.encrypt(JSON.stringify(fin.storeAliases || {}));
+    const budgetsEnc = financeCrypto.encrypt(JSON.stringify(fin.budgets || {}));
     const privacyEnc = financeCrypto.encrypt(JSON.stringify({ privateMode: Boolean(fin.privateMode), privateModeAll: Boolean(fin.privateModeAll) }));
-    if (storeAliasesEnc === null || privacyEnc === null || cardStatementEnc === null || balanceEnc === null || todayEnc === null || txsEnc === null || goalTargetEnc === null || loansEnc === null || rulesEnc === null || goalMonthlyEnc === null) {
+    if (budgetsEnc === null || storeAliasesEnc === null || privacyEnc === null || cardStatementEnc === null || balanceEnc === null || todayEnc === null || txsEnc === null || goalTargetEnc === null || loansEnc === null || rulesEnc === null || goalMonthlyEnc === null) {
         logger.error(`financeStore: cifrado no disponible (Falta FINANCE_ENCRYPTION_KEY), no se persisten datos de ${jid}`);
         return null;
     }
@@ -227,6 +233,8 @@ function financeToRow(jid, fin) {
             cardStatement: cardStatementEnc,
             storeAliases: storeAliasesEnc,
             pendingStoreQuestion: fin.pendingStoreQuestion || null,
+            budgets: budgetsEnc,
+            budgetAlerts: fin.budgetAlerts || {},
             learnedRules: rulesEnc
         })
     };
