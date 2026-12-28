@@ -65,6 +65,23 @@ Tono: voseo ("llevás", "decime"), cálido, **nunca culpa ni miedo**, nunca mont
 `pendingStoreQuestion`. Un gasto de una foto también trae `store` (nombre comercial), `razonSocial` (la del papel) e
 `items` (productos: `producto`, `nombre`, `cantidad`, `unitario`, `total`, `tienda`, `fecha`).
 
+## Las dos versiones: normal y agente (la paga, 28 dic 2026)
+
+En fácil: la versión **normal** es Leo como estaba (Gratis sin IA; con los 15 días de IA, la IA elige una sola cosa
+por mensaje). La versión **agente** es la paga: mira primero los datos del usuario y después responde o actúa, y trae
+el modo negocio (facturas, resumen del mes e inventario).
+
+| Archivo | Qué hace |
+|---|---|
+| `services/financeEdition.js` | Quién usa qué versión: `editionFor({ isAdmin, isPaid })`. Pago = `/set_tier basic|master` vigente (`financeAdmin.isPremium`). Interruptor `LEO_AGENTE_PAGO` en `.env.finance`: vacío/`0` = todos normal (por defecto), `admin` = solo Johan, `1` = Johan y planes pagos. La prueba de 15 días es versión normal. |
+| `services/financeAgent.js` | El agente: `run(texto, userSession, { fallbackInterpret })`. Herramientas de lectura (`ver_saldo`, `ver_gastos`, `ver_meta`, `ver_movimientos`, `ver_prestamos`, y en negocio `ver_negocio`, `ver_inventario`; máx. 2 vueltas), las de acción de `financeAiTools` y `responder` (cifras ancladas a los datos con `groundAnswerClaims`). Recuerda los últimos 4 turnos (30 min) en `userSession.leoAgent`. Devuelve null si no decide: sigue la versión normal. |
+| `services/financeBusiness.js` | Modo personal/negocio, negocios, facturas (`parseInvoiceJson`, `saveInvoice`, `isDuplicate`) y `monthSummary`. Todo en `fin.business` (cifrado en `financeStore`). |
+| `services/financeInventory.js` | Inventario del negocio: `addStock`, `removeStock` (revisa que alcance y que no haya dos parecidos), `setMinimum`, `snapshot`. Producto, color y cantidad anclados al mensaje (`groundedLabel`, `groundedQty`). |
+
+En `finance.flow.js`: `isAgentEdition()`, `interpretForEdition()` (la usa `handleConversation`), `businessTurn()`,
+`handleBusinessButtons()`, `applyBusinessIntent()`, `maybeAskBusinessMode()` y `readBusinessInvoice()` (desde
+`transcribeImage`). Pruebas: `test_finance_agente_pago.js`, `test_finance_agente_negocio.js`.
+
 ## Cómo agregar algo nuevo (patrón)
 
 1. Lógica en un **servicio nuevo o existente** (`services/financeX.js`), con funciones puras que reciben `fin` y `today`.

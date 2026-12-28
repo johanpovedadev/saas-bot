@@ -7,6 +7,27 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ### Agregado
 
+- **Leo con dos versiones: la normal y la de agente, que es paga** (Johan, 28 dic 2026: "vamos a manejar dos
+  versiones, la de normal que manejamos ahorita y la de agente. La de agente va a ser paga"; regla 16c). La versión
+  normal no cambia. La de agente (`services/financeAgent.js`) primero consulta los datos reales del usuario (saldo,
+  gastos por categoría, meta, movimientos, préstamos; máximo 2 vueltas) y después responde o actúa; lo que guarda
+  sigue anclado al mensaje y las cifras de su respuesta salen de los datos. Quién la usa lo decide
+  `services/financeEdition.js`: plan basic/master vigente (`/set_tier`) o el administrador, con el interruptor
+  `LEO_AGENTE_PAGO` (apagado por defecto; `admin` = solo Johan; `1` = Johan y planes pagos). Los 15 días de IA gratis
+  siguen en la versión normal. Con la IA caída, responde la versión normal.
+- **Leo para negocios, dentro de la versión de agente** (Johan, 28 dic 2026: "si ya tiene negocios, entonces la idea
+  es que pueda subir facturas… como la contabilidad"). Al entrar, Leo pregunta una vez si es personal o para su
+  negocio; con negocio pide el nombre, y se cambia después con "pasame a mi negocio" / "volvamos a lo personal". La
+  foto de una factura se lee (proveedor, NIT, número, fecha, subtotal, IVA, total), la persona dice si fue compra o
+  venta y queda en el cuaderno del negocio, aparte de la plata personal; avisa si ya estaba. Resumen del mes con
+  ventas, compras, resultado e IVA (`services/financeBusiness.js`). Fuera de esta etapa: factura electrónica DIAN,
+  impuestos, estados financieros y facturas en PDF.
+- **Inventario del negocio** (Johan, 28 dic 2026: "es una mamera ponerse uno a grabar iPhone 12, iPhone 13, color
+  azul…"). Por mensaje o audio: "llegaron 3 iPhone 13 azules a 1.200.000", "vendí 1 iPhone 13 azul en 1.500.000".
+  Antes de restar revisa que haya y que no sean dos productos parecidos; avisa cuando algo se está acabando (mínimo
+  configurable) y, con precio, la compra o la venta también queda en las cuentas del negocio
+  (`services/financeInventory.js`). El módulo Django `inventario/` es un esqueleto vacío y no se usó.
+- Pruebas: `test_finance_agente_pago.js` y `test_finance_agente_negocio.js` (IA simulada).
 - **Cola de mensajes con Redis en el bot de Bri Pilates** (Johan, 28 dic 2026: "de una vez meterlo al proyecto").
   Cada mensaje se apunta en Redis antes de atenderlo y se tacha al terminar: si el bot se reinicia a mitad de una
   respuesta, al volver la retoma; un mensaje repetido no se contesta dos veces (Redis recuerda el id 3 días, antes la
