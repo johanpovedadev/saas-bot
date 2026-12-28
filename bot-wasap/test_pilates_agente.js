@@ -24,7 +24,9 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pilates-agente-'));
 process.env.PILATES_DB_PATH = path.join(tmp, 'pilates.db');
 process.env.BUSINESS_KEY = 'pilates_clientas';
 // Ficha de prueba = la ficha real + un .privado.json de mentira (en el repo público no van datos de pago reales).
-fs.copyFileSync(path.join(__dirname, 'config', 'fichas', 'pilates_clientas.json'), path.join(tmp, 'pilates_clientas.json'));
+// Sin los cierres de temporada de la ficha real (23 dic 2026): esta prueba no es de días cerrados (eso lo prueba
+// test_bri_dias_cerrados.js) y no debe cambiar según la fecha en que se corra.
+fs.writeFileSync(path.join(tmp, 'pilates_clientas.json'), JSON.stringify({ ...JSON.parse(fs.readFileSync(path.join(__dirname, 'config', 'fichas', 'pilates_clientas.json'), 'utf8')), cierres: undefined }));
 fs.writeFileSync(path.join(tmp, 'pilates_clientas.privado.json'), JSON.stringify({
     pagos: ['Bre-B (llave de prueba): @PRUEBA123'],
     enlaces: { formulario_inscripcion: 'https://forms.gle/PRUEBA' }
@@ -105,7 +107,7 @@ function activeBookings(jid) { return store.getActiveBookingByJid(jid); }
     const dowName = (f) => agent.dateLabel(f).split(' ')[0];
 
     // ---------------------------------------------------------------------------------------------------------------
-    console.log('1) Persona nueva: preguntas cerradas, sin gastar IA');
+    console.log('1) Persona nueva con la IA caída: el respaldo de reglas igual la atiende (26 dic 2026: con IA, decide la IA)');
     const nueva = '573001110001@c.us';
     const sNueva = {};
     const ia0 = prompts.length;
@@ -127,7 +129,7 @@ function activeBookings(jid) { return store.getActiveBookingByJid(jid); }
     check(bNueva.length === 1 && bNueva[0].is_cortesia === 1 && bNueva[0].name === 'Laura Gómez', 'agenda la cortesía en la base');
     check(r.reply.includes(agent.dateLabel(op2)) && /9:00 a\. m\./.test(r.reply) && /forms\.gle\/PRUEBA/.test(r.reply), `confirma con fecha, hora y formulario: "${r.reply.split('\n')[0]}"`);
     check(owner.some((t) => /cortesía/i.test(t) && /Laura/.test(t)), 'a Bri le llega el aviso de la nueva cortesía');
-    check(prompts.length === ia0, 'todo el recorrido sin gastar IA');
+    check(prompts.length > ia0, 'primero se le pregunta a la IA (agente); como está caída, responde el respaldo');
 
     console.log('\n1b) Persona nueva que pide información: no se explica el servicio');
     const curiosa = '573001110010@c.us';
@@ -193,7 +195,7 @@ function activeBookings(jid) { return store.getActiveBookingByJid(jid); }
     store.upsertLocalClient(clienta, 'Camila Ruiz', '573001110002', 4);
     const sCl = {};
     script = [(content) => {
-        check(/clienta con paquete/.test(content) && /4 clases/.test(content), 'la IA sabe que es clienta y cuántas clases tiene');
+        check(/cliente con paquete/.test(content) && /4 clases/.test(content), 'la IA sabe que es cliente con paquete (palabra neutra, 26 dic 2026) y cuántas clases tiene');
         return { accion: 'agendar', respuesta: 'Va', cita: { fecha: dia1.fecha, hora: '07:00' } };
     }];
     r = await turn(clienta, `apartame el ${dia1.etiqueta.split(' ')[0]} a las 7`, sCl);
@@ -346,7 +348,7 @@ function activeBookings(jid) { return store.getActiveBookingByJid(jid); }
     owner.length = 0;
     r = await turn(conf.salud, 'moderada', ctxR.sessions[conf.salud]);
     check(ctxR.sessions[conf.salud].phase === PHASE.WAITING_HUMAN && owner.some((t) => /SALUD/.test(t) && /espalda/.test(t) && /moderada/.test(t)), 'y pasa a Bri para adaptar la clase');
-    check(prompts.length === ia1, 'sí / no / dolor propio: sin gastar IA');
+    check(prompts.length > ia1, 'sí / no / dolor propio: primero entiende la IA (aquí caída: responde el respaldo)');
 
     await turn(conf.personal, 'no', ctxR.sessions[conf.personal]);
     script = [{ accion: 'responder', respuesta: '', motivo_ausencia: 'salud' }]; // la IA se confunde: el enfermo es el hijo
@@ -380,7 +382,13 @@ function activeBookings(jid) { return store.getActiveBookingByJid(jid); }
     check(/Fabio reprogramó \(mi hijo está enfermo/.test(informe), 'quién reprogramó y por qué');
     check(/🩺 Lucía: me duele mucho la espalda \(moderada\)/.test(informe), 'el caso de salud');
     check(/Mañana/.test(informe) && /Rosa ✅/.test(informe), 'quién viene mañana y quién confirmó');
-    check(informe.split('\n').length <= 10, `conciso (${informe.split('\n').length} líneas)`);
+    // 26 dic 2026: los sábados el informe trae además la semana que viene completa (PR #287, a propósito), así que el
+    // límite de 10 líneas es para el resumen del día. Antes se contaba todo y la prueba fallaba solo los sábados.
+    const lineas = informe.split('\n');
+    const corte = lineas.findIndex((l) => /\*Semana que viene\*/.test(l));
+    const delDia = corte === -1 ? lineas : lineas.slice(0, corte);
+    check(delDia.length <= 10, `el resumen del día es conciso (${delDia.length} líneas)`);
+    check((new Date().getDay() === 6) === (corte !== -1), new Date().getDay() === 6 ? 'el sábado trae la semana que viene' : 'entre semana no trae la semana que viene');
     console.log(informe.split('\n').map((l) => `     ${l}`).join('\n'));
 
     // ---------------------------------------------------------------------------------------------------------------

@@ -107,7 +107,7 @@ function bookDirect(jid, { fecha, hora, servicio = 'Limpieza dental (profilaxis)
         check(/Ley 1581/.test(w.last()) && /¿Está de acuerdo\? \(sí\/no\)/.test(w.last()), '2) antes de la primera cita pide la autorización de datos');
         check(store.listAppointments(BK, { phone: ana.split('@')[0] }).length === 0, '2) sin autorización todavía no se guarda nada');
         await w.say('sí');
-        check(w.prompts.length === 2, '2) el "sí" se entiende sin gastar IA');
+        check(w.prompts.length === 3, '2) el "sí" primero lo lee la IA (agente, 26 dic 2026); aquí está caída y responde el respaldo');
         const citaAna = store.listAppointments(BK, { phone: ana.split('@')[0] })[0];
         check(citaAna && citaAna.startsAt === '2026-12-22T08:00:00' && citaAna.durationMinutes === 45 && citaAna.professionalId === 'general' && citaAna.consentAt, '2) la cita queda guardada con duración, profesional y fecha de autorización');
         check(w.toPatient().some((t) => /Quedó su cita de \*Limpieza dental \(profilaxis\)\* el \*martes 22 dic\* a las \*8:00 a\. m\.\* con Dra\. Laura/.test(t)), '2) la confirmación la escribe el programa con lo guardado');
@@ -234,7 +234,7 @@ function bookDirect(jid, { fecha, hora, servicio = 'Limpieza dental (profilaxis)
         w = world({ jid: ana, replies: [] });
         w.session.citasAgent.nombre = 'Ana Pérez';
         await w.say('Sí');
-        check(store.getAppointment(BK, citaAna.id).confirmedAt && /Lo esperamos/.test(w.last()) && w.prompts.length === 0, '14) responde "sí": queda confirmada, sin gastar IA');
+        check(store.getAppointment(BK, citaAna.id).confirmedAt && /Lo esperamos/.test(w.last()) && w.prompts.length === 1, '14) responde "sí": primero lo lee la IA; aquí está caída y el respaldo la confirma');
         const tomasJid = `${tomas.phone}@c.us`;
         w = world({ jid: tomasJid, replies: [] });
         await w.say('no');
@@ -269,7 +269,51 @@ function bookDirect(jid, { fecha, hora, servicio = 'Limpieza dental (profilaxis)
         const registry = require('./handlers/agent/agentRegistry');
         check(registry.active() === agent, '18) CITAS_AI_AGENT=1 enciende el agente de citas');
         delete process.env.CITAS_AI_AGENT;
-        check(registry.active() === null, '18) sin la variable, el negocio sigue como estaba');
+        check(registry.active() === agent, '18) sin la variable, un negocio con "flow_module": "citas.flow.js" se prende solo (contenedor de Evolution)');
+        process.env.CITAS_AI_AGENT = '0';
+        check(registry.active() === null, '18) CITAS_AI_AGENT=0 lo apaga aunque su config sea de citas');
+        delete process.env.CITAS_AI_AGENT;
+        process.env.BUSINESS_KEY = 'pescaderia';
+        check(registry.active() === null, '18) un negocio que no es de citas sigue como estaba');
+        process.env.BUSINESS_KEY = BK;
+        // 20. Lenguaje natural (26 dic 2026, lección 8c de Bri): "el martes" sin hora, "sí" y "900" contra lo ofrecido.
+        w = world({ replies: [
+            { accion: 'responder', servicio: 'Limpieza dental (profilaxis)', cita: { fecha: '2026-12-22', hora: '' }, respuesta: '¡Claro!' },
+            { accion: 'agendar', cita: { fecha: '2026-12-22', hora: '' }, respuesta: '' },
+            { accion: 'responder', respuesta: '' }, { accion: 'responder', respuesta: '' }, // la IA falla dos veces con "900"
+            { accion: 'responder', nombre: 'Rosa Díaz', respuesta: 'Gracias' }
+        ] });
+        await w.say('una limpieza el martes');
+        const horasMartes = A.freeHours({ store, businessKey: BK, card: c, service: A.findService(c, 'limpieza'), iso: '2026-12-22', now: NOW });
+        check(/El \*martes 22 dic\* tengo libre para \*Limpieza dental \(profilaxis\)\* a las/.test(w.last()) && /¿Cuál le sirve\?$/.test(w.last()), '20) día sin hora: el programa muestra las horas libres reales de ese día');
+        check(w.session.citasAgent.oferta && w.session.citasAgent.oferta.dias[0].fecha === '2026-12-22', '20) lo ofrecido queda guardado');
+        await w.say('sí');
+        check(/OFERTA PENDIENTE/.test(w.prompts[1].content) && /^¿A qué hora le aparto el \*martes 22 dic\*\?/.test(w.last()), '20) con "sí" la IA ve la oferta y, sin hora elegida, se le pregunta cuál');
+        if (horasMartes.includes('09:00')) {
+            await w.say('900');
+            check(/SU MENSAJE PARECE UNA HORA DE LA OFERTA/.test(w.prompts[2].content) && w.prompts[2].content.includes('09:00'), '20) "900" se lee como 9:00 a. m. de la oferta');
+            check(!/no le entend/i.test(w.last()) && /nombre/.test(w.last()), '20) aunque la IA falle, sigue con la cita de las 9:00 (pide el nombre) en vez de "no le entendí"');
+        }
+        // 21. Agente (26 dic 2026, regla 16c): las preguntas pendientes las entiende la IA y puede consultar la agenda.
+        const formas = ['sip, ahí estaré', 'de una', 'claro que sí, allá nos vemos', '👍 listo'];
+        let k = 0;
+        for (const forma of formas) {
+            const jid = `5730099911${String(++k).padStart(2, '0')}@c.us`;
+            const cita = bookDirect(jid, { fecha: '2026-12-23', hora: ['08:00', '10:00', '14:00', '16:00'][k - 1], nombre: `Prueba ${k}` });
+            store.markDayBeforeReminded(BK, cita.id);
+            w = world({ jid, replies: [{ accion: 'responder', respuesta: '', si_no: 'si' }] });
+            await w.say(forma);
+            check(store.getAppointment(BK, cita.id).confirmedAt && w.prompts.length === 1 && /PREGUNTA PENDIENTE: le recordamos su cita/.test(w.prompts[0].content), `21) "${forma}": la IA lo entiende con la pregunta pendiente y queda confirmada`);
+        }
+        const lejos = '2027-01-12'; // martes, fuera de la lista corta de horas que ve la IA
+        w = world({ replies: [
+            { accion: 'consultar', respuesta: '', consulta: { herramienta: 'ver_horas', fecha: lejos, servicio: 'Limpieza dental (profilaxis)' } },
+            { accion: 'agendar', servicio: 'Limpieza dental (profilaxis)', cita: { fecha: lejos, hora: '09:00' }, respuesta: '' }
+        ] });
+        await w.say('tienen espacio para limpieza el 12 de enero a las 9 de la mañana?');
+        check(/RESULTADO DE TU CONSULTA/.test(w.prompts[1].content) && w.prompts[1].content.includes(`ver_horas ${lejos}`) && w.prompts[1].content.includes('09:00'), '21) la IA consulta las horas reales de un día lejano antes de responder');
+        check(/nombre/.test(w.last()), '21) con el dato sigue a agendar (pide el nombre)');
+        check(/0b\. PRIMERO REVISA, DESPUÉS ACTÚA/.test(w.prompts[0].system) && /ERES UN AGENTE/.test(w.prompts[0].system), '21) el prompt: agente y primero revisar');
     } catch (e) {
         console.error(e);
         failures++;

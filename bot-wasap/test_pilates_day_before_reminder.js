@@ -21,6 +21,16 @@
 process.env.BUSINESS_KEY = 'pilates_clientas';
 const crypto = require('crypto');
 const path = require('path');
+// Ficha sin los cierres de temporada (23 dic 2026): esta prueba es del aviso de la noche, no de días cerrados (eso lo
+// prueba test_bri_dias_cerrados.js), y no debe fallar si "mañana" cae en una jornada que Bri cierra.
+{
+    const fs = require('fs');
+    const os = require('os');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pilates-aviso-noche-'));
+    const ficha = JSON.parse(fs.readFileSync(path.join(__dirname, 'config', 'fichas', 'pilates_clientas.json'), 'utf8'));
+    fs.writeFileSync(path.join(dir, 'pilates_clientas.json'), JSON.stringify({ ...ficha, cierres: undefined }));
+    process.env.FICHA_PATH = path.join(dir, 'pilates_clientas.json');
+}
 const Database = require('better-sqlite3');
 const pilatesStore = require('./services/pilatesStore');
 const { checkAndSendDayBeforeReminders } = require('./services/pilatesDayBeforeReminders');

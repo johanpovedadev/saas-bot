@@ -16,6 +16,8 @@
  * verdad, la Recepcionista solo anota encargos.
  */
 
+const fs = require('fs');
+const path = require('path');
 const settingsStore = require('../../services/settingsStore');
 
 const AGENTS = {
@@ -29,6 +31,20 @@ const AGENTS = {
 const RECEPCIONISTA = { flagEnv: 'RECEPCIONISTA_AI_AGENT', module: '../../v2/recepcionista.agent' };
 const CITAS = { flagEnv: 'CITAS_AI_AGENT', module: '../../v2/citas.agent' };
 
+/**
+ * ¿Este negocio es de citas? Sí con CITAS_AI_AGENT=1 o si su config/businesses/<negocio>.json dice
+ * "flow_module": "citas.flow.js" (23 dic 2026: la demo odontológica corre en su propio contenedor con la plantilla de
+ * Evolution, que no trae variables por negocio; el negocio de citas se prende solo con su config y su ficha).
+ */
+function isCitasBusiness() {
+    if (process.env[CITAS.flagEnv] === '1') return true;
+    if (process.env[CITAS.flagEnv] === '0') return false;
+    try {
+        const raw = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'config', 'businesses', `${process.env.BUSINESS_KEY}.json`), 'utf8'));
+        return raw.flow_module === 'citas.flow.js';
+    } catch (_) { return false; }
+}
+
 function active() {
     const entry = AGENTS[process.env.BUSINESS_KEY];
     // Interruptor de Lion Platform (29 nov 2026): si el dueño prendió o apagó la IA en el panel, eso manda sobre el
@@ -36,11 +52,11 @@ function active() {
     const fromPanel = settingsStore.aiEnabled();
     if (fromPanel === false) return null;
     // Prendida desde el panel en un negocio de citas: la recepción de citas (no la Recepcionista de encargos).
-    if (fromPanel === true) return require(entry ? entry.module : process.env[CITAS.flagEnv] === '1' ? CITAS.module : RECEPCIONISTA.module);
+    if (fromPanel === true) return require(entry ? entry.module : isCitasBusiness() ? CITAS.module : RECEPCIONISTA.module);
     if (entry && process.env[entry.flagEnv] === '1') return require(entry.module);
-    if (process.env[CITAS.flagEnv] === '1') return require(CITAS.module);
+    if (!entry && isCitasBusiness()) return require(CITAS.module);
     if (process.env[RECEPCIONISTA.flagEnv] === '1') return require(RECEPCIONISTA.module);
     return null;
 }
 
-module.exports = { active, AGENTS, RECEPCIONISTA, CITAS };
+module.exports = { active, AGENTS, RECEPCIONISTA, CITAS, isCitasBusiness };

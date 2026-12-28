@@ -116,8 +116,8 @@ function nextClassDays(fromIso, n = 2) {
     const out = [];
     for (let i = 1; i <= 14 && out.length < n; i++) {
         const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() + i, 12);
-        // Festivo (20 dic 2026): no se ofrece como día de cortesía, salvo que Bri lo haya abierto.
-        if (CLASS_DOWS.includes(d.getDay()) && !require('../../services/pilatesFestivos').closedHoliday(isoOf(d))) out.push(isoOf(d));
+        // Festivo (20 dic 2026): no se ofrece como día de cortesía, salvo que Bri lo haya abierto. Día cerrado (23 dic): nunca.
+        if (CLASS_DOWS.includes(d.getDay()) && !require('../../services/pilatesFestivos').noClass(isoOf(d))) out.push(isoOf(d));
     }
     return out;
 }
@@ -343,8 +343,21 @@ function parseForConfirmar(T, f, text) {
 
 async function advanceSemana(T, w, p) {
     const { d, jid } = T;
+    if (w.step === 'dias') {
+        // 26 dic 2026 (Johan: "solo me da vueltas y no agenda"): la pregunta abierta "¿qué días y a qué hora quieres?" no
+        // tiene respuesta fija (un día, varios, con o sin hora). No se adivina con reglas: la IA la entiende (con la pista
+        // de hintFor) y el programa agenda u ofrece las horas reales. Aquí solo se cierra si dijo que esta semana no.
+        // En fácil: el formulario no decide; la IA lee y el programa revisa la agenda. Técnico: '' = no resuelto aquí.
+        if (p.si_no === 'no' && !p.fecha && !p.dias) {
+            T.state.semana = null;
+            try { d.store.recordEvent('semana_no', { jid, name: T.profile.nombre || '', detail: 'ninguna' }); } catch (_) { /* solo registro */ }
+        }
+        return '';
+    }
     if (p.si_no === 'no') {
-        T.state.semana = null;
+        // 26 dic 2026: después del "no" se le pregunta qué días quiere; esa pregunta queda abierta (antes quedaba en
+        // null y su respuesta, "el miércoles", llegaba sin contexto).
+        T.state.semana = { step: 'dias', at: d.now().getTime() };
         // 20 dic 2026: contestó (que no); el informe del sábado ya no la cuenta como pendiente.
         try { d.store.recordEvent('semana_no', { jid, name: T.profile.nombre || '' }); } catch (_) { /* solo registro */ }
         return 'Con gusto 😊 ¿Qué días y a qué hora quieres tus clases la próxima semana? (lunes, miércoles o viernes)';
@@ -356,14 +369,18 @@ async function advanceSemana(T, w, p) {
     const fail = [];
     for (const c of w.clases) {
         const slot = (d.offeredSlots(c.fecha) || []).find((s) => s.start === c.start);
-        const festivo = require('../../services/pilatesFestivos').closedHoliday(c.fecha);
-        const cuando = `${T.h.dateLabel(c.fecha)} ${T.h.timeLabel(c.start)}${festivo ? ` (festivo: ${festivo})` : ''}`;
+        const F = require('../../services/pilatesFestivos');
+        const cerrado = F.closedAt(c.fecha, c.start);
+        const festivo = cerrado ? '' : F.closedHoliday(c.fecha);
+        const cuando = `${T.h.dateLabel(c.fecha)} ${T.h.timeLabel(c.start)}${cerrado ? ` (Bri cierra: ${cerrado})` : festivo ? ` (festivo: ${festivo})` : ''}`;
         if (!slot) { fail.push(cuando); continue; }
         const res = await d.commitBooking(jid, nombre, String(jid).split('@')[0], T.h.dayKeyOf(c.fecha), c.fecha, slot, false);
         (res && res.ok ? ok : fail).push(cuando);
     }
     if (ok.length) { try { d.store.recordEvent('semana', { jid, name: nombre, detail: ok.join(' · ') }); } catch (_) { /* best-effort */ } }
     if (fail.length) {
+        // Queda anotado que contestó, para no reabrir la pregunta del sábado desde la base (weekQuestionFromStore).
+        if (!ok.length) { try { d.store.recordEvent('semana', { jid, name: nombre, detail: 'sin cupo: pasó a Bri' }); } catch (_) { /* best-effort */ } }
         await T.h.pasarABri(T, `Confirmó la semana. Agendadas: ${ok.join(', ') || 'ninguna'}. Sin cupo: ${fail.join(', ')}.`, null,
             `${ok.length ? `Listo ✅ Te agendé: ${ok.map((x) => `*${x}*`).join(', ')}.\n` : ''}${OUT_OF_SCHEDULE}`);
         return null;
@@ -392,6 +409,7 @@ function active(T) {
         if (pend) s.confirmar = { step: 'si_no', bookingId: pend.id, fecha: pend.fecha, hora: pend.start, nombre: T.profile.nombre || '' };
     }
     if (s.confirmar) return { kind: 'confirmar', st: s.confirmar };
+    if (!s.semana) s.semana = weekQuestionFromStore(T, now);
     if (s.semana) return { kind: 'semana', st: s.semana };
     if (T.profile.tipo === 'nueva' && !T.profile.proximas.length) {
         if (!s.cortesia || s.cortesia.step === 'hecha') s.cortesia = { step: 'quiere' };
@@ -402,6 +420,37 @@ function active(T) {
     }
     return null;
 }
+
+/**
+ * La pregunta del sábado, reconstruida desde la base (26 dic 2026). Igual que la confirmación de la noche (21 dic): la
+ * pregunta vivía solo en la memoria del chat. Si el bot se reiniciaba (cada actualización lo reinicia) o la clienta
+ * contestaba desde su otro identificador de WhatsApp (@lid), su "el miércoles" llegaba sin contexto.
+ * En fácil: el bot mira su libreta (la base) para saber qué le preguntó, en vez de confiar en su memoria.
+ * Técnico: el estado sale del evento 'semana_pregunta' (fuente de verdad), y se cierra si ya contestó.
+ */
+function weekQuestionFromStore(T, now) {
+    const st = T.d.store;
+    if (!st || typeof st.getEventsSince !== 'function') return null;
+    const jids = new Set(T.profile.jids || [T.jid]);
+    let ev = [];
+    try { ev = st.getEventsSince(now - WEEK_QUESTION_TTL_MS) || []; } catch (_) { return null; }
+    ev = ev.filter((e) => jids.has(e.jid));
+    const preg = ev.filter((e) => e.type === 'semana_pregunta').pop();
+    if (!preg) return null;
+    const after = ev.filter((e) => e.at > preg.at);
+    if (after.some((e) => ['semana', 'agendo', 'reprogramo'].includes(e.type))) return null; // ya contestó agendando
+    const no = after.filter((e) => e.type === 'semana_no').pop();
+    if (no) return no.detail === 'ninguna' ? null : { step: 'dias', at: no.at };
+    let plan = [];
+    try {
+        const camp = require('../../services/pilatesCampaign');
+        plan = camp.splitClosedDays(camp.nextWeekPlan(preg.jid, new Date(preg.at))).plan;
+    } catch (_) { plan = []; }
+    return plan.length ? { step: 'si_no', clases: plan, at: preg.at } : { step: 'dias', at: preg.at };
+}
+
+/** La pregunta abierta del sábado, igual a como la recibió (pilatesCampaign.buildWeekMessage, plan vacío). */
+const WEEK_OPEN_QUESTION = '¿Qué días y a qué hora quieres tus clases la próxima semana? (lunes, miércoles o viernes)';
 
 /** Pista para la IA cuando la respuesta no es obvia: qué se le preguntó y qué campos debe devolver. */
 function hintFor(T, a) {
@@ -415,10 +464,17 @@ Si pregunta precios o cómo funciona: NO des información del servicio (eso se l
     }
     if (a.kind === 'confirmar') {
         const q = { si_no: '¿Confirmas tu clase de mañana? (sí/no)', motivo: '¿Por qué no puedes asistir?', salud: '¿Qué tan fuerte es la molestia?', dia: `¿Qué día reprogramamos? ${JSON.stringify(st.opciones || [])}`, hora: `¿A qué hora? ${JSON.stringify(st.horas || [])}` }[st.step];
-        return `CONVERSACIÓN GUIADA (clienta, confirmación de su clase de mañana). Le preguntamos: "${q}".
+        return `CONVERSACIÓN GUIADA (cliente, confirmación de su clase de mañana). Le preguntamos: "${q}".
 Devuelve: "si_no" (si|no); si dio el motivo de no asistir, "motivo_ausencia": "salud" (dolor, lesión, enfermedad SUYA) o "personal" (cualquier otro, incluso si el enfermo es un familiar); si eligió día u hora, "cita": {"fecha","hora"}.`;
     }
-    return 'CONVERSACIÓN GUIADA (clienta, semana próxima). Le preguntamos si quiere las mismas clases de esta semana. Devuelve "si_no" (si|no).';
+    if (st.step === 'dias') {
+        return `CONVERSACIÓN GUIADA (cliente, semana próxima). En el aviso del sábado le preguntamos: "${WEEK_OPEN_QUESTION}". Su mensaje casi seguro responde eso, aunque venga con un saludo o un apodo: los días que nombre son de la PRÓXIMA semana (léelos con el CALENDARIO).
+- Nombra día y hora: accion "agendar" con "cita" (o "citas" si son varias).
+- Nombra un día sin hora (p. ej. "el miércoles", "agendo el viernes"): accion "agendar" con "cita": {"fecha": esa fecha, "hora": ""}. El sistema le muestra las horas con cupo de ese día; tú NO escribas la lista de horas.
+- Dice que sí sin decir día: accion "agendar" sin cita (el sistema le muestra los cupos).
+- Dice que esta semana no puede: responde con cariño y "si_no": "no".`;
+    }
+    return 'CONVERSACIÓN GUIADA (cliente, semana próxima). Le preguntamos si quiere las mismas clases de esta semana. Devuelve "si_no" (si|no).';
 }
 
 /**
@@ -430,31 +486,23 @@ Devuelve: "si_no" (si|no); si dio el motivo de no asistir, "motivo_ausencia": "s
 async function handle(T, text) {
     const a = active(T);
     if (!a) return null;
+    // 26 dic 2026 (Johan: "necesito que sea un agente, no tanto de flujo… que entienda 5 de la mañana, 6 de la mañana, lo
+    // que sea"; regla 16c del ecosistema): las preguntas pendientes ya NO se deciden con listas de palabras ("sí", "dale",
+    // "el lunes"). Van como contexto a la IA, que entiende lo que la persona quiso decir, y el programa aplica lo que
+    // la IA entendió (afterAi). Las listas de palabras quedan solo para cuando la IA está caída (onAiDown).
+    // En fácil: antes el bot buscaba palabras en una lista; ahora lee como una persona y el programa revisa la agenda.
     if (a.kind === 'cortesia' && a.st.step === 'quiere' && !T.state.saludoCortesia) {
         T.state.saludoCortesia = true;
-        T.firstTurn = true;
-        const p = parseForCortesia(T, a.st, text);
-        if (isGreeting(text) || p.si_no === 'si' || p.fecha) {
-            const hola = HELLO;
-            if (p.si_no === 'si' || p.fecha) {
-                const msg = await advanceCortesia(T, a.st, { ...p, si_no: 'si' });
-                if (msg) await T.h.send(`${hola}\n${msg.replace(/^¡Qué bien! 🙌 /, '')}`, 'cortesia');
-                return { done: true };
-            }
-            await T.h.send(`${hola}\n${cortesiaQuestion(T, a.st)}`, 'cortesia');
-            return { done: true };
-        }
-        return { hint: hintFor(T, a), kind: a.kind };
+        T.firstTurn = true; // primer mensaje de una persona nueva: la respuesta va con el saludo de Bri Pilates
     }
-    const msg = await runStep(T, a, deterministic(T, a, text), text);
-    if (msg === undefined) return { hint: hintFor(T, a), kind: a.kind };
-    if (msg) await T.h.send(msg, a.kind);
-    return { done: true };
+    return { hint: hintFor(T, a), kind: a.kind };
 }
 
+/** Lo que se entiende con reglas simples. Solo se usa si la IA está caída (onAiDown): nunca decide si la IA responde. */
 function deterministic(T, a, text) {
     if (a.kind === 'cortesia') return parseForCortesia(T, a.st, text);
     if (a.kind === 'confirmar') return parseForConfirmar(T, a.st, text);
+    if (a.st.step === 'dias') return {}; // pregunta abierta: la entiende la IA (ver advanceSemana)
     return { si_no: siNo(text) };
 }
 
@@ -474,7 +522,7 @@ async function afterAi(T, v, text) {
     if (v.accion === 'pasar_al_dueno' && ['salud', 'pedido'].includes(v.motivo)) return false; // sigue el paso a Bri normal
     const p = {
         si_no: v.siNo || '', jornada: v.jornada || '', nombre: v.nombre || '', motivo_ausencia: v.motivoAusencia || '',
-        fecha: v.cita ? v.cita.fecha : '', hora: v.cita ? v.cita.hora : ''
+        fecha: v.cita ? v.cita.fecha : '', hora: v.cita ? v.cita.hora : '', dias: (v.dias || []).length
     };
     if (a.kind === 'confirmar' && a.st.step === 'motivo' && !p.motivo_ausencia && String(text).trim().length > 2) p.motivo_ausencia = 'personal';
     if (a.kind === 'confirmar' && a.st.step === 'motivo' && p.motivo_ausencia === 'salud' && OTHER_PERSON_RE.test(text)) p.motivo_ausencia = 'personal';
@@ -497,7 +545,8 @@ async function afterAi(T, v, text) {
                 body = /\?\s*\S{0,3}\s*$/.test(ia) || !again || askedAlready ? ia : `${ia}\n${again}`;
             }
             if (body.trim() === String(T.lastBot || '').trim()) body = ia || 'Cuando quieras te agendo tu clase 😊';
-            await T.h.send(`${T.firstTurn && !(charla && ia) ? `${HELLO}\n` : ''}${body}`, charla && ia ? 'cortesia_charla' : 'cortesia_sin_info');
+            const presenta = T.firstTurn && !/Bri Pilates/i.test(body);
+            await T.h.send(`${presenta ? `${HELLO}\n` : ''}${body}`, charla && ia ? 'cortesia_charla' : 'cortesia_sin_info');
             return true;
         }
         // 21 dic 2026: si dijo otra cosa (una pregunta, un comentario), se le contesta como siempre y la confirmación
@@ -516,13 +565,21 @@ async function afterAi(T, v, text) {
 /** IA caída en medio de una conversación cerrada: lo obvio ya se intentó; el motivo se clasifica con lo básico. */
 async function onAiDown(T, text) {
     const a = active(T);
-    if (!a || a.kind !== 'confirmar' || a.st.step !== 'motivo') return false;
-    const msg = await runStep(T, a, { motivo_ausencia: HEALTH_RE.test(text) && !OTHER_PERSON_RE.test(text) ? 'salud' : 'personal' }, text);
-    if (msg) await T.h.send(msg, 'confirmar');
+    if (!a) return false;
+    // IA caída: lo más simple se intenta con reglas (un "sí" claro, el motivo de no venir) para no dejar a nadie sin
+    // respuesta; si no alcanza, el mensaje pasa a Bri como siempre.
+    if (a.kind === 'cortesia' && a.st.step === 'quiere' && T.firstTurn && isGreeting(text)) {
+        await T.h.send(`${HELLO}\n${cortesiaQuestion(T, a.st)}`, 'cortesia');
+        return true;
+    }
+    let p = deterministic(T, a, text);
+    if (a.kind === 'confirmar' && a.st.step === 'motivo') p = { motivo_ausencia: HEALTH_RE.test(text) && !OTHER_PERSON_RE.test(text) ? 'salud' : 'personal' };
+    const msg = await runStep(T, a, p, text);
+    if (msg) await T.h.send(a.kind === 'cortesia' && T.firstTurn ? `${HELLO}\n${msg.replace(/^¡Qué bien! 🙌 /, '')}` : msg, a.kind);
     return msg !== undefined;
 }
 
 module.exports = {
-    handle, afterAi, onAiDown, nextClassDays, siNo, pickDay, pickJornada, pickHour, looksLikeName,
+    handle, afterAi, onAiDown, nextClassDays, weekQuestionFromStore, WEEK_OPEN_QUESTION, siNo, pickDay, pickJornada, pickHour, looksLikeName,
     NO_INFO, OUT_OF_SCHEDULE, CORTESIA_MORNING
 };

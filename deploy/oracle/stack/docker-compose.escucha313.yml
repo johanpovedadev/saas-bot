@@ -69,6 +69,8 @@ services:
       # CUAL. Vacíos = cuando la persona quiere arrancar, el chat pasa a Johan. El agente nunca confirma un pago.
       PROSPECTOS_PILOTO: ${PROSPECTOS_PILOTO_313:-}
       PROSPECTOS_PAGO: ${PROSPECTOS_PAGO_313:-}
+      # Modo de prueba (flujo GUÍA): con números aquí, el agente SOLO les contesta a esos (separados por coma).
+      PROSPECTOS_SOLO_NUMEROS: ${PROSPECTOS_SOLO_NUMEROS_313:-}
       PROSPECTOS_STORE_PATH: data/prospectos_agente_313.json
       TZ: America/Bogota
     mem_limit: 256m

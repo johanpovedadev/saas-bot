@@ -45,19 +45,23 @@ const A = require('./citasAgenda');
 const escalationPolicy = require('../services/escalationPolicy');
 const conversationStyle = require('../services/conversationStyle');
 const G = require('../handlers/agent/grounding');
+const O = require('../services/ofertaPendiente'); // 26 dic 2026: entender "sí", "el miércoles" o "500" (lección 8c)
 
 const MODEL = process.env.CITAS_AGENT_MODEL || process.env.CART_AGENT_MODEL || 'models/gemini-3.1-flash-lite';
 const TIMEOUT_MS = Number(process.env.CITAS_AGENT_TIMEOUT_MS || 12000);
 // Mensajes cortos (lo aprendido con Mundo Helados y Bri: "esto es mucho texto").
 const MAX_CHARS = 300;
 const MAX_SENTENCES = 3;
-const ACTIONS = new Set(['responder', 'agendar', 'reagendar', 'cancelar', 'ver_citas', 'no_sabe', 'no_entendi', 'pasar_al_consultorio', 'ver_reporte', 'borrar_datos']);
+const ACTIONS = new Set(['responder', 'agendar', 'reagendar', 'cancelar', 'ver_citas', 'no_sabe', 'no_entendi', 'pasar_al_consultorio', 'ver_reporte', 'borrar_datos', 'consultar']);
+const MAX_CONSULTAS = 2; // cuántas veces la IA puede pedir datos antes de responder (26 dic 2026, regla 16c)
 const MOTIVOS = new Set(['pedido', 'precio', 'clinico', 'urgencia', 'agenda', 'otro']);
 const DEFAULT_CUTOFF_HOURS = 4;
 const REPORT_COMMAND = /^(ver\s+)?(el\s+)?reporte(\s+del\s+dia)?$/;
 // Un consultorio no receta por chat: medicamentos, dosis o "tómese…" en la respuesta de la IA = se descarta.
 const CLINICAL_ADVICE_RE = /\b\d+\s?(mg|ml|miligramos)\b|\b(ibuprofeno|acetaminof[eé]n|paracetamol|amoxicilina|antibi[oó]tico|analg[eé]sico|antiinflamatorio|naproxeno|dipirona|diclofenaco|clorhexidina)\b|\bt[oó]mese\b|\bdosis\b/i;
 // Lo obvio no gasta IA (lo mismo que con Bri): un sí o un no a una pregunta cerrada.
+// 26 dic 2026 (regla 16c, "agentes, no flujos de palabras"): estas listas ya NO deciden cuando la IA responde; solo se usan
+// de respaldo si la IA está caída (un "sí" o un "no" pelado a la pregunta pendiente).
 const YES_RE = /^(si|sí|claro|dale|de acuerdo|ok|okay|listo|acepto|confirmo|correcto|perfecto|bueno|si señor|si señora|sí señor|sí señora|si claro|sí claro|si gracias|sí gracias)[\s!.👍🙏😊]*$/i;
 const NO_RE = /^(no|nop|no gracias|no puedo|no acepto|no voy|no podre|no podré)[\s!.]*$/i;
 
@@ -141,6 +145,10 @@ function buildPrompt(card) {
         '4. URGENCIAS: si cuenta un dolor fuerte, un diente roto o partido, sangrado, golpe o inflamación, pon "urgencia": "prioritaria" (el sistema le avisa al consultorio y le ofrece las primeras horas de "Urgencia"). Si es grave (la cara se hincha rápido, le cuesta respirar o tragar, sangrado que no para, golpe fuerte en la cara, fiebre alta), pon "urgencia": "grave" (el sistema le da la indicación de urgencias de la ficha). No preguntes detalles del síntoma.',
         '5. NO PREGUNTES síntomas, enfermedades, medicamentos ni historia médica: para agendar solo hace falta el SERVICIO, el día, la hora y el NOMBRE de quien viene. Si no sabe qué servicio necesita, es una "Valoración".',
         '6. AGENDAR: cuando elige día y hora de HORAS LIBRES (o acepta una que ofreciste), accion "agendar" con "servicio" (el nombre exacto de la ficha), cita.fecha (YYYY-MM-DD) y cita.hora (HH:MM). Si no sabes su nombre, pídelo; cuando lo diga, ponlo en "nombre". Si la cita es para un niño o niña, el nombre es el del paciente y pon "paciente_menor": true y en "acudiente" el nombre del adulto que lo trae si lo dijo.',
+        '0. ERES UN AGENTE (regla 16c del ecosistema, 26 dic 2026): entiende lo que la persona quiso decir, como lo diría cualquiera ("sip", "de una", "a las 9 de la mañana", "pasado mañana", "el otro martes"), en el contexto de la conversación y de lo que le preguntaste (PREGUNTA PENDIENTE). No esperes palabras exactas. Si te falta un dato, NO adivines: pídelo con accion "consultar" y "consulta": {"herramienta": "ver_horas" (con "fecha" YYYY-MM-DD y "servicio": horas libres reales de ese día, aunque no esté en la lista) o "mis_citas"}; el sistema te devuelve el dato y vuelves a decidir.',
+        '0b. PRIMERO REVISA, DESPUÉS ACTÚA: antes de ofrecer una hora o mover una cita, mira si ese día se atiende y si hay espacio para ese servicio (HORAS LIBRES o "consultar" ver_horas).',
+        `6a. ${O.PROMPT_RULES[0]}`,
+        `6c. ${O.PROMPT_RULES[1]}`,
         '6b. Las horas cambian según el servicio (cada uno dura distinto y tiene su profesional). Si el servicio del que hablan es otro al de la lista, pon igual "servicio" y "agendar": el sistema revisa la hora real.',
         '7. FECHAS: lee cada fecha con el CALENDARIO. Si el día que pide ya pasó, o el día de la semana y el número no coinciden, casi siempre es una equivocación: pon igual la cita con lo que entendiste y accion "agendar"; el sistema le propone el próximo día. FESTIVOS y días sin atención: el CALENDARIO los marca; no los ofrezcas.',
         `8. REAGENDAR o CANCELAR: usa el id de SUS PRÓXIMAS CITAS en "reserva_id" (si tiene una sola, usa esa). Para reagendar incluye la cita nueva. Con menos de ${cutoff} horas para la cita no se cambia por aquí: el sistema avisa al consultorio.`,
@@ -157,7 +165,8 @@ function buildPrompt(card) {
             : '',
         '',
         'RESPONDE SOLO con este JSON:',
-        '{"accion": "responder|agendar|reagendar|cancelar|ver_citas|no_sabe|no_entendi|pasar_al_consultorio|ver_reporte|borrar_datos", "respuesta": "texto para la persona",',
+        '{"accion": "responder|agendar|reagendar|cancelar|ver_citas|no_sabe|no_entendi|pasar_al_consultorio|ver_reporte|borrar_datos|consultar", "respuesta": "texto para la persona",',
+        ' "consulta": {"herramienta": "ver_horas|mis_citas", "fecha": "", "servicio": ""} (solo con accion consultar),',
         ' "servicio": "nombre exacto del servicio de la ficha", "nombre": "solo si lo dijo", "cita": {"fecha": "YYYY-MM-DD", "hora": "HH:MM"}, "reserva_id": "",',
         ' "urgencia": "grave|prioritaria|", "paciente_menor": false, "acudiente": "", "motivo": "pedido|precio|clinico|urgencia|agenda|otro (solo con pasar_al_consultorio)",',
         ' "pregunta_sin_respuesta": "", "si_no": "si|no (solo si responde a una pregunta de sí o no que le hicimos)", "tipo_mensaje": "saludo|pregunta|agenda|otro"}'
@@ -187,6 +196,8 @@ function buildUserContent({ card, T, history, text, style, memoryLine, extra }) 
         '', 'QUIÉN ESCRIBE:', T.state.nombre ? `NOMBRE: ${T.state.nombre}` : 'NOMBRE: todavía no lo sabemos.', describeUpcoming(T.upcoming),
         '', `HORAS LIBRES para "${T.service ? T.service.nombre : '(sin servicio)'}" (fecha: horas de inicio):`, A.describeAvailability(T.av),
         T.state.pending ? `\nCITA PENDIENTE (esperando su nombre): ${T.state.pending.servicio} ${T.state.pending.fecha} ${T.state.pending.hora}. Cuando diga su nombre, accion "agendar" con esa cita y el nombre.` : '',
+        O.describe(T.state.oferta, A) ? `\nOFERTA PENDIENTE (lo último que le ofreciste${T.state.servicio ? ` para ${T.state.servicio}` : ''}; si responde "sí" o elige una, es de aquí): ${O.describe(T.state.oferta, A)}` : '',
+        O.hourHint(T.state.oferta, text, A),
         '', `ESTILO DEL PACIENTE: ${conversationStyle.describe(style)}`,
         memoryLine ? `MEMORIA: ${memoryLine}` : '',
         '', 'CONVERSACIÓN RECIENTE:', describeHistory(history), '',
@@ -236,7 +247,7 @@ function validate(out, { sources, lastBot }) {
     const respuesta = String(out.respuesta || '').trim();
     const urgencia = ['grave', 'prioritaria'].includes(String(out.urgencia || '').trim()) ? String(out.urgencia).trim() : '';
     const siNo = ['si', 'no'].includes(out.si_no) ? out.si_no : '';
-    const toolAction = ['agendar', 'reagendar', 'cancelar', 'ver_citas', 'ver_reporte'].includes(accion);
+    const toolAction = ['agendar', 'reagendar', 'cancelar', 'ver_citas', 'ver_reporte', 'consultar'].includes(accion);
     const needsText = !toolAction && !urgencia && !siNo && !cleanName(out.nombre);
     if (needsText && !respuesta) return { ok: false, reason: 'respuesta vacía' };
     if (/como le dec[ií]a|como te dec[ií]a|ya le dije|ya te dije|se lo repito|te lo repito/i.test(respuesta)) return { ok: false, reason: 'tono de regaño' };
@@ -250,6 +261,9 @@ function validate(out, { sources, lastBot }) {
         servicio: String(out.servicio || '').trim(),
         nombre: cleanName(out.nombre),
         cita: c && A.isIsoDate(c.fecha) && c.hora ? c : null,
+        dia: c && A.isIsoDate(c.fecha) && !c.hora ? c.fecha : '', // 26 dic 2026: un día sin hora ya no se pierde
+        consulta: accion === 'consultar' && out.consulta && typeof out.consulta === 'object'
+            ? { herramienta: String(out.consulta.herramienta || '').trim(), fecha: String(out.consulta.fecha || '').trim(), servicio: String(out.consulta.servicio || '').trim() } : null,
         reservaId: String(out.reserva_id || '').trim(),
         menor: out.paciente_menor === true,
         acudiente: cleanName(out.acudiente),
@@ -346,6 +360,9 @@ function ownAppointment(T, cita) {
 function offerText(T, service, intro) {
     const av = A.availability({ store: T.d.store, businessKey: businessKey(), card: T.card, service, now: T.now });
     const sug = A.suggestionLines(av);
+    // Lo ofrecido queda anotado (mismas horas de suggestionLines: 2 por día, 4 en total) para entender su "sí".
+    let n = 0;
+    O.remember(T.state, av.map((x) => ({ fecha: x.fecha, horas: x.horas.slice(0, 2).filter(() => n++ < 4) })), T.now.getTime());
     return `${intro}${sug ? `\nEstas son las horas más cercanas para *${service.nombre}*:\n${sug}\n¿Cuál le sirve?` : ' Déjeme revisar con el consultorio los próximos espacios.'}`;
 }
 
@@ -398,6 +415,50 @@ async function checkSlot(T, service, cita) {
     return { ok: true, service, startsAt: `${cita.fecha}T${cita.hora}:00` };
 }
 
+/**
+ * Eligió un día pero no la hora (26 dic 2026, lección 8c de docs/AGENTES_DE_CITAS_LECCIONES.md). La IA dice qué día
+ * entendió y el programa muestra las horas libres reales de ese día (la IA nunca escribe listas: el recorte por largo
+ * se las come), y las deja como oferta para entender el "sí" o la hora que venga.
+ */
+async function dayOffer(T, service, fecha) {
+    const past = await pastDateReply(T, service, { fecha, hora: '' });
+    if (past !== undefined) return past;
+    const closed = closedDayReply(T, service, { fecha, hora: '' });
+    if (closed !== undefined) return closed;
+    const horas = A.freeHours({ store: T.d.store, businessKey: businessKey(), card: T.card, service, iso: fecha, now: T.now });
+    if (!horas.length) return offerText(T, service, `El *${A.dateLabel(fecha)}* ya no tengo espacio para *${service.nombre}* 😔`);
+    const lista = horas.slice(0, 12);
+    const otraVez = T.state.oferta && (T.state.oferta.dias || []).some((o) => o.fecha === fecha);
+    O.remember(T.state, [{ fecha, horas: lista }], T.now.getTime());
+    const horasTxt = lista.map((h) => `*${A.timeLabel(h)}*`).join(', ') + (horas.length > lista.length ? ` y ${horas.length - lista.length} más` : '');
+    return otraVez
+        ? `¿A qué hora le aparto el *${A.dateLabel(fecha)}*? Tengo ${horasTxt}`
+        : `El *${A.dateLabel(fecha)}* tengo libre para *${service.nombre}* a las ${horasTxt}. ¿Cuál le sirve?`;
+}
+
+/**
+ * Herramientas de consulta del agente (26 dic 2026, regla 16c). La IA pide un dato que no tiene a la vista (las horas
+ * de un día lejano para un servicio, sus citas) y el programa se lo da desde la agenda. Solo lee: nada se agenda aquí.
+ * En fácil: la recepcionista mira el cuaderno antes de contestar.
+ */
+function runConsulta(T, c) {
+    const h = c && c.herramienta;
+    if (h === 'ver_horas') {
+        const fecha = A.isIsoDate(c.fecha || '') ? c.fecha : '';
+        if (!fecha) return 'ver_horas: falta la fecha (YYYY-MM-DD).';
+        const service = serviceFor(T, c.servicio || T.state.servicio) || T.service;
+        if (!service) return 'ver_horas: la ficha no tiene servicios para agendar.';
+        if (new Date(`${fecha}T23:59:00`) < T.now) return `ver_horas ${fecha} (${A.dateLabel(fecha)}): ese día ya pasó.`;
+        const festivo = A.closedHoliday(T.card, fecha);
+        if (festivo) return `ver_horas ${fecha} (${A.dateLabel(fecha)}): festivo (${festivo}), no hay atención.`;
+        if (!A.dayRanges(T.card, fecha).length) return `ver_horas ${fecha} (${A.dateLabel(fecha)}): ese día no se atiende.`;
+        const horas = A.freeHours({ store: T.d.store, businessKey: businessKey(), card: T.card, service, iso: fecha, now: T.now });
+        return `ver_horas ${fecha} (${A.dateLabel(fecha)}) para ${service.nombre}: ${horas.length ? horas.map((x) => `${x} (${A.timeLabel(x)})`).join(', ') : 'sin horas libres'}.`;
+    }
+    if (h === 'mis_citas') return `mis_citas: ${T.upcoming.length ? T.upcoming.map((x) => `[id ${x.id}] ${x.servicio} ${x.etiqueta}`).join('; ') : 'ninguna'}.`;
+    return `consulta desconocida "${h}": usa ver_horas o mis_citas.`;
+}
+
 /** Agenda de verdad. Devuelve el texto para el paciente (o null si ya se manejó). */
 async function toolAgendar(T, v) {
     const { d, state } = T;
@@ -405,6 +466,7 @@ async function toolAgendar(T, v) {
     if (!service) return pasarAlConsultorio(T, 'Quiere una cita, pero la ficha no tiene servicios para agendar.', null);
     T.service = service;
     state.servicio = service.nombre;
+    if (!v.cita && v.dia) return dayOffer(T, service, v.dia);
     if (!v.cita) return offerText(T, service, `¡Con gusto le agendo *${service.nombre}*!`);
     const suya = ownAppointment(T, v.cita);
     if (suya) return `¡Sí! Su cita de *${suya.servicio}* del *${suya.etiqueta}* sigue en pie ✅ Lo esperamos 😊`;
@@ -558,6 +620,7 @@ async function processMessage(sock, jid, text, userSession, ctx) {
 
     const state = userSession.citasAgent || (userSession.citasAgent = {});
     const now = d.now();
+    O.expire(state, now.getTime());
     const phone = String(jid).split('@')[0];
     const T = { sock, jid, userSession, ctx, card, d, state, text, now, booked: false };
     T.upcoming = A.upcomingFor({ store: d.store, businessKey: businessKey(), card, phone, now });
@@ -597,11 +660,11 @@ async function processMessage(sock, jid, text, userSession, ctx) {
     const esc = escalationPolicy.shouldEscalate(T.customerTexts);
     if (esc.ok) { await pasarAlConsultorio(T, 'lo pidió o se nota molesto', esc.reason); return finish(null, 'escalado'); }
 
-    // 2. Preguntas cerradas que esperan un sí o un no: lo obvio sin IA.
+    // 2. Preguntas pendientes (autorización de datos, confirmación del recordatorio): las entiende la IA con el contexto
+    // (26 dic 2026, regla 16c: "agentes, no flujos de palabras"). Las listas YES_RE/NO_RE quedan solo de respaldo si la
+    // IA está caída. En fácil: el bot ya no busca "sí" en una lista; lee lo que la persona quiso decir.
     const reminder = pendingReminder(T);
     const obvious = YES_RE.test(text.trim()) ? 'si' : NO_RE.test(text.trim()) ? 'no' : '';
-    if (state.esperando === 'consentimiento' && state.pending && obvious) return finish(await answerConsent(T, obvious), 'consentimiento');
-    if (!state.esperando && reminder && obvious) return finish(await answerReminder(T, reminder, obvious), 'recordatorio');
 
     // 3. La IA lee la ficha, la agenda y al paciente, y decide.
     let memoryLine = '';
@@ -621,24 +684,45 @@ async function processMessage(sock, jid, text, userSession, ctx) {
         describeUpcoming(T.upcoming), text, learnedText, (A.citasOf(card) || {}).urgencias || '', card.demo ? JSON.stringify(card.demo) : '',
         T.av.map((x) => x.horas.map((h) => A.timeLabel(h)).join(' ')).join(' ')].join('\n');
     let v = null;
+    let consultas = 0;
+    let fuentes = sources;
     for (let attempt = 1; attempt <= 2; attempt++) {
         let raw;
         try {
             raw = await d.model(system, content);
         } catch (e) {
             logger.warn(`[citas-agente] la IA no respondió: ${e.message}`);
+            // Respaldo con la IA caída: un "sí" o un "no" pelado a la pregunta pendiente se entiende igual.
+            if (state.esperando === 'consentimiento' && state.pending && obvious) return finish(await answerConsent(T, obvious), 'consentimiento');
+            if (!state.esperando && reminder && obvious) return finish(await answerReminder(T, reminder, obvious), 'recordatorio');
             const urg = (A.citasOf(card) || {}).urgencias;
             try { await d.notifyOwner(sock, ctx, `⚠️ El asistente no pudo responder (IA sin servicio). Atiende a esta persona: ${wa(jid)}\nDijo: "${text.slice(0, 200)}"`); } catch (_) { /* best-effort */ }
             await send(`Ya le paso su mensaje al *consultorio*, en un momento le responden 🙏${urg ? `\n${urg}` : ''}`, 'ia_caida');
             return true;
         }
-        v = validate(parse(raw), { sources, lastBot });
+        v = validate(parse(raw), { sources: fuentes, lastBot });
+        if (v.ok && v.accion === 'consultar' && consultas < MAX_CONSULTAS) {
+            // La IA pidió un dato: el programa se lo da desde la agenda y ella vuelve a decidir.
+            consultas++;
+            attempt--;
+            const dato = runConsulta(T, v.consulta);
+            logger.info(`[citas-agente] consulta: ${dato.slice(0, 120)}`);
+            content += `\n\nRESULTADO DE TU CONSULTA (datos reales de la agenda): ${dato}\nAhora responde en el JSON pedido.`;
+            fuentes += `\n${dato}`;
+            continue;
+        }
+        if (v.ok && v.accion === 'consultar') v = { ...v, accion: v.respuesta ? 'responder' : 'no_entendi', respuesta: v.respuesta || 'Déjeme revisar bien y ya le cuento 😊' };
         if (v.ok) break;
         if (v.tooLong && attempt === 2) { v = v.short; break; }
         logger.warn(`[citas-agente] respuesta descartada (${v.reason})${attempt === 1 ? ', se pide otra' : ''}`);
         content += `\n\nOJO: tu respuesta anterior se descartó (${v.reason}). Usa SOLO datos de la ficha y de la agenda, nada de medicamentos ni diagnósticos, sé breve (2 o 3 frases cortas) y responde en el JSON pedido.`;
     }
-    if (!v.ok) v = { ok: true, accion: 'no_entendi', respuesta: 'Perdón, no le entendí bien 🙏 ¿Me lo cuenta de otra forma? Por ejemplo: qué servicio necesita o qué día quiere venir.' };
+    if (!v.ok) {
+        // 26 dic 2026: antes de "no le entendí", ¿escribió una hora de lo que se le acaba de ofrecer? ("500" -> 5:00 a. m.)
+        const unaHora = O.singleHour(state.oferta, text);
+        v = unaHora ? { ok: true, accion: 'agendar', respuesta: '', cita: unaHora, servicio: state.servicio || '' }
+            : { ok: true, accion: 'no_entendi', respuesta: 'Perdón, no le entendí bien 🙏 ¿Me lo cuenta de otra forma? Por ejemplo: qué servicio necesita o qué día quiere venir.' };
+    }
     if (v.nombre) state.nombre = v.nombre;
     if (v.servicio && A.findService(card, v.servicio)) state.servicio = A.findService(card, v.servicio).nombre;
 
@@ -651,6 +735,7 @@ async function processMessage(sock, jid, text, userSession, ctx) {
 
     // 6. Si la IA leyó una cita, el mensaje es de agenda (nunca "una pregunta para el consultorio").
     if (v.accion === 'no_sabe' && v.cita) v.accion = 'agendar';
+    if (v.dia && !v.cita && ['responder', 'no_sabe', 'no_entendi'].includes(v.accion)) v.accion = 'agendar'; // leyó un día: es de agenda
     // Dijo su nombre y había una cita esperando ese dato: se agenda, aunque la IA no lo haya pedido.
     if (v.nombre && state.pending && !state.esperando && ['responder', 'no_entendi'].includes(v.accion)) {
         v.accion = 'agendar';
@@ -668,6 +753,7 @@ async function processMessage(sock, jid, text, userSession, ctx) {
         else if (v.accion === 'cancelar') msg = await toolCancelar(T, v);
         else if (v.accion === 'ver_reporte') msg = demoReport(T);
         else msg = toolVerCitas(T);
+        if (T.booked) state.oferta = null;
         return finish(msg, v.accion);
     }
 
