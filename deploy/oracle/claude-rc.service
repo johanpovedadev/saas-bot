@@ -1,0 +1,28 @@
+# Claude Code Remote Control en el servidor de Oracle (28 dic 2026).
+# En fácil: deja a Claude "viviendo" en el servidor para que aparezca en la app como un computador (lion-servidor).
+# Técnico: servicio de systemd que corre `claude remote-control` en modo servidor. Solo hace conexiones de salida
+# por HTTPS: no abre puertos (no va en config/ports.json). Instalar: ver deploy/oracle/REMOTE_CONTROL.md.
+[Unit]
+Description=Claude Code Remote Control (servidor Oracle)
+After=network-online.target
+Wants=network-online.target
+# Regla 7 del ecosistema: nada de bucles de caídas. Si se cae 5 veces en 10 minutos (por ejemplo, porque venció la
+# sesión de Claude), systemd deja de intentarlo y queda en "failed" hasta que alguien lo revise.
+StartLimitIntervalSec=600
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/lion-stack
+Environment=HOME=/home/ubuntu
+Environment=PATH=/home/ubuntu/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+# --capacity 2: el servidor tiene 5,8 GB y los bots usan la mitad; máximo dos conversaciones a la vez.
+ExecStart=/usr/bin/claude remote-control --name "Servidor Oracle" --spawn same-dir --capacity 2
+Restart=always
+RestartSec=30
+# Techo de memoria para que Claude (y los comandos que corra) nunca le quite RAM a los bots.
+MemoryMax=1500M
+
+[Install]
+WantedBy=multi-user.target

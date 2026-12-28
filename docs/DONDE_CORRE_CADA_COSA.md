@@ -10,11 +10,11 @@
 **Técnico:** inventario de despliegue (*deployment inventory*). Truco para recordarlo: "antes de mover algo, mira el
 mapa; después de moverlo, corrige el mapa".
 
-Última revisión: 28 dic 2026 (cola de Redis de Bri), antes 21 dic 2026 (cartero), antes 20 dic 2026, hecha desde el código (`deploy/oracle/`, `ecosystem*.config.js`) y lo que Johan dijo.
+Última revisión: 28 dic 2026 (cola de Redis de Bri; Claude con Remote Control), antes 21 dic 2026 (cartero), antes 20 dic 2026, hecha desde el código (`deploy/oracle/`, `ecosystem*.config.js`) y lo que Johan dijo.
 
 ## 1. Servidor de Oracle (siempre prendido)
 
-VM Ampere A1 Always Free (2 OCPU, 12 GB, Ubuntu). Se ve el estado con **/servidor** en Jarvis (bots, WhatsApp de
+VM Ampere A1 Always Free (2 OCPU, ARM, Ubuntu 24.04; `lion-servidor`). RAM: 5,8 GB, medida con `free -h` el 28 dic 2026 (el mapa decía 12 GB). Se ve el estado con **/servidor** en Jarvis (bots, WhatsApp de
 Evolution, RAM y disco). Se actualiza solo desde `develop` cada 10 min (`auto_actualizar.sh`), AGentVents incluido (conserva su `.env` y
 `data/`). El `.bat` del PC solo hace falta cuando cambia una llave del `.env` (28 dic 2026: el mapa decía "salvo
 AGentVents" y eso estaba mal desde el 27 nov).
@@ -38,6 +38,7 @@ AGentVents" y eso estaba mal desde el 27 nov).
 | Reporte del blog (Search Console + AdSense) | PM2 `agentvents-blog-reporte` (jue 5:50) | AGentVents ADR-019 (PR #45) | **espera el permiso de Google**: `autorizar_google_blog.bat` en el PC |
 | Cartero de avisos (el único que escribe a Telegram; urgentes ya, el resto en resúmenes 6:15 a. m. y 6:30 p. m.) | PM2 `cartero` (127.0.0.1:8105) | saas-bot `bot-wasap/cartero.js` (21 dic 2026) | **por prender**: `pm2 start ~/saas-bot/deploy/oracle/ecosystem.oracle.config.js --only cartero`. Ver `bot-wasap/docs/CARTERO.md` |
 | Agente del blog (deja un borrador en Blogger; publicar espera el sí) | PM2 `agentvents-blog-agente` (vie 6:10) | AGentVents ADR-019 (PR #45) | igual: sin permiso de Google avisa y no hace nada |
+| Claude Code con Remote Control (Claude trabaja en el servidor desde la app; se ve como `lion-servidor`, carpeta `lion-stack`) | systemd `claude-rc` (`/usr/bin/claude` 2.1.357, máx. 2 conversaciones, techo 1,5 GB, **sin puertos**) | saas-bot `deploy/oracle/claude-rc.service` (28 dic 2026) | a mano; ver `deploy/oracle/REMOTE_CONTROL.md`. La sesión de Claude vence: `claude auth status --text` |
 
 **Cartero (21 dic 2026):** los agentes que tienen `CARTERO_URL` le entregan el aviso al cartero en vez de escribir
 directo. Sin `CARTERO_URL`, o con el cartero apagado, siguen mandando directo como antes.
