@@ -4,6 +4,7 @@
  * @fileoverview Lo programado de los negocios de CITAS 1:1 (demo odontología, 20 dic 2026):
  *  1. RECORDATORIO del día antes al paciente, con "¿nos confirma? sí/no" (lo que más baja las inasistencias).
  *  2. REPORTE DIARIO al dueño: qué hizo el asistente hoy y quién viene mañana, con quién confirmó.
+ *  3. REPORTE SEMANAL DE VALOR al dueño (28 dic 2026), los domingos: v2/citasValorSemanal.js.
  *
  * EN FÁCIL: la recepción, a última hora de la tarde, le escribe a cada paciente de mañana para que no se le olvide, y
  * en la noche le deja al odontólogo una notica corta con el resumen del día y la lista de mañana.
@@ -127,6 +128,7 @@ function startScheduledJobs(sock, ctx, { notifyOwner, say } = {}) {
     const store = require('../services/bookingStore');
     const events = require('./citasEventos');
     const businessCard = require('./businessCard');
+    const semanal = require('./citasValorSemanal');
     const bk = process.env.BUSINESS_KEY;
     setInterval(() => {
         const now = new Date();
@@ -142,8 +144,19 @@ function startScheduledJobs(sock, ctx, { notifyOwner, say } = {}) {
             const text = buildDailyReport({ store, businessKey: bk, card, events, now });
             if (text) Promise.resolve(notifyOwner(text)).catch((e) => logger.error(`citasReporte: reporte: ${e.message}`));
         }
+        // Reporte semanal de valor (28 dic 2026): domingos en la mañana, el recibo de lo que el asistente le dejó al
+        // dueño (citas, confirmaciones, mensajes, plata). Ver v2/citasValorSemanal.js. Se apaga con CITAS_REPORTE_SEMANAL=0.
+        if (semanal.isDueNow(ctx, now)) {
+            let conv = null;
+            try { const c = require('../services/conversationStore').forBusiness(bk); conv = c.exists() ? c : null; } catch (_) { conv = null; }
+            let excludeJids = [];
+            try { const ns = require('../services/notificationService'); excludeJids = [...ns.getOrdersAdminJids(), ...ns.getBusinessAdminJids(), ...ns.getSystemAdminJids()]; } catch (_) { /* sin admins */ }
+            const text = semanal.buildWeeklyValueReport({ events, businessKey: bk, card, now, conv, excludeJids });
+            if (text) Promise.resolve(notifyOwner(text)).catch((e) => logger.error(`citasReporte: reporte semanal: ${e.message}`));
+            else logger.info('citasReporte: semana sin movimiento, no se envía el reporte semanal');
+        }
     }, 60 * 1000);
-    logger.info(`citasReporte: recordatorios entre ${REMINDER_FROM} y ${REMINDER_TO}; reporte al dueño entre ${REPORT_FROM} y ${REPORT_TO} (hora al azar cada día)`);
+    logger.info(`citasReporte: recordatorios entre ${REMINDER_FROM} y ${REMINDER_TO}; reporte al dueño entre ${REPORT_FROM} y ${REPORT_TO} (hora al azar cada día); reporte semanal de valor los domingos entre ${semanal.FROM} y ${semanal.TO}`);
 }
 
 module.exports = { buildDailyReport, reminderText, sendReminders, canRemindToday, startScheduledJobs };

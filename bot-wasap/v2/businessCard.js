@@ -93,7 +93,8 @@ function hoursText(businessKey) {
 /**
  * Datos privados del negocio que NO van al repo (es público): datos de pago, correos, enlaces internos. Viven en el
  * servidor en config/fichas/<negocio>.privado.json (ignorado por git) y se suman a la ficha: "pagos" y "enlaces" se
- * agregan; "reglas" y "extra" se suman a los de la ficha. (2 dic 2026, datos de pago de Bri Pilates.)
+ * agregan; "reglas" y "extra" se suman a los de la ficha; "reporte_valor" (28 dic 2026) se mezcla con el de la ficha.
+ * (2 dic 2026, datos de pago de Bri Pilates.)
  */
 function withPrivate(card, full) {
     if (!card) return card;
@@ -104,6 +105,9 @@ function withPrivate(card, full) {
     if (priv.enlaces && typeof priv.enlaces === 'object') out.enlaces = { ...(card.enlaces || {}), ...priv.enlaces };
     if (Array.isArray(priv.reglas)) out.reglas = [...(card.reglas || []), ...priv.reglas];
     if (priv.extra) out.extra = [card.extra, priv.extra].filter(Boolean).join(' ');
+    // 28 dic 2026: cuánto vale una cita, para la línea de plata del reporte semanal (services/valorAgente.js). Va en el
+    // .privado.json cuando el negocio no quiere su precio en el repo público (Bri da sus valores en persona).
+    if (priv.reporte_valor && typeof priv.reporte_valor === 'object') out.reporte_valor = { ...(card.reporte_valor || {}), ...priv.reporte_valor };
     return out;
 }
 

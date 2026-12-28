@@ -22,11 +22,18 @@
  * Técnico: métrica de valor percibido (en psicología, aversión a la pérdida: lo que ves que ganas, no lo quieres
  * soltar). Para recordarlo: "el recibo de lo que ganaste". Se apaga con PILATES_WEEKLY_VALUE=0.
  * Pruebas: test_bri_reporte_semanal.js.
+ *
+ * 28 dic 2026 (Johan, por llamada: "desde el día que lo instalamos hasta hoy llevamos tantos mensajes en tantos chats,
+ * y lo que tú dices del dinero recuperado"): suma los mensajes que respondió en la semana y en cuántos chats, el total
+ * desde el primer día, y la plata que valen las clases agendadas y las movidas en vez de perdidas. La plata solo sale
+ * si Bri dijo cuánto vale una clase (REPORTE_VALOR_POR_CITA o "reporte_valor" en su ficha privada): no se inventa.
+ * Cálculo compartido con la plantilla de citas: services/valorAgente.js.
  */
 
 const { logger } = require('../utils/logger');
 const pilatesStore = require('./pilatesStore');
 const daily = require('./randomDailyTime');
+const valor = require('./valorAgente');
 
 const FROM = process.env.PILATES_WEEKLY_FROM || '10:00';
 const TO = process.env.PILATES_WEEKLY_TO || '10:30';
@@ -89,18 +96,59 @@ function comoSeVive(min) {
     return 'más de medio día para ti y los tuyos';
 }
 
-/** El mensaje para Bri, o null si la semana no tuvo nada que contar (no se manda nada). */
-function buildWeeklyReport(now = new Date()) {
+/** Números de Bri y de los avisos: lo que el bot les manda a ellos no cuenta como mensaje respondido a clientas. */
+function adminJids() {
+    try {
+        const ns = require('./notificationService');
+        return [...new Set([...ns.getOrdersAdminJids(), ...ns.getBusinessAdminJids(), ...ns.getSystemAdminJids()])];
+    } catch (_) {
+        return [];
+    }
+}
+
+/** El historial del bot, solo si ya existe (leer no debe crear archivos). */
+function historial() {
+    try {
+        const conv = require('./conversationStore').forBusiness(process.env.BUSINESS_KEY);
+        return conv.exists() ? conv : null;
+    } catch (_) {
+        return null;
+    }
+}
+
+/** La ficha de Bri (con lo privado), para el valor de una clase. null si no carga. */
+function ficha() {
+    try { return require('../v2/businessCard').load(); } catch (_) { return null; }
+}
+
+/**
+ * El mensaje para Bri, o null si la semana no tuvo nada que contar (no se manda nada).
+ * @param {Date} now el domingo del reporte
+ * @param {{conv?:object|null, excludeJids?:string[], card?:object|null}} [o] para pruebas; por defecto lo real
+ */
+function buildWeeklyReport(now = new Date(), o = {}) {
     const s = weekStats(now);
+    const conv = o.conv !== undefined ? o.conv : historial();
+    const msgs = valor.conteoMensajes(conv, { start: s.start, end: s.end, excludeJids: o.excludeJids || adminJids() });
+    const card = o.card !== undefined ? o.card : ficha();
+    const porClase = valor.valorPorCita(card);
     const lines = [];
     if (s.agendadas) lines.push(`📅 Agendé ${s.agendadas} ${s.agendadas === 1 ? 'clase' : 'clases'} por ti${s.cortesias ? `, ${s.cortesias} de cortesía` : ''}.`);
     if (s.confirmaron) lines.push(`✅ ${s.confirmaron} ${s.confirmaron === 1 ? 'clienta confirmó su clase' : 'clientas confirmaron su clase'} la noche anterior.`);
     if (s.movidas) lines.push(`🔁 ${s.movidas} ${s.movidas === 1 ? 'clase se movió' : 'clases se movieron'} de día en vez de perderse.`);
-    if (s.conversaciones) lines.push(`💬 Atendí ${s.conversaciones} ${s.conversaciones === 1 ? 'conversación' : 'conversaciones'}.`);
+    const semanaMsgs = valor.textoSemana(msgs);
+    if (s.conversaciones) lines.push(`💬 Atendí ${s.conversaciones} ${s.conversaciones === 1 ? 'conversación' : 'conversaciones'}${semanaMsgs ? `: ${semanaMsgs}` : ''}.`);
+    else if (semanaMsgs) lines.push(`💬 Esta semana: ${semanaMsgs}.`);
     const fuera = [s.noche ? `${s.noche} ${s.noche === 1 ? 'fue' : 'fueron'} de noche` : '', s.finde ? `${s.finde} en el fin de semana` : ''].filter(Boolean);
     if (fuera.length) lines.push(`🌙 De esas, ${fuera.join(' y ')}: mientras tú descansabas o estabas con tu familia, yo contesté por ti.`);
     if (!lines.length) return null;
+    // Plata: clases pagas agendadas (las de cortesía son gratis) y clases movidas en vez de perdidas.
+    const pagas = s.agendadas - s.cortesias;
+    const dinero = porClase ? valor.lineaDinero({ agendadas: pagas, valorAgendadas: pagas * porClase, salvadas: s.movidas, valorSalvadas: s.movidas * porClase, unidad: ['clase', 'clases'] }) : null;
+    if (dinero) lines.push(dinero);
     if (s.minutos >= 5) lines.push(`⏱️ Te ahorré cerca de ${duracion(s.minutos)} esta semana: es como ${comoSeVive(s.minutos)}.`);
+    const desde = valor.lineaDesdeQueEmpezamos(msgs);
+    if (desde) lines.push(desde);
     const del = shortDay(s.start);
     const al = shortDay(s.end - 1);
     return [`🌟 *Tu semana con tu asistente* (${del} al ${al})`, ...lines, 'Yo me encargo del celular para que tú disfrutes a los tuyos 💛 ¡Que tengas una semana linda!'].join('\n');
