@@ -23,6 +23,7 @@ process.env.PILATES_DB_PATH = path.join(tmp, 'pilates.db');
 process.env.DAILY_TIMES_STORE_PATH = path.join(tmp, 'horas.json');
 process.env.BUSINESS_KEY = 'pilates_clientas';
 process.env.NODE_ENV = 'test';
+process.env.CONVERSATION_DB_PATH = path.join(tmp, 'conv.db'); // el historial de la prueba, nunca el de data/
 fs.copyFileSync(path.join(__dirname, 'config', 'fichas', 'pilates_clientas.json'), path.join(tmp, 'pilates_clientas.json'));
 fs.writeFileSync(path.join(tmp, 'pilates_clientas.privado.json'), JSON.stringify({ pagos: ['Prueba'], enlaces: { formulario_inscripcion: 'https://forms.gle/PRUEBA' } }));
 process.env.FICHA_PATH = path.join(tmp, 'pilates_clientas.json');

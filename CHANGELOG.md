@@ -28,6 +28,20 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
   configurable) y, con precio, la compra o la venta también queda en las cuentas del negocio
   (`services/financeInventory.js`). El módulo Django `inventario/` es un esqueleto vacío y no se usó.
 - Pruebas: `test_finance_agente_pago.js` y `test_finance_agente_negocio.js` (IA simulada).
+- **Reporte semanal de valor para todos los agentes de citas** (Johan, 28 dic 2026, por llamada: "desde el día que lo
+  instalamos hasta hoy llevamos tantos mensajes en tantos chats, y lo que tú dices del dinero recuperado"). Cada
+  domingo entre 10:00 y 10:30 a. m. el dueño recibe el recibo de su semana: citas agendadas, recordadas y confirmadas
+  (inasistencias evitadas), movidas en vez de perdidas, espacios liberados a tiempo, mensajes respondidos y en cuántos
+  chats, la plata que valen esas citas y el total desde que se instaló el agente. La plata solo sale con un valor que
+  dio el negocio (precio del servicio en la ficha, `reporte_valor.valor_por_cita` o `REPORTE_VALOR_POR_CITA`): no se
+  inventa. Plantilla: `v2/citasValorSemanal.js` (apagar con `CITAS_REPORTE_SEMANAL=0`); cálculo compartido:
+  `services/valorAgente.js`; lección 8e en `docs/AGENTES_DE_CITAS_LECCIONES.md`. Prueba: `test_reporte_valor_agente.js`
+  (32, sin IA ni red).
+- **El reporte semanal de Bri suma mensajes, chats y plata.** La línea de conversaciones dice también cuántos mensajes
+  respondió y en cuántos chats ("💬 Atendí 8 conversaciones: 25 mensajes respondidos en 6 chats"), cierra con el total
+  desde que empezamos y, cuando Bri diga cuánto vale una clase (en su ficha privada o `REPORTE_VALOR_POR_CITA`), la
+  plata de las clases pagas agendadas y de las movidas. Hoy su ficha no tiene ese valor, así que la plata no sale.
+  Historial: `conversationStore.firstReplyAt` (fecha de la primera respuesta). `.privado.json` acepta `reporte_valor`.
 
 ## [1.14.0] - 2026-12-27
 
