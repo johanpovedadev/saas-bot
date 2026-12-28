@@ -15,7 +15,9 @@ mapa; después de moverlo, corrige el mapa".
 ## 1. Servidor de Oracle (siempre prendido)
 
 VM Ampere A1 Always Free (2 OCPU, 12 GB, Ubuntu). Se ve el estado con **/servidor** en Jarvis (bots, WhatsApp de
-Evolution, RAM y disco). Se actualiza solo desde `develop` cada 10 min (`auto_actualizar.sh`), salvo AGentVents.
+Evolution, RAM y disco). Se actualiza solo desde `develop` cada 10 min (`auto_actualizar.sh`), AGentVents incluido (conserva su `.env` y
+`data/`). El `.bat` del PC solo hace falta cuando cambia una llave del `.env` (28 dic 2026: el mapa decía "salvo
+AGentVents" y eso estaba mal desde el 27 nov).
 
 | Qué | Cómo corre | De dónde sale | Cómo se actualiza |
 |---|---|---|---|
@@ -31,7 +33,7 @@ Evolution, RAM y disco). Se actualiza solo desde `develop` cada 10 min (`auto_ac
 | Escucha del 313 + estados automáticos + avisos a Telegram + lector de grupos (todos los grupos, **prendido**; interruptor `/grupos` para Lion Platform, 23 dic 2026) | Docker `escucha-313` | `stack/docker-compose.escucha313.yml` | auto_actualizar |
 | Agente de prospectos del 313 (contesta a quien llega por los videos y ofrece la demo) | dentro de `escucha-313` | `bot-wasap/services/agenteProspectos.js` | **apagado**; se prende desde Lion Platform (interruptor en la tarjeta de la escucha del 313) |
 | Leo Financiero | PM2 `bot-finance-telegram` (avisa a la Oficina de agentes de Lion Platform con `LION_OFFICE_TOKEN`, que pone `instalar_stack.sh` o, sin mudanza, `deploy/oracle/llave_oficina_leo.sh`) | saas-bot | auto_actualizar |
-| AGentVents (10 tareas y el receptor de Meta) | PM2 `agentvents-*` | AGentVents `deploy/oracle/ecosystem.oracle.config.js` | `mudar_agentvents_oracle.bat` desde el PC |
+| AGentVents (10 tareas y el receptor de Meta) | PM2 `agentvents-*` | AGentVents `deploy/oracle/ecosystem.oracle.config.js` | auto_actualizar (código); `mudar_agentvents_oracle.bat` desde el PC solo si cambian llaves del `.env` |
 | Envío de ventas por el 313 | PM2 `agentvents-ventas-envio` (lun–vie 9:35) | AGentVents (PR del 20 dic 2026) | **apagado** hasta `VENTAS_ENVIO=1` |
 | Reporte del blog (Search Console + AdSense) | PM2 `agentvents-blog-reporte` (jue 5:50) | AGentVents ADR-019 (PR #45) | **espera el permiso de Google**: `autorizar_google_blog.bat` en el PC |
 | Cartero de avisos (el único que escribe a Telegram; urgentes ya, el resto en resúmenes 6:15 a. m. y 6:30 p. m.) | PM2 `cartero` (127.0.0.1:8105) | saas-bot `bot-wasap/cartero.js` (21 dic 2026) | **por prender**: `pm2 start ~/saas-bot/deploy/oracle/ecosystem.oracle.config.js --only cartero`. Ver `bot-wasap/docs/CARTERO.md` |
