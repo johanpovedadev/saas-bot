@@ -210,6 +210,8 @@ Prueba: `test_duena_respuesta_personal.js`.
 - **Enlace de Meet**: unos 10 min antes de la clase el bot manda el enlace. Si no lo encuentra, a la clienta le dice
   que Bri se lo manda en un momento y a Bri le avisa.
 - Prueba: `test_bri_clase_a_mano.js`.
+- **Permiso de Google de Bri (29 dic 2026):** si vence, el bot sigue con la cuenta de servicio y avisa a Johan por
+  Jarvis. Para que no venga a los 7 días, la app de OAuth va "En producción": `docs/PERMISO_GOOGLE_DUENA.md`.
 
 ## Horario, tono, festivos y clases a mano (22 dic 2026)
 

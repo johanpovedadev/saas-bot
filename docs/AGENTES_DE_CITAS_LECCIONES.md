@@ -259,3 +259,23 @@ pasar de 1000, y en un reinicio se olvidaba.
 6. Las herramientas del agente que se repiten en un reintento (agendar, reagendar) deben revisar antes de actuar si ya
    está hecho (lección 10, punto 3), para que repetir un turno no agende dos veces.
 7. Prueba: `test_cola_mensajes.js` (sin IA y sin Redis instalado: trae un Redis de prueba).
+
+## 12. El permiso de Google de la dueña vence si la app sigue "en prueba" (29 dic 2026)
+
+**Qué pasó (Bri):** el WhatsApp estaba bien, pero el bot dejó de mandar el link de Meet. El bot usaba el permiso de
+Google de Bri (OAuth) para todo el calendario. Con la app de Google Cloud en modo **Prueba**, ese permiso vence a los
+**7 días**; desde ahí cada llamada fallaba (`invalid_grant`), el bot no veía los eventos y a la clienta le decía "Bri te
+manda el enlace". Nadie se enteró de por qué. Además, si Bri volvía a autorizar, el bot seguía con el permiso viejo
+hasta reiniciarse.
+
+**Reglas para todo agente de citas que use el Google de la dueña:**
+
+1. **La app de OAuth va "En producción"**, nunca "Prueba" (en producción el permiso no vence solo). Pasos en
+   `bot-wasap/docs/PERMISO_GOOGLE_DUENA.md`.
+2. **Si Google rechaza el permiso, el bot no se queda ciego:** sigue con la cuenta de servicio (lee el calendario y los
+   Meet que puso la dueña; solo no crea salas nuevas) y avisa a Johan por Jarvis **una vez por permiso**, con los pasos.
+3. **Permiso nuevo = se usa sin reiniciar:** el bot compara la fecha del permiso guardado y arma el cliente de nuevo.
+4. Un error que no es de permiso (Google caído, evento borrado) no cambia de cuenta ni avisa.
+
+**Dónde:** `services/calendarService.js` (`withCalendar`, `isAuthError`), `services/googleUserAuth.js` (`tokenStamp`).
+Prueba: `test_bri_permiso_google.js` (Google y Telegram falsos, sin IA).

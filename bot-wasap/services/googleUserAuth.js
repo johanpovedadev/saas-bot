@@ -99,6 +99,19 @@ async function handleCallback({ code, state, error }, now = Date.now()) {
     return { ok: true, message: '✅ Listo: tu Google Calendar quedó conectado. Desde ahora el bot crea el enlace de Meet de cada clase.' };
 }
 
+/**
+ * Marca del permiso guardado (29 dic 2026): cambia cada vez que la dueña vuelve a conectar su Google. Sirve para saber si
+ * el permiso que falló es el mismo de ahora o si ella ya lo renovó. '' si no hay permiso.
+ * En fácil: la fecha en la que la dueña firmó el permiso. Si firma otra vez, la fecha cambia.
+ */
+function tokenStamp() {
+    const t = readJson(tokenPath());
+    if (!t || !t.refresh_token) return '';
+    let mtime = '';
+    try { mtime = String(fs.statSync(tokenPath()).mtimeMs); } catch (_) { /* sin archivo */ }
+    return t.connected_at ? `c:${t.connected_at}` : `m:${mtime}`;
+}
+
 /** Cliente OAuth listo para usar con googleapis; guarda solo los tokens renovados. null si no hay permiso. */
 function getAuthClient() {
     if (!isConnected()) return null;
@@ -111,4 +124,4 @@ function getAuthClient() {
     return client;
 }
 
-module.exports = { canAuthorize, isConnected, createAuthUrl, handleCallback, getAuthClient, tokenPath, SCOPES };
+module.exports = { canAuthorize, isConnected, createAuthUrl, handleCallback, getAuthClient, tokenPath, tokenStamp, SCOPES };

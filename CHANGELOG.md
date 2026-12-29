@@ -53,6 +53,16 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
   plata de las clases pagas agendadas y de las movidas. Hoy su ficha no tiene ese valor, así que la plata no sale.
   Historial: `conversationStore.firstReplyAt` (fecha de la primera respuesta). `.privado.json` acepta `reporte_valor`.
 
+### Corregido
+
+- **El link de Meet de Bri ya no se pierde cuando vence el permiso de Google** (Johan, 29 dic 2026: "el link del Meet"
+  y "la idea sería dejarlo pero por mucho tiempo"). Si Google rechaza el permiso de la dueña (`invalid_grant`, la app
+  de OAuth en modo Prueba lo borra a los 7 días), el bot sigue con la cuenta de servicio, encuentra el Meet de su
+  evento y avisa a Johan por Jarvis una vez con los pasos. Cuando ella vuelve a autorizar, el bot usa el permiso nuevo
+  sin reiniciarse (antes se quedaba con el viejo). Guía para dejarlo sin vencimiento:
+  `bot-wasap/docs/PERMISO_GOOGLE_DUENA.md`. Lección 12 en `docs/AGENTES_DE_CITAS_LECCIONES.md`. Prueba:
+  `test_bri_permiso_google.js`.
+
 ## [1.14.0] - 2026-12-27
 
 ### Agregado
