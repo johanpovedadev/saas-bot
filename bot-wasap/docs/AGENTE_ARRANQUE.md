@@ -99,23 +99,24 @@ Hermes y los demás deben salir `online` en la tabla de PM2).
 
 **No tocar el bot de mascotas.** Producción, plata, datos y secretos los decide Johan.
 
-### Qué está arriba hoy (Johan, 2 nov 2026)
+### Qué está arriba hoy (29 dic 2026)
 
-De los negocios de clientes, **solo Mundo Helados está en producción**. Los demás están abajo **a propósito**:
+De los negocios de clientes, **Mundo Helados y Bri Pilates están en producción, en Oracle**. Los demás están abajo **a propósito**
+(el detalle vive en [`docs/DONDE_CORRE_CADA_COSA.md`](../../docs/DONDE_CORRE_CADA_COSA.md); si se contradicen, manda ese mapa):
 no los arranques, no los "arregles" ni gastes tiempo en sus pruebas o errores, salvo que el issue lo pida.
 
 | Servicio (PM2) | Estado | Nota |
 |---|---|---|
-| `bot-heladeria` + `django-heladeria` | 🟢 arriba | **Mundo Helados**, el único cliente en producción. Cuidado máximo. |
+| `bot-heladeria` + `django-heladeria` | 🟢 arriba | **Mundo Helados**, cliente en producción (Docker en Oracle). Cuidado máximo. |
 | `bot-finance-telegram` | 🟢 arriba | Leo Financiero (lo usa Johan). |
 | `hermes` | 🟢 arriba | Cola de issues para OpenCode. |
 | `admin-panel`, `cloudflare-tunnel` | 🟢 arriba | Soporte de lo de arriba. |
 | `lion-escucha-whatsapp` | 🟡 a prueba (8 nov 2026) | Escucha de solo lectura del WhatsApp de Johan → prospectos en Lion Platform. Johan aceptó el riesgo de bloqueo para probar. No agregarle envíos, fotos de perfil ni nada que llame a WhatsApp por cada mensaje (en sept. 2026 eso hizo perder la sesión). |
 | `bot-mascotas-prod` | 🔴 apagar (Johan, 8 nov 2026) | Apagado **hasta nueva orden** con `detener_mascotas.bat`. No volver a prenderlo. |
 | `bot-pescaderia` + `django-pescaderia` | 🔴 abajo | A propósito. |
-| `bot-pilates`, `bot-pilates-clientas` | 🔴 abajo | A propósito. |
+| `bri-bot` (Docker en Oracle) | 🟢 arriba | **Bri Pilates**, cliente en producción desde dic 2026. Cuidado máximo. |
 
-Si una prueba de pescadería o pilates falla en la suite completa, no bloquea un cambio de Leo ni de helados:
+Si una prueba de pescadería falla en la suite completa, no bloquea un cambio de Leo ni de helados:
 anótalo en el PR y sigue. Cuando esto cambie, actualiza esta tabla.
 
 ---
