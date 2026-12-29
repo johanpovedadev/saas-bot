@@ -38,6 +38,7 @@ AGentVents" y eso estaba mal desde el 27 nov).
 | Reporte del blog (Search Console + AdSense) | PM2 `agentvents-blog-reporte` (jue 5:50) | AGentVents ADR-019 (PR #45) | **espera el permiso de Google**: `autorizar_google_blog.bat` en el PC |
 | Cartero de avisos (el único que escribe a Telegram; urgentes ya, el resto en resúmenes 6:15 a. m. y 6:30 p. m.) | PM2 `cartero` (127.0.0.1:8105) | saas-bot `bot-wasap/cartero.js` (21 dic 2026) | **por prender**: `pm2 start ~/saas-bot/deploy/oracle/ecosystem.oracle.config.js --only cartero`. Ver `bot-wasap/docs/CARTERO.md` |
 | Agente del blog (deja un borrador en Blogger; publicar espera el sí) | PM2 `agentvents-blog-agente` (vie 6:10) | AGentVents ADR-019 (PR #45) | igual: sin permiso de Google avisa y no hace nada |
+| Receptor de avisos de WhatsApp (FastAPI + Postgres + Redis: guarda, encola y entrega a la escucha del 313 con reintentos) | PM2 `agentvents-receptor` (127.0.0.1:8110) y Docker `lion-redis` (127.0.0.1:6380) | AGentVents `receptor/` (ADR-062, 29 dic 2026) | **por instalar**: `bash ~/agentvents/deploy/oracle/instalar_receptor.sh`; después `cambiar_webhook_313.sh receptor` para que WhatsApp pase por él |
 
 **Cartero (21 dic 2026):** los agentes que tienen `CARTERO_URL` le entregan el aviso al cartero en vez de escribir
 directo. Sin `CARTERO_URL`, o con el cartero apagado, siguen mandando directo como antes.
