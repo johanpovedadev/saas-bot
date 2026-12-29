@@ -2,7 +2,7 @@
 
 > ⚡ **¿Entrás al proyecto? Empieza por [`bot-wasap/docs/AGENTE_ARRANQUE.md`](bot-wasap/docs/AGENTE_ARRANQUE.md)**: en 2 minutos sabés cómo trabajar, probar, subir y desplegar sin demorarte.
 >
-> 🍦 **Hoy solo Mundo Helados está en producción** (de los clientes). Pescadería y pilates están abajo a propósito: no los arranques ni los arregles salvo que el issue lo pida. Tabla completa en la guía de arranque.
+> 🟢 **Clientes en producción (Oracle): Mundo Helados y Bri Pilates.** Pescadería y mascotas están abajo a propósito: no los arranques ni los arregles salvo que el issue lo pida. Dónde corre cada servicio: [`docs/DONDE_CORRE_CADA_COSA.md`](docs/DONDE_CORRE_CADA_COSA.md).
 >
 > **¿El issue es de Leo Financiero (finanzas, `finance`)?** Lee primero `bot-wasap/docs/LEO_MAPA.md`: dice qué archivo hace qué y cómo probar en ~2 min. No recorras el repo ni corras la suite completa.
 
