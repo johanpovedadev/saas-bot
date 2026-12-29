@@ -20,24 +20,113 @@ function isConfigured() {
 }
 
 let calendarClient = null;
-let calendarClientMode = null; // 'user' (OAuth de la dueña) | 'service' (cuenta de servicio)
+let calendarClientMode = null; // 'user' (OAuth de la dueña) | 'service' (cuenta de servicio) | 'fake' (pruebas)
+let calendarClientStamp = null; // marca del permiso con que se armó el cliente 'user'
+let clientFactory = null; // solo pruebas: { user: () => cliente, service: () => cliente }
 
 function userAuth() {
     return require('./googleUserAuth');
 }
 
-/** El bot puede crear enlaces de Meet: solo con el permiso de la dueña (OAuth), no con la cuenta de servicio. */
+// --- 29 dic 2026 (Bri): el permiso de Google de la dueña puede vencer -----------------------------------------------
+// Qué pasaba: el bot guardó el permiso de Bri (OAuth). Con la app de Google en modo "Prueba", ese permiso vence a los
+// 7 días. Desde ahí TODA llamada al calendario fallaba ("invalid_grant"): el bot no veía los eventos, no encontraba el
+// Meet y a la clienta le decía "Bri te manda el enlace". Nadie se enteraba de por qué.
+// Ahora: si Google dice que el permiso ya no sirve, (1) el bot sigue con la cuenta de servicio (lee el calendario y los
+// Meet que Bri puso; solo no puede crear salas nuevas), (2) avisa a Johan por Jarvis UNA vez con los pasos, y (3) apenas
+// la dueña vuelve a conectar, el bot usa el permiso nuevo sin reiniciarse.
+// En fácil: si la llave prestada ya no abre, el bot usa su llave de siempre y avisa que hay que pedir otra.
+// Técnico: detección de credencial revocada (invalid_grant) + respaldo (fallback) a la cuenta de servicio + alerta
+// deduplicada por permiso. Truco: "llave vencida: usa la de repuesto y avisa al dueño de la casa".
+
+const AUTH_ERROR_RE = /invalid_grant|expired or revoked|unauthorized_client|invalid_client|deleted_client|invalid credentials|invalid_rapt/i;
+
+/** El error es de permiso vencido o revocado (no de un evento que no existe ni de una caída de Google). */
+function isAuthError(err) {
+    if (!err) return false;
+    const data = err.response && err.response.data;
+    const code = data && (data.error && (data.error.status || data.error)) || '';
+    if (typeof code === 'string' && AUTH_ERROR_RE.test(code)) return true;
+    if (err.code === 401 || err.status === 401 || (err.response && err.response.status === 401)) return true;
+    return AUTH_ERROR_RE.test(String(err.message || ''));
+}
+
+let brokenStamp = null; // marca del permiso que Google rechazó (null = ninguno)
+let brokenNotifiedStamp = null;
+let notifier = null; // solo pruebas
+
+
+function authBrokenMessage(reason) {
+    const label = process.env.OWNER_TELEGRAM_LABEL || process.env.BUSINESS_KEY || 'bot';
+    return `🔑 ${label}: venció el permiso de Google de la dueña (Calendar y Meet).\n`
+        + `Google dijo: ${String(reason || 'permiso rechazado').slice(0, 120)}\n`
+        + 'El bot sigue con la cuenta de servicio: lee el calendario y los Meet que ella puso, pero no crea salas nuevas.\n'
+        + 'Para arreglarlo (guía: bot-wasap/docs/PERMISO_GOOGLE_DUENA.md):\n'
+        + '1) Google Cloud: la app de OAuth en "En producción" (si sigue en "Prueba", vence cada 7 días).\n'
+        + `2) En Oracle, dentro del contenedor de este bot: BUSINESS_KEY=${process.env.BUSINESS_KEY || '<negocio>'} node scripts/conectar_google.js (comando exacto en la guía)\n`
+        + '3) Mándale a la dueña el ENLACE: lo abre en su celular con su Gmail y acepta (vence en 30 min).';
+}
+
+async function sendAuthAlert(text) {
+    if (notifier) return notifier(text);
+    const { avisar } = require('./carteroCliente');
+    const directo = (t) => require('./dailyReview').sendTelegram(t);
+    return (await avisar({ agente: process.env.BUSINESS_KEY || 'bot', prioridad: 'urgente', texto: text, clave: `google-permiso-${process.env.BUSINESS_KEY || ''}` }, { fallback: directo })).ok;
+}
+
+/** Google rechazó el permiso de la dueña: no se vuelve a usar hasta que ella lo renueve, y se avisa una vez. */
+function markUserAuthBroken(err) {
+    let stamp = '';
+    try { stamp = userAuth().tokenStamp(); } catch (_) { stamp = 'desconocido'; }
+    brokenStamp = stamp || 'desconocido';
+    calendarClient = null;
+    calendarClientMode = null;
+    logger.error(`calendarService: Google rechazó el permiso de la dueña (${err && err.message}); sigo con la cuenta de servicio`);
+    if (brokenNotifiedStamp === brokenStamp) return;
+    brokenNotifiedStamp = brokenStamp;
+    Promise.resolve()
+        .then(() => sendAuthAlert(authBrokenMessage(err && err.message)))
+        .catch((e) => logger.warn(`calendarService: no pude avisar del permiso vencido: ${e.message}`));
+}
+
+/** El permiso de la dueña está guardado y Google no lo ha rechazado (o ella ya lo renovó). */
+function userAuthUsable() {
+    let connected = false;
+    try { connected = userAuth().isConnected(); } catch (_) { connected = false; }
+    if (!connected) return false;
+    if (brokenStamp === null) return true;
+    let stamp = '';
+    try { stamp = userAuth().tokenStamp(); } catch (_) { stamp = ''; }
+    if (stamp && stamp !== brokenStamp) {
+        logger.info('calendarService: la dueña renovó su permiso de Google; lo vuelvo a usar');
+        brokenStamp = null;
+        return true;
+    }
+    return false;
+}
+
+/** El bot puede crear enlaces de Meet: solo con el permiso de la dueña (OAuth) vigente, no con la cuenta de servicio. */
 function canCreateMeet() {
-    try { return userAuth().isConnected(); } catch (_) { return false; }
+    return userAuthUsable();
 }
 
 function getClient() {
-    const { google } = require('googleapis');
+    if (calendarClientMode === 'fake' && calendarClient) return calendarClient;
     // 16 dic 2026: si la dueña ya conectó su Google, se usa su permiso (puede crear Meet). Se revisa en cada llamada
     // para que, apenas autorice, el bot lo use sin reiniciar.
-    const mode = canCreateMeet() ? 'user' : 'service';
-    if (calendarClient && (calendarClientMode === mode || calendarClientMode === 'fake')) return calendarClient;
+    // 29 dic 2026: si ella vuelve a autorizar, la marca del permiso cambia y el cliente se arma de nuevo (antes se quedaba
+    // con el permiso viejo hasta reiniciar el bot).
+    const mode = userAuthUsable() ? 'user' : 'service';
+    let stamp = null;
+    if (mode === 'user') { try { stamp = userAuth().tokenStamp(); } catch (_) { stamp = null; } }
+    if (calendarClient && calendarClientMode === mode && (mode !== 'user' || calendarClientStamp === stamp)) return calendarClient;
     calendarClientMode = mode;
+    calendarClientStamp = stamp;
+    if (clientFactory) {
+        calendarClient = clientFactory[mode]();
+        return calendarClient;
+    }
+    const { google } = require('googleapis');
     if (mode === 'user') {
         calendarClient = google.calendar({ version: 'v3', auth: userAuth().getAuthClient() });
         return calendarClient;
@@ -66,6 +155,27 @@ function getClient() {
 }
 
 /**
+ * Corre `fn(cliente)` con el calendario. Si iba con el permiso de la dueña y Google lo rechaza (vencido o revocado), lo
+ * marca, avisa y lo vuelve a intentar UNA vez con la cuenta de servicio. Cualquier otro error sigue igual que antes.
+ */
+async function withCalendar(fn) {
+    const calendar = getClient();
+    const mode = calendarClientMode;
+    try {
+        return await fn(calendar);
+    } catch (err) {
+        if (mode !== 'user' || !isAuthError(err)) throw err;
+        markUserAuthBroken(err);
+        return fn(getClient());
+    }
+}
+
+/** Estado del permiso, para pruebas y diagnóstico (sin secretos). */
+function authStatus() {
+    return { mode: calendarClientMode, userUsable: userAuthUsable(), broken: brokenStamp !== null };
+}
+
+/**
  * Crea el evento en Google Calendar para una reserva ya guardada localmente
  * (pilatesStore o bookingStore, según el negocio). Devuelve
  * { synced: boolean, eventId?: string }. Nunca lanza — si algo falla, solo
@@ -82,7 +192,7 @@ async function bookAppointment({ name, phone, dateISO, startTime, endTime, notes
         return { synced: false };
     }
     try {
-        const calendar = getClient();
+        return await withCalendar(async (calendar) => {
         const event = {
             summary: summary || `Clase Pilates — ${name || 'Cliente'}`,
             description: description || `${notes || 'Reserva agendada por WhatsApp/Telegram.'}\nTeléfono: ${phone || 'N/A'}`,
@@ -109,6 +219,7 @@ async function bookAppointment({ name, phone, dateISO, startTime, endTime, notes
         if (!res) res = await calendar.events.insert({ calendarId: process.env.GOOGLE_CALENDAR_ID, requestBody: event });
         logger.info(`calendarService: evento creado ${res.data.id}`);
         return { synced: true, eventId: res.data.id, meetLink: meetLinkOf(res.data) };
+        });
     } catch (err) {
         logger.error(`calendarService: error creando evento: ${err.message}`);
         return { synced: false, error: err.message };
@@ -123,15 +234,14 @@ async function bookAppointment({ name, phone, dateISO, startTime, endTime, notes
 async function getFreeBusy(dateISO) {
     if (!isConfigured()) return [];
     try {
-        const calendar = getClient();
-        const res = await calendar.freebusy.query({
+        const res = await withCalendar((calendar) => calendar.freebusy.query({
             requestBody: {
                 timeMin: `${dateISO}T00:00:00-05:00`,
                 timeMax: `${dateISO}T23:59:59-05:00`,
                 timeZone: 'America/Bogota',
                 items: [{ id: process.env.GOOGLE_CALENDAR_ID }]
             }
-        });
+        }));
         const cal = res.data.calendars && res.data.calendars[process.env.GOOGLE_CALENDAR_ID];
         return (cal && cal.busy) || [];
     } catch (err) {
@@ -148,12 +258,11 @@ async function getFreeBusy(dateISO) {
 async function updateEventTitle(eventId, summary) {
     if (!isConfigured() || !eventId) return { synced: false };
     try {
-        const calendar = getClient();
-        await calendar.events.patch({
+        await withCalendar((calendar) => calendar.events.patch({
             calendarId: process.env.GOOGLE_CALENDAR_ID,
             eventId,
             requestBody: { summary }
-        });
+        }));
         return { synced: true };
     } catch (err) {
         logger.error(`calendarService: error actualizando titulo del evento ${eventId}: ${err.message}`);
@@ -168,11 +277,10 @@ async function updateEventTitle(eventId, summary) {
 async function deleteEvent(eventId) {
     if (!isConfigured() || !eventId) return { synced: false };
     try {
-        const calendar = getClient();
-        await calendar.events.delete({
+        await withCalendar((calendar) => calendar.events.delete({
             calendarId: process.env.GOOGLE_CALENDAR_ID,
             eventId
-        });
+        }));
         return { synced: true };
     } catch (err) {
         // Si ya no existia (ej. Bri lo borro a mano), no es un error real.
@@ -213,13 +321,13 @@ function isOurs(ev) {
 async function listDayEvents(dateISO) {
     if (!isConfigured()) return [];
     try {
-        const res = await getClient().events.list({
+        const res = await withCalendar((calendar) => calendar.events.list({
             calendarId: process.env.GOOGLE_CALENDAR_ID,
             timeMin: `${dateISO}T00:00:00-05:00`,
             timeMax: `${dateISO}T23:59:59-05:00`,
             singleEvents: true,
             orderBy: 'startTime'
-        });
+        }));
         return ((res.data && res.data.items) || []).filter((e) => e.status !== 'cancelled');
     } catch (err) {
         logger.error(`calendarService: error leyendo eventos del ${dateISO}: ${err.message}`);
@@ -288,7 +396,7 @@ async function findClientEvent(dateISO, startTime, name = '') {
 async function getEvent(eventId) {
     if (!isConfigured() || !eventId) return null;
     try {
-        const res = await getClient().events.get({ calendarId: process.env.GOOGLE_CALENDAR_ID, eventId });
+        const res = await withCalendar((calendar) => calendar.events.get({ calendarId: process.env.GOOGLE_CALENDAR_ID, eventId }));
         return res.data && res.data.status !== 'cancelled' ? res.data : null;
     } catch (err) {
         if (err.code !== 404 && err.code !== 410) logger.error(`calendarService: error leyendo evento ${eventId}: ${err.message}`);
@@ -309,7 +417,7 @@ async function syncRoster(eventId, { lines = [], title = '' } = {}) {
     const body = { description };
     if (isOurs(ev) && title) body.summary = title;
     try {
-        await getClient().events.patch({ calendarId: process.env.GOOGLE_CALENDAR_ID, eventId, requestBody: body });
+        await withCalendar((calendar) => calendar.events.patch({ calendarId: process.env.GOOGLE_CALENDAR_ID, eventId, requestBody: body }));
         return { synced: true };
     } catch (err) {
         logger.error(`calendarService: error escribiendo reservas en el evento ${eventId}: ${err.message}`);
@@ -335,12 +443,12 @@ async function ensureMeet(eventId) {
     const have = meetLinkOf(ev);
     if (have || !canCreateMeet()) return have;
     try {
-        const res = await getClient().events.patch({
+        const res = await withCalendar((calendar) => calendar.events.patch({
             calendarId: process.env.GOOGLE_CALENDAR_ID,
             eventId,
             conferenceDataVersion: 1,
             requestBody: { conferenceData: { createRequest: { requestId: `lion-${eventId}-${Date.now()}`, conferenceSolutionKey: { type: 'hangoutsMeet' } } } }
-        });
+        }));
         const link = meetLinkOf(res.data);
         if (link) logger.info(`calendarService: Meet creado para el evento ${eventId}`);
         return link;
@@ -353,7 +461,14 @@ async function ensureMeet(eventId) {
 /** Solo pruebas: cliente de Google falso. */
 function _setClient(c) { calendarClient = c; calendarClientMode = c ? 'fake' : null; }
 
+/** Solo pruebas: clientes falsos por modo (permiso de la dueña / cuenta de servicio) y aviso falso. */
+function _setClientFactory(f, notify = null) {
+    clientFactory = f; notifier = notify; calendarClient = null; calendarClientMode = null; calendarClientStamp = null;
+    brokenStamp = null; brokenNotifiedStamp = null;
+}
+
 module.exports = {
     isConfigured, bookAppointment, getFreeBusy, updateEventTitle, deleteEvent,
-    meetLinkOf, startHM, isOurs, listDayEvents, eventsAt, findClassEvent, findClientEvent, findMeetLink, ensureMeet, canCreateMeet, getEvent, syncRoster, releaseEvent, ROSTER_MARK, _setClient
+    meetLinkOf, startHM, isOurs, listDayEvents, eventsAt, findClassEvent, findClientEvent, findMeetLink, ensureMeet, canCreateMeet, getEvent, syncRoster, releaseEvent, ROSTER_MARK, _setClient,
+    withCalendar, isAuthError, authStatus, _setClientFactory
 };
