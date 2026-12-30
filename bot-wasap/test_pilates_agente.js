@@ -260,7 +260,11 @@ function activeBookings(jid) { return store.getActiveBookingByJid(jid); }
     console.log('\n6) Paquete agotado: pasa a Bri');
     const llena = '573001110003@c.us';
     store.upsertLocalClient(llena, 'Sofía', '573001110003', 1);
-    store.saveBooking({ id: 'ya_tomada', jid: llena, name: 'Sofía', day: 'Lunes', timeLabel: '6:00 am', status: 'confirmada' });
+    // La clase ya tomada va en el mismo mes que la que pide, otro día (30 dic 2026): sin fecha contaba en el mes de hoy,
+    // y cuando dia1 caía en el mes siguiente (cupo nuevo, 26 dic) la prueba fallaba según el día en que corría.
+    const diaTomada = `${dia1.fecha.slice(0, 7)}-${dia1.fecha.slice(8, 10) === '01' ? '02' : '01'}`;
+    const sesTomada = store.findOrCreateSession('Lunes', diaTomada, '08:00', '09:00');
+    store.saveBooking({ id: 'ya_tomada', jid: llena, name: 'Sofía', day: 'Lunes', timeLabel: '8:00 am', status: 'confirmada', sessionId: sesTomada.id });
     const sLl = {};
     owner.length = 0;
     script = [{ accion: 'agendar', respuesta: 'Listo', cita: { fecha: dia1.fecha, hora: '06:00' } }];
