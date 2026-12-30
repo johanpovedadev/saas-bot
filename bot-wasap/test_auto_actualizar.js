@@ -207,6 +207,21 @@ server.listen(0, '127.0.0.1', async () => {
         makeVersion(repo.sha, { 'bot-wasap/index.js': 'console.log("v8");\n', 'bot-wasap/package-lock.json': '{"v":1}', 'bot-wasap/package.json': PKG });
         out = await run({ AUTO_AGENTVENTS: AV }); if (process.env.KEEP) console.log(out.stdout, out.stderr);
         check(recibidos.cartero.length === antes && recibidos.telegram.some((t) => /Bots actualizados solos/.test(t)), '7c) sin CARTERO_URL sale directo, como antes');
+
+        // 8. Vigilante del receptor (ADR-069 de AGentVents): se corre en cada vuelta, aunque no haya versión nueva, y sus
+        // líneas AVISO/RESUMEN llegan al cartero con su prioridad. Sin el script (AGentVents viejo), no pasa nada.
+        w(path.join(AV, '.env'), `CARTERO_URL=http://127.0.0.1:${port}/\n`);
+        const VUELTAS = path.join(T, 'vigilante_vueltas');
+        w(path.join(AV, 'deploy/oracle/vigilar_receptor.sh'), `echo x >> ${VUELTAS}\necho "detalle que no se avisa"\necho "AVISO: el WhatsApp del 313 volvió a la ruta directa."\necho "RESUMEN: receptor instalado."\n`);
+        const nCartero = recibidos.cartero.length;
+        out = await run({ AUTO_AGENTVENTS: AV }); if (process.env.KEEP) console.log(out.stdout, out.stderr);
+        out = await run({ AUTO_AGENTVENTS: AV }); if (process.env.KEEP) console.log(out.stdout, out.stderr);
+        check((r(VUELTAS) || '').split('\n').filter(Boolean).length === 2, '8) el vigilante corre en cada vuelta, aunque no haya nada nuevo');
+        const nuevos = recibidos.cartero.slice(nCartero).map((c) => c.body);
+        check(nuevos.filter((b) => b.prioridad === 'urgente' && /^⚠️ Receptor: el WhatsApp del 313 volvió/.test(b.texto)).length === 2, '8) un AVISO sale ya (urgente)');
+        check(nuevos.filter((b) => b.prioridad === 'resumen' && /^✅ Receptor: receptor instalado/.test(b.texto)).length === 2, '8) un RESUMEN va al resumen del día');
+        check(!nuevos.some((b) => /detalle que no se avisa/.test(b.texto)), '8) lo demás no se avisa');
+        check(/detalle que no se avisa/.test(r(path.join(STACK, 'auto/estado/receptor_ultima.log')) || ''), '8) pero queda en receptor_ultima.log');
     } catch (e) {
         failures++;
         console.error('Error en la prueba:', e.stack || e.message);

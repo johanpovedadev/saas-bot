@@ -22,6 +22,7 @@
 #     PC y era distinto al de GitHub, y por eso ninguna actualización se aplicaba desde el 27 nov, sin que nadie se
 #     enterara porque el aviso por Telegram también fallaba).
 #  2. AGentVents (~/agentvents): con su propio instalador, conservando el .env y la carpeta data/.
+#  3. El receptor de avisos de AGentVents: lo que diga su interruptor (deploy/oracle/receptor.conf de AGentVents).
 # =====================================================================================================================
 set -uo pipefail
 export PATH="$PATH:/usr/local/bin:/usr/bin:/bin:$HOME/.npm-global/bin:$HOME/.local/bin"  # cron arranca con un PATH mínimo
@@ -281,6 +282,25 @@ actualizar_agentvents() {
   echo "$sha" > "$STATE/agentvents"
 }
 
+# ---------------------------------------------------------------------------------------------------------------------
+# 3. Receptor de avisos de AGentVents (ADR-069 de AGentVents): el interruptor está en su repo (deploy/oracle/receptor.conf)
+# y su vigilante lo cumple en cada vuelta: instala, pasa o quita el WhatsApp del 313, y si el receptor no contesta,
+# devuelve el WhatsApp a la ruta directa. Sus líneas "AVISO:" salen ya y las "RESUMEN:" van al resumen del día.
+# ---------------------------------------------------------------------------------------------------------------------
+vigilar_receptor() {
+  local vigilante="$AGENTVENTS/deploy/oracle/vigilar_receptor.sh" salida linea
+  [ -f "$vigilante" ] || return 0
+  salida=$(timeout 900 bash "$vigilante" 2>&1) || log "receptor: el vigilante terminó con error"
+  printf '%s\n' "$salida" > "$STATE/receptor_ultima.log"
+  while IFS= read -r linea; do
+    case "$linea" in
+      AVISO:*) avisar "⚠️ Receptor:${linea#AVISO:}" ;;
+      RESUMEN:*) avisar "✅ Receptor:${linea#RESUMEN:}" resumen ;;
+    esac
+  done <<< "$salida"
+}
+
 actualizar_saas_bot
 actualizar_agentvents
+vigilar_receptor
 rm -rf "$WORK"
