@@ -12,6 +12,9 @@
  *  - Todo en positivo: una línea en cero no sale; semana sin nada = no se manda.
  *  - El agente cuenta cada conversación una sola vez al día, y marca las de noche.
  *  - Sale solo los domingos, una vez, aunque el bot se reinicie.
+ *  - (31 dic 2026) Las clases que Bri pone a mano en su calendario (copiadas al bot como "cal_...") no cuentan como
+ *    "Agendé por ti": esas las agendó ella.
+ *  - (31 dic 2026) Vista previa para Johan antes del primer envío: una sola vez, solo a él, con la semana en curso.
  */
 
 const fs = require('fs');
@@ -85,6 +88,37 @@ const inWeek = (h) => start + h * 3600e3;
     check(W.weekStats(sunday).minutos === 14 * 10 + 18, 'los minutos por clase se pueden ajustar');
     delete process.env.PILATES_MIN_POR_CLASE;
     check(W.duracion(45) === '45 min' && W.duracion(120) === '2 h', 'duraciones');
+
+    console.log('\n2b) Las clases que Bri puso en su calendario no cuentan como agendadas por el bot');
+    const antes = W.weekStats(sunday);
+    for (let i = 0; i < 4; i++) {
+        const s2 = store.findOrCreateSession('martes', '2030-01-08', '07:00', '08:00');
+        store.incrementSessionCount(s2.id);
+        store.saveBooking({ id: `cal_evento${i}_2030-01-08`, jid: `5731${i}@c.us`, name: 'Martha', phone: '', day: 'martes', timeLabel: '07:00', status: 'confirmada', sessionId: s2.id, calendarSynced: true, calendarEventId: `evento${i}`, isCortesia: false });
+    }
+    const despues = W.weekStats(sunday);
+    check(despues.agendadas === antes.agendadas && despues.minutos === antes.minutos, `4 clases copiadas del calendario: siguen ${despues.agendadas} agendadas por el bot y ${despues.minutos} min`);
+    check(/📅 Agendé 12 clases por ti/.test(W.buildWeeklyReport(sunday)), 'el reporte no se pone medallas que no se ganó');
+
+    console.log('\n2c) Vista previa para Johan antes del primer envío');
+    // Miércoles de esa semana a las 3 p. m.: la vista previa va del domingo a ese momento.
+    const miercoles = new Date(start + 3 * 86400e3 + 15 * 3600e3);
+    check(W.thisSundayStart(miercoles) === start && W.nextReportDay(miercoles).getTime() === end + 10 * 3600e3, 'la semana en curso va del domingo a hoy y el reporte de verdad es el domingo siguiente');
+    const prev = W.buildPreview(miercoles);
+    check(/^🧪 PRUEBA SOLO PARA TI \(a Bri no le llegó nada\)/.test(prev) && /🌟 \*Tu semana con tu asistente\*/.test(prev), 'dice que es una prueba solo para Johan y trae el reporte');
+    const enviados = [];
+    const eventos = [];
+    const memStore = { getEventsSince: () => eventos, recordEvent: (type, o) => { eventos.push({ type, detail: o.detail }); return true; } };
+    const antesDelPrimero = new Date(2027, 0, 1, 12, 0);
+    check(await W.sendPreviewOnce(async (t) => { enviados.push(t); return true; }, { now: antesDelPrimero, store: memStore, build: () => 'prueba' }) === true, 'sale antes del primer reporte de Bri');
+    check(await W.sendPreviewOnce(async (t) => { enviados.push(t); return true; }, { now: antesDelPrimero, store: memStore, build: () => 'prueba' }) === false && enviados.length === 1, 'una sola vez, aunque el bot se reinicie');
+    const otroStore = { getEventsSince: () => [], recordEvent: () => true };
+    check(await W.sendPreviewOnce(async () => true, { now: new Date(2027, 0, 3, 10, 0), store: otroStore, build: () => 'x' }) === false, 'después del primer reporte de verdad ya no sale');
+    process.env.PILATES_WEEKLY_PREVIEW = '0';
+    check(await W.sendPreviewOnce(async () => true, { now: antesDelPrimero, store: otroStore, build: () => 'x' }) === false, 'se apaga con PILATES_WEEKLY_PREVIEW=0');
+    delete process.env.PILATES_WEEKLY_PREVIEW;
+    const srcW = fs.readFileSync(path.join(__dirname, 'services', 'pilatesWeeklyValue.js'), 'utf8');
+    check(/copyToTelegram\(text\)/.test(srcW) && !/sendPreviewOnce\(notify\)/.test(srcW), 'la vista previa va por Telegram a Johan, nunca por el camino de los mensajes a Bri');
 
     console.log('\n3) El agente cuenta cada conversación una vez al día');
     const agent = require('./handlers/flows/pilates.agent');

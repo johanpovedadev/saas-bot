@@ -7,6 +7,12 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ### Agregado
 
+- **Vista previa del primer reporte semanal de Bri, solo para Johan** (Johan, 31 dic 2026: "pruébalo... para el
+  primer reporte, más o menos con los datos... me lo envías a Jarvis"). Antes del primer reporte que le llega a Bri
+  (domingo 3 ene 2027, 10 a 10:30 a. m.), el bot le manda a Johan una sola vez por Telegram (Jarvis) cómo va el reporte
+  con los datos reales de la semana en curso. A Bri no le llega nada. Solo lectura, sin IA. Se apaga con
+  `PILATES_WEEKLY_PREVIEW=0` (`services/pilatesWeeklyValue.js`).
+
 - **Leo con dos versiones: la normal y la de agente, que es paga** (Johan, 28 dic 2026: "vamos a manejar dos
   versiones, la de normal que manejamos ahorita y la de agente. La de agente va a ser paga"; regla 16c). La versión
   normal no cambia. La de agente (`services/financeAgent.js`) primero consulta los datos reales del usuario (saldo,
@@ -54,6 +60,10 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
   Historial: `conversationStore.firstReplyAt` (fecha de la primera respuesta). `.privado.json` acepta `reporte_valor`.
 
 ### Corregido
+
+- **El reporte semanal de Bri ya no cuenta como suyas las clases que Bri puso a mano en su calendario.** El bot las
+  copia a su base para mandarles confirmación y enlace (`cal_...`), pero no las agendó él: antes sumaban en "📅 Agendé
+  N clases por ti" y en el tiempo ahorrado.
 
 - **El link de Meet de Bri ya no se pierde cuando vence el permiso de Google** (Johan, 29 dic 2026: "el link del Meet"
   y "la idea sería dejarlo pero por mucho tiempo"). Si Google rechaza el permiso de la dueña (`invalid_grant`, la app
