@@ -82,12 +82,14 @@ Jarvis (Hermes, el bot de Telegram) entra por SSH y solo puede pedir lo que est�
 | `reiniciar <servicio>` | Reinicia UN servicio: heladeria, django, bri, escucha-bri, escucha-313, evolution, lion-api, caddy, postgres, leo |
 | `logs <servicio> [n]` | Últimas n líneas (máx. 80) sin secretos |
 | `vincular <instancia> qr` / `codigo <número>` | QR o código de 8 letras de Evolution, para que Jarvis lo mande al instante por Telegram |
+| `reels` | JSON de los reels de prueba de hoy según la agenda de AGentVents: qué tocaba, qué salió (id de Instagram), qué espera y por qué se escogió, más lo publicado en los 3 días anteriores y la bandeja (1 ene 2027, solo lectura) |
 
 Cualquier otra cosa responde `orden no permitida`. Prueba: `bot-wasap/test_lion_ctl.js` (docker/pm2/curl falsos).
 
 Órdenes nuevas (6 dic 2026): `actualizar` (corre ya el actualizador; solo baja lo que pasó las pruebas de GitHub) y
 `resumen` (JSON del parte diario de Jarvis: chats de las últimas 24 h por bot, frenos bot contra bot y estados
-publicados; los tokens de cada bot se leen de Lion Platform y nunca se imprimen). `estado` trae además la versión
+publicados; los tokens de cada bot se leen de Lion Platform y nunca se imprimen). Desde el 1 ene 2027 `resumen`
+trae también `whatsapp_conectado` por bot, sacado de su propio `/status` (no de Evolution). `estado` trae además la versión
 desplegada y el último aviso del actualizador.
 
 El actualizador ahora también reinicia **Bri y los escuchas** (comparten el código de `~/lion-stack/saas-bot`): antes

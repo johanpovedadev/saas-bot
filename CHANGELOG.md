@@ -7,6 +7,15 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ### Agregado
 
+- **Jarvis ve los reels de prueba de hoy y si el WhatsApp propio de cada bot está conectado** (Johan, 1 ene 2027:
+  "Jarvis está un poco perdido"; le dijo que no se había publicado nada y que Bri estaba desconectada). Orden nueva
+  `lion-ctl.sh reels` (`deploy/oracle/lion-ctl-reels.py`): lee la libreta de la agenda de AGentVents (selección del
+  día, filas fijas, qué salió con su id de Instagram, qué espera su hora o la voz, qué se frenó y por qué) y la bandeja,
+  y la entrega en JSON. Solo lectura: no publica, no llama a Meta, no gasta IA y del `.env` solo lee
+  `REELS_PROGRAMADOS_AUTO` y `SELECTOR_REELS`. Además, `lion-ctl.sh resumen` pregunta el `/status` de cada bot y trae
+  `whatsapp_conectado` (su sesión propia; el agente de Bri no usa la instancia `bri302` de Evolution). Si el bot no
+  contesta, el dato queda `null`, nunca "desconectado" inventado. Pruebas en `bot-wasap/test_lion_ctl.js`.
+
 - **Vista previa del primer reporte semanal de Bri, solo para Johan** (Johan, 31 dic 2026: "pruébalo... para el
   primer reporte, más o menos con los datos... me lo envías a Jarvis"). Antes del primer reporte que le llega a Bri
   (domingo 3 ene 2027, 10 a 10:30 a. m.), el bot le manda a Johan una sola vez por Telegram (Jarvis) cómo va el reporte

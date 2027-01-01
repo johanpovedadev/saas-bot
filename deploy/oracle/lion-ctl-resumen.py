@@ -1,6 +1,10 @@
 """Arma el JSON del parte diario a partir de lo que junta `lion-ctl.sh resumen` (variables LEADS y LOGS).
 
 LEADS: una línea por bot de Lion Platform: "<nombre>\t<respuesta de /leads>".
+STATUS: una línea por bot: "<nombre>\t<respuesta de /status>" (1 ene 2027). De ahí sale `whatsapp_conectado`: si la
+        sesión de WhatsApp PROPIA del bot está conectada. No es lo mismo que las instancias de Evolution (bri302 es una
+        instancia de Evolution, usada el 5 dic 2026 para probar estados; el agente de Bri contesta con su propia sesión,
+        auth/pilates_clientas).
 LOGS:  una línea por contenedor: "<nombre>\t<frenos bot contra bot en 24 h>\t<estados publicados en 24 h>".
 
 Bots apagados a propósito (20 dic 2026): los nombres de bots_apagados.txt (junto a este archivo, o BOTS_APAGADOS) que no
@@ -45,6 +49,25 @@ def apagado(nombre):
     return any(a in n for a in APAGADOS)
 
 
+def conexiones(texto):
+    """STATUS: "<nombre>\t<respuesta de /status>" por bot. Devuelve {nombre: True/False}; si el bot no contestó o su
+    respuesta no trae `connected`, no aparece (dato ausente = null, nunca "desconectado" inventado)."""
+    out = {}
+    for linea in texto.splitlines():
+        if "\t" not in linea:
+            continue
+        nombre, body = linea.split("\t", 1)
+        try:
+            d = json.loads(body)
+        except ValueError:
+            continue
+        if isinstance(d, dict) and isinstance(d.get("connected"), bool):
+            out[nombre] = d["connected"]
+    return out
+
+
+CONEXION = conexiones(os.environ.get("STATUS", ""))
+
 bots = []
 for linea in os.environ.get("LEADS", "").splitlines():
     if "\t" not in linea:
@@ -57,7 +80,7 @@ for linea in os.environ.get("LEADS", "").splitlines():
         continue
     hoy = [lead for lead in leads if reciente(lead)]
     bots.append({"bot": nombre, "chats_24h": len(hoy), "interes_alto": sum(1 for lead in hoy if lead.get("intentionLevel") == "HIGH"),
-                 "total": len(leads)})
+                 "total": len(leads), "whatsapp_conectado": CONEXION.get(nombre)})
 
 frenos = estados = 0
 for linea in os.environ.get("LOGS", "").splitlines():

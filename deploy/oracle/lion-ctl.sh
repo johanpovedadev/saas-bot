@@ -10,9 +10,13 @@
 #   lion-ctl.sh vincular <instancia> qr         -> JSON con el QR (png en base64) de un WhatsApp de Evolution
 #   lion-ctl.sh vincular <instancia> codigo <n> -> JSON con el código de 8 letras para el número n
 #   lion-ctl.sh actualizar                      -> corre YA el actualizador (solo baja lo que pasó las pruebas de GitHub)
-#   lion-ctl.sh resumen                         -> JSON del día (parte diario): chats por bot, frenos, estados y costo de IA
+#   lion-ctl.sh resumen                         -> JSON del día (parte diario): chats por bot, si su WhatsApp está
+#                                                  conectado, frenos, estados y costo de IA
 #   lion-ctl.sh publicaciones [lista|publicar <archivo> [redes]|descartar <archivo>] -> bandeja de AgentVents
 #   lion-ctl.sh competencia                     -> prueba de competencia en YouTube (a pedido, no programada)
+#   lion-ctl.sh reels                           -> JSON de los reels de prueba de hoy según la agenda de AgentVents:
+#                                                  qué tocaba, qué salió (id de Instagram), qué espera y por qué se
+#                                                  escogió (1 ene 2027). Solo lectura.
 #   lion-ctl.sh turno-parte                     -> JSON {"turno":true} SOLO la primera vez del día: si hay dos Jarvis
 #                                                  prendidos (PC y Oracle), solo uno manda el parte automático
 #
@@ -144,7 +148,7 @@ cmd_actualizar() {
 
 # Parte diario: actividad de las últimas 24 h. Los tokens de cada bot se leen de Lion Platform y nunca se imprimen.
 cmd_resumen() {
-  local PG BOTS="" LEADS="" LOGS="" name url token body c
+  local PG BOTS="" LEADS="" STATUS="" LOGS="" name url token body c
   PG="$(sudo docker ps --format '{{.Names}}' | grep -E 'postgres' | head -1)"
   [ -n "$PG" ] && BOTS="$(sudo docker exec -i "$PG" psql -U postgres -d lionplatform -tA -F '|' -c \
     "select b.name, b.control_plane_url, coalesce(b.control_plane_token,'') from bots b where coalesce(b.control_plane_url,'') <> ''" 2>/dev/null)"
@@ -152,11 +156,15 @@ cmd_resumen() {
     [ -n "$url" ] || continue
     body="$(curl -s -m 10 -H "Authorization: Bearer $token" "$url/leads" 2>/dev/null | tr -d '\n')"
     LEADS+="$name"$'\t'"$body"$'\n'
+    # Si el WhatsApp PROPIO del bot está conectado (1 ene 2027). Cada bot tiene su sesión: el agente de Bri no usa
+    # la instancia bri302 de Evolution, así que su conexión se pregunta aquí y no en Evolution.
+    body="$(curl -s -m 10 -H "Authorization: Bearer $token" "$url/status" 2>/dev/null | tr -d '\n')"
+    STATUS+="$name"$'\t'"$body"$'\n'
   done <<< "$BOTS"
   for c in $(sudo docker ps --format '{{.Names}}' | grep -E 'bot|escucha'); do
     LOGS+="$c"$'\t'"$(sudo docker logs --since 24h "$c" 2>&1 | grep -cE '\[freno-bots\].*silenciado|PAUSA GENERAL')"$'\t'"$(sudo docker logs --since 24h "$c" 2>&1 | grep -c '\[estados\] publicado')"$'\n'
   done
-  LEADS="$LEADS" LOGS="$LOGS" IA_DIRS="$STACK/saas-bot/bot-wasap/logs:$HOME/saas-bot/bot-wasap/logs" \
+  LEADS="$LEADS" STATUS="$STATUS" LOGS="$LOGS" IA_DIRS="$STACK/saas-bot/bot-wasap/logs:$HOME/saas-bot/bot-wasap/logs" \
     python3 "$(dirname "$0")/lion-ctl-resumen.py"
 }
 
@@ -175,6 +183,8 @@ cmd_publicaciones() {
   esac
 }
 cmd_competencia() { (cd "$AV" && timeout 300 node scripts/competencia.js); }
+# Reels de prueba de hoy (1 ene 2027): lee la libreta de la agenda de AgentVents; no escribe ni publica nada.
+cmd_reels() { python3 "$(dirname "$0")/lion-ctl-reels.py" "$AV"; }
 
 # Parte del día una sola vez (20 dic 2026: llegó dos veces). En fácil: el primer Jarvis que llega toma la ficha del día;
 # el segundo ve que ya no hay ficha y no lo manda. Técnico: "mkdir" es atómico (exclusión mutua entre procesos).
@@ -194,6 +204,7 @@ case "${1:-}" in
   estado) cmd_estado ;;
   publicaciones) cmd_publicaciones "${2:-lista}" "${3:-}" "${4:-}" ;;
   competencia) cmd_competencia ;;
+  reels) cmd_reels ;;
   actualizar) cmd_actualizar ;;
   resumen) cmd_resumen ;;
   turno-parte) cmd_turno_parte ;;
