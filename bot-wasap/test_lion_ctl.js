@@ -32,6 +32,9 @@ fake('docker', `case "$1" in
  restart) echo "$2";;
 esac`);
 fake('curl', `case "$*" in
+ *8098/status*) echo '{"ok":true,"connected":true}';;
+ *8099/status*) echo '{"ok":true,"connected":false,"readOnly":true}';;
+ *8095/status*) echo '';;
  *8098/leads*) echo '{"ok":true,"leads":[{"lastActivityAt":"'$(date -u +%Y-%m-%dT%H:%M:%SZ)'","intentionLevel":"HIGH"},{"lastActivityAt":"2020-01-01T00:00:00Z"}]}';;
  *8099/leads*) echo 'no json';;
  *8095/leads*) echo '';;
@@ -75,6 +78,7 @@ try { res = JSON.parse(r.out.trim().split('\n').pop()); } catch (_) {}
 const bri = (res.bots || []).find((b) => /Bri/.test(b.bot)) || {};
 check(bri.chats_24h === 1 && bri.interes_alto === 1 && bri.total === 2, 'resumen: cuenta solo los chats de las últimas 24 h por bot');
 check(((res.bots || []).find((b) => /Service/.test(b.bot)) || {}).error === 'no respondió', 'resumen: un bot que no responde no tumba el parte');
+check(bri.whatsapp_conectado === true, 'resumen: dice si el WhatsApp PROPIO del bot está conectado (su /status, no Evolution)');
 check(res.frenos_bot_contra_bot >= 1 && res.estados_publicados >= 1, 'resumen: cuenta frenos bot contra bot y estados publicados');
 check(!/tok-bri|tok-313|tok-pes/.test(r.out), 'resumen: nunca imprime los tokens de los bots');
 const pes = (res.bots || []).find((b) => /Pescader/.test(b.bot)) || {};
@@ -100,6 +104,52 @@ r = run('publicaciones', 'publicar', '../../.env');
 check(r.code !== 0 && /nombre de archivo inválido/.test(r.out), 'publicaciones: no deja pedir archivos fuera de la bandeja (../../.env)');
 r = run('publicaciones', 'publicar', 'a.jpg', 'tiktok;rm');
 check(r.code !== 0 && /redes inválidas/.test(r.out), 'publicaciones: redes fuera de la lista, rechazadas');
+
+// Reels de prueba de hoy (1 ene 2027): Jarvis lee la libreta de la agenda de AgentVents en vez de adivinar.
+{
+    const av = path.join(home, 'agentvents');
+    fs.mkdirSync(path.join(av, 'data/programados/seleccion'), { recursive: true });
+    fs.mkdirSync(path.join(av, 'contenido/programados'), { recursive: true });
+    fs.mkdirSync(path.join(av, 'data/publicar/pendientes'), { recursive: true });
+    const D = '2027-01-01';
+    fs.writeFileSync(path.join(av, 'data/programados/seleccion', `${D}.json`), JSON.stringify({ dia: D, reels: [
+        { video: 'tiza-pausa', hora: '09:00', puntaje: 82, porque: 'abre con frase directa' },
+        { video: 'tiza-por-escrito', hora: '13:00', puntaje: 81, porque: 'formato tiza' },
+        { video: 'lion3d-mensaje-ausencia', hora: '19:00', puntaje: 48, porque: 'tema de los virales' }] }));
+    fs.writeFileSync(path.join(av, 'contenido/programados/plan.json'), JSON.stringify({ reels: [
+        { video: 'viejo-del-plan', dia: D, hora: '09:00' }, { video: 'mal;escrito', dia: D, hora: '10:00' }] }));
+    fs.writeFileSync(path.join(av, 'data/programados/estado.json'), JSON.stringify({
+        _malosAvisados: true,
+        [`${D} 09:00 tiza-pausa`]: { intentos: 1, publicado: '18012345678901234' },
+        [`${D} 13:00 tiza-por-escrito`]: { intentos: 4, frenado: 'Meta no contestó (publicar)' },
+        '2026-12-31 19:00 ano-nuevo': { publicado: '18000000000000001' },
+        '2026-12-20 09:00 muy-viejo': { publicado: 'ok' } }));
+    for (const f of ['a.mp4', 'a.prueba', 'b.mp4', 'foto.jpg']) fs.writeFileSync(path.join(av, 'data/publicar/pendientes', f), 'x');
+    fs.writeFileSync(path.join(av, '.env'), 'META_TOKEN=secreto-meta\nSELECTOR_REELS=aplicar\n');
+    const py = path.join(__dirname, '..', 'deploy', 'oracle', 'lion-ctl-reels.py');
+    let rr = {};
+    try { rr = JSON.parse(execFileSync('python3', [py, av, D, '14:00'], { encoding: 'utf8' })); } catch (e) { rr = { error: String(e.stdout || e) }; }
+    const porVideo = Object.fromEntries((rr.hoy || []).map((x) => [x.video, x]));
+    check(rr.ok && (rr.hoy || []).length === 3 && !porVideo['viejo-del-plan'], 'reels: el día con escogedor usa lo escogido, no el plan');
+    check((porVideo['tiza-pausa'] || {}).estado === 'publicado' && porVideo['tiza-pausa'].id_instagram === '18012345678901234', 'reels: el que salió dice publicado, con su id de Instagram');
+    check((porVideo['tiza-por-escrito'] || {}).estado === 'frenado' && /Meta/.test(porVideo['tiza-por-escrito'].motivo), 'reels: el frenado dice por qué');
+    check((porVideo['lion3d-mensaje-ausencia'] || {}).estado === 'esperando_su_hora' && porVideo['lion3d-mensaje-ausencia'].porque, 'reels: el de la noche espera su hora y trae por qué se escogió');
+    check((rr.publicados_dias_anteriores || []).length === 1 && rr.publicados_dias_anteriores[0].video === 'ano-nuevo', 'reels: trae lo publicado en los 3 días anteriores');
+    check(rr.bandeja && rr.bandeja.videos === 2 && rr.bandeja.reels_de_prueba_listos === 1, 'reels: cuenta la bandeja (reels de prueba listos y otros)');
+    check(rr.escogedor === 'aplicar' && rr.agenda_en_pausa === false && !/secreto-meta/.test(JSON.stringify(rr)), 'reels: lee solo las variables de la agenda, nunca las llaves del .env');
+    fs.writeFileSync(path.join(av, 'contenido/programados/plan.json'), JSON.stringify({ reels: [
+        { video: 'ano-nuevo-fijo', dia: D, hora: '19:00', fijo: true }] }));
+    rr = JSON.parse(execFileSync('python3', [py, av, D, '08:00'], { encoding: 'utf8' }));
+    const fijo = (rr.hoy || []).find((x) => x.hora === '19:00') || {};
+    check(fijo.video === 'ano-nuevo-fijo' && fijo.fijo_por_johan === true && (rr.hoy || []).length === 3, 'reels: una fila fija del plan toma el lugar de su hora');
+    fs.writeFileSync(path.join(av, 'data/programados/estado.json'), '{roto');
+    let roto = {};
+    try { execFileSync('python3', [py, av, D, '08:00'], { encoding: 'utf8' }); } catch (e) { roto = JSON.parse(String(e.stdout)); }
+    check(roto.ok === false && /dañado/.test(roto.error), 'reels: una libreta dañada se dice, no se toma como "no salió nada"');
+    fs.writeFileSync(path.join(av, 'data/programados/estado.json'), '{}');
+    r = run('reels');
+    check(/"ok": true/.test(r.out) || /"ok":true/.test(r.out), 'reels: lion-ctl.sh tiene la orden en su lista');
+}
 
 console.log(`\n${passed} pasaron, ${failed} fallaron`);
 process.exit(failed ? 1 : 0);
